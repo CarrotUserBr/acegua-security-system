@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5f6f8" />
+    <meta
+      name="description"
+      content="Painel de gerenciamento de serviços da Acegua Security."
+    />
+    <title>Acegua Security | Gestão de serviços</title>
+    <link rel="stylesheet" href="assets/styles/style.css" />
+    <script src="assets/scripts/supabase-config.js" defer></script>
+    <script src="assets/scripts/app.js" defer></script>
+  </head>
+  <body>
+    <section class="auth-screen" id="auth-screen" hidden>
+      <div class="auth-card">
+        <img src="assets/images/logosVariants/Logo%20padr%C3%A3o.png" alt="Acegua Security" />
+        <span class="modal-kicker">SISTEMA OPERACIONAL</span>
+        <h1>Acesse sua equipe</h1>
+        <p>Entre para consultar e atualizar os dados da Acegua Security.</p>
+        <form id="cloud-login-form">
+          <label class="form-field">E-mail<input name="email" type="email" autocomplete="username" required /></label>
+          <label class="form-field">Senha<input name="password" type="password" autocomplete="current-password" required /></label>
+          <button class="button button-primary" type="submit">Entrar</button>
+        </form>
+        <p class="auth-error" id="auth-error" role="alert" hidden></p>
+        <button class="button button-secondary auth-retry" id="auth-retry" type="button" hidden>Tentar novamente</button>
+      </div>
+    </section>
+
+    <div class="app-shell" id="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#inicio" aria-label="Acegua Security, início">
+          <img
+            class="brand-logo"
+            src="assets/images/logosVariants/Logo%20padr%C3%A3o.png"
+            data-light-src="assets/images/logosVariants/Logo%20padr%C3%A3o.png"
+            data-dark-src="assets/images/logosVariants/Logo%20para%20fundo%20preto.png"
+            alt="Acegua Security — proteção sem fronteiras"
+          />
+        </a>
+
+        <div class="workspace-label">SISTEMA DE GESTÃO</div>
+        <nav class="side-nav" aria-label="Menu principal">
+          <a class="nav-link is-active" href="#inicio" data-page="inicio" aria-current="page">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+            <span>Visão geral</span>
+          </a>
+          <a class="nav-link" href="#ordens" data-page="ordens">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4.5h8M9 3.5h6a1 1 0 0 1 1 1v2H8v-2a1 1 0 0 1 1-1Z"/><rect x="4.5" y="5.5" width="15" height="15" rx="2"/><path d="M8 11h8M8 15h5"/></svg>
+            <span>Ordens de serviço</span>
+            <span class="nav-count" id="nav-open-count">0</span>
+          </a>
+          <a class="nav-link is-disabled" href="#" aria-disabled="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4v13H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"/><path d="M14 3.5v5h5M8.5 13h7M8.5 16.5h5"/></svg>
+            <span>Orçamentos</span><span class="nav-soon">EM BREVE</span>
+          </a>
+          <a class="nav-link" href="#clientes" data-page="clientes">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3.5 20v-1.5a5.5 5.5 0 0 1 11 0V20ZM16 4.8a3.5 3.5 0 0 1 0 6.7M17 14.5a5 5 0 0 1 3.5 4.8V20"/></svg>
+            <span>Clientes</span>
+          </a>
+          <a class="nav-link" href="#catalogo" data-page="catalogo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V8l8-4 8 4v11.5H4Z"/><path d="M8 19.5v-6h8v6M8 9.5h.01M12 9.5h.01M16 9.5h.01"/></svg>
+            <span>Catálogo</span>
+          </a>
+          <a class="nav-link is-disabled" href="#" aria-disabled="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16M8 14h2M14 14h2M8 17h2"/></svg>
+            <span>Agenda</span><span class="nav-soon">EM BREVE</span>
+          </a>
+          <a class="nav-link is-disabled" href="#" aria-disabled="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16M6.5 16V10M12 16V5M17.5 16v-3.5"/></svg>
+            <span>Financeiro</span><span class="nav-soon">EM BREVE</span>
+          </a>
+        </nav>
+
+        <div class="sidebar-bottom">
+          <div class="sidebar-help">
+            <span class="help-icon" aria-hidden="true">?</span>
+            <span><strong>Precisa de ajuda?</strong><small>Estamos aqui para você.</small></span>
+          </div>
+          <div class="account">
+            <span class="avatar">AS</span>
+            <span class="account-name"><strong>Acegua Security</strong><small>Administrador</small></span>
+            <button class="more-button" type="button" aria-label="Mais opções">···</button>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main-content" id="inicio">
+        <header class="topbar">
+          <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Abrir menu">☰</button>
+          <div class="breadcrumbs"><span class="breadcrumb-brand">ACEGUA SECURITY</span><span class="crumb-divider">/</span><strong id="current-page-label">CENTRAL</strong></div>
+          <div class="topbar-right">
+            <button class="cloud-action" id="export-local-data" type="button" hidden>Baixar cópia</button>
+            <button class="cloud-action" id="import-local-data" type="button" hidden>Importar dados</button>
+            <input id="local-data-file" type="file" accept="application/json,.json" hidden />
+            <span class="demo-label"><span></span><span id="data-mode-label">MODO DEMONSTRAÇÃO</span></span>
+            <button class="cloud-action" id="cloud-sign-out" type="button" hidden>Sair</button>
+            <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Ativar tema escuro" aria-pressed="false">
+              <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.1A8.4 8.4 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z"/></svg>
+              <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
+              <span class="theme-light-label">Escuro</span>
+              <span class="theme-dark-label">Claro</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="page-content app-page" data-page="inicio">
+          <section class="page-heading">
+            <div>
+              <p class="date-line" id="today-date">SISTEMA DE GESTÃO</p>
+              <h1>Central de operações</h1>
+              <p class="heading-copy">O dia a dia da Acegua Security, em um só lugar.</p>
+            </div>
+            <button class="button button-primary" id="new-order-button" type="button">
+              <span class="plus-icon" aria-hidden="true">+</span> Nova ordem de serviço
+            </button>
+          </section>
+
+          <section class="command-banner" aria-label="Identidade Acegua Security">
+            <div class="command-copy">
+              <p class="command-kicker"><span class="command-pulse"></span> ACEGUA SECURITY <i></i> CENTRAL OPERACIONAL</p>
+              <h2>Proteção sem fronteiras.<br /><span>Operação sob controle.</span></h2>
+              <p>Serviços, clientes e equipe — tudo conectado ao padrão Acegua.</p>
+            </div>
+            <img
+              class="command-logo-overlay"
+              src="assets/images/logosVariants/Logo%20para%20fundo%20preto.png"
+              alt="Acegua Security — Proteção sem fronteiras"
+            />
+            <span class="command-index" aria-hidden="true">AS <i>01</i></span>
+          </section>
+
+          <section class="stats-grid" aria-label="Resumo de ordens de serviço">
+            <article class="stat-card">
+              <div class="stat-top"><span>Em andamento</span><span class="stat-icon red-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5M12 7v5l3 2M16.5 3.8v4h4"/></svg></span></div>
+              <strong class="stat-number" id="stat-progress">0</strong>
+              <span class="stat-caption"><i class="status-dot dot-progress"></i> Serviços em execução</span>
+            </article>
+            <article class="stat-card">
+              <div class="stat-top"><span>Agendadas</span><span class="stat-icon amber-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16M8 14h2M14 14h2"/></svg></span></div>
+              <strong class="stat-number" id="stat-scheduled">0</strong>
+              <span class="stat-caption"><i class="status-dot dot-scheduled"></i> Aguardando atendimento</span>
+            </article>
+            <article class="stat-card">
+              <div class="stat-top"><span>Orçamentos</span><span class="stat-icon blue-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4v13H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"/><path d="M14 3.5v5h5M8.5 13h7M8.5 16.5h5"/></svg></span></div>
+              <strong class="stat-number" id="stat-quotes">0</strong>
+              <span class="stat-caption"><i class="status-dot dot-quote"></i> Aguardando aprovação</span>
+            </article>
+            <article class="stat-card">
+              <div class="stat-top"><span>Concluídas</span><span class="stat-icon green-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.3 2.3 4.8-5"/></svg></span></div>
+              <strong class="stat-number" id="stat-completed">0</strong>
+              <span class="stat-caption"><i class="status-dot dot-completed"></i> Serviços finalizados</span>
+            </article>
+          </section>
+
+          <section class="dashboard-grid">
+            <div class="panel orders-panel" id="ordens">
+              <div class="panel-heading">
+                <div>
+                  <h2>Ordens de serviço</h2>
+                  <p>Acompanhe os atendimentos da sua equipe.</p>
+                </div>
+                <a class="panel-link" href="#ordens">Ver todas <span aria-hidden="true">→</span></a>
+              </div>
+              <div class="orders-toolbar">
+                <div class="filter-tabs" role="group" aria-label="Filtrar ordens de serviço">
+                  <button class="filter-tab is-selected" type="button" data-filter="todas">Todas <span id="count-all">0</span></button>
+                  <button class="filter-tab" type="button" data-filter="andamento">Em andamento</button>
+                  <button class="filter-tab" type="button" data-filter="agendada">Agendadas</button>
+                  <button class="filter-tab" type="button" data-filter="orcamento">Orçamentos</button>
+                </div>
+                <label class="search-box">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
+                  <input id="order-search" type="search" placeholder="Buscar ordem..." aria-label="Buscar ordem de serviço" />
+                </label>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>CLIENTE / SERVIÇO</th><th>DATA</th><th>VALOR</th><th>STATUS</th><th><span class="sr-only">Ações</span></th></tr></thead>
+                  <tbody id="orders-table"></tbody>
+                </table>
+                <div class="empty-state" id="empty-state" hidden>
+                  <span class="empty-icon">⌕</span>
+                  <strong>Nenhuma ordem encontrada</strong>
+                  <p>Tente outro termo ou ajuste o filtro.</p>
+                </div>
+              </div>
+              <div class="table-footer"><span id="table-summary">Mostrando 0 ordens</span><span class="demo-footnote">Exemplos ilustrativos</span></div>
+            </div>
+
+            <aside class="panel schedule-panel">
+              <div class="panel-heading">
+                <div><h2>Próximos atendimentos</h2><p>Serviços agendados da equipe.</p></div>
+                <span class="calendar-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg></span>
+              </div>
+              <div class="schedule-list" id="schedule-list"></div>
+              <div class="schedule-note"><span class="note-check" aria-hidden="true">✓</span><span>Uma agenda organizada ajuda sua equipe a chegar preparada.</span></div>
+            </aside>
+          </section>
+
+        </div>
+
+        <section class="page-content app-page module-page" data-page="clientes" hidden>
+          <div class="page-heading">
+            <div><p class="date-line">RELACIONAMENTO</p><h1>Clientes</h1><p class="heading-copy">Mantenha os contatos e dados dos seus clientes organizados.</p></div>
+            <button class="button button-primary" id="new-client-button" type="button"><span class="plus-icon" aria-hidden="true">+</span> Novo cliente</button>
+          </div>
+          <section class="module-stats" aria-label="Resumo de clientes">
+            <article class="module-stat"><span class="module-stat-icon red-icon">♙</span><span><small>Clientes cadastrados</small><strong id="client-total">0</strong></span></article>
+            <article class="module-stat"><span class="module-stat-icon blue-icon">◉</span><span><small>Pessoas físicas</small><strong id="client-individual-total">0</strong></span></article>
+            <article class="module-stat"><span class="module-stat-icon amber-icon">▦</span><span><small>Pessoas jurídicas</small><strong id="client-business-total">0</strong></span></article>
+          </section>
+          <section class="panel directory-panel">
+            <div class="panel-heading"><div><h2>Cadastro de clientes</h2><p>Consulte e atualize os contatos cadastrados.</p></div><label class="search-box module-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="client-search" type="search" placeholder="Buscar cliente..." aria-label="Buscar cliente" /></label></div>
+            <div class="module-table-wrap"><table class="module-table"><thead><tr><th>CLIENTE</th><th>TIPO</th><th>TELEFONE</th><th>E-MAIL</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody id="clients-table"></tbody></table>
+              <div class="empty-state" id="clients-empty" hidden><span class="empty-icon">⌕</span><strong>Nenhum cliente encontrado</strong><p>Cadastre um novo cliente ou tente outra busca.</p></div>
+            </div>
+            <div class="table-footer"><span id="clients-summary">0 clientes</span><span class="demo-footnote">Cadastros demonstrativos</span></div>
+          </section>
+        </section>
+
+        <section class="page-content app-page module-page" data-page="catalogo" hidden>
+          <div class="page-heading">
+            <div><p class="date-line">SERVIÇOS E PRODUTOS</p><h1>Catálogo</h1><p class="heading-copy">Organize o que sua empresa oferece e agilize os próximos orçamentos.</p></div>
+            <button class="button button-primary" id="new-catalog-item-button" type="button"><span class="plus-icon" aria-hidden="true">+</span> Novo item</button>
+          </div>
+          <section class="module-stats" aria-label="Resumo do catálogo">
+            <article class="module-stat"><span class="module-stat-icon red-icon">⌘</span><span><small>Itens no catálogo</small><strong id="catalog-total">0</strong></span></article>
+            <article class="module-stat"><span class="module-stat-icon blue-icon">⚙</span><span><small>Serviços</small><strong id="catalog-service-total">0</strong></span></article>
+            <article class="module-stat"><span class="module-stat-icon amber-icon">▤</span><span><small>Produtos</small><strong id="catalog-product-total">0</strong></span></article>
+          </section>
+          <section class="panel directory-panel">
+            <div class="catalog-toolbar">
+              <div class="filter-tabs" role="group" aria-label="Filtrar itens do catálogo">
+                <button class="filter-tab is-selected" type="button" data-catalog-filter="todos">Todos</button>
+                <button class="filter-tab" type="button" data-catalog-filter="servico">Serviços</button>
+                <button class="filter-tab" type="button" data-catalog-filter="produto">Produtos</button>
+              </div>
+              <label class="search-box module-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="catalog-search" type="search" placeholder="Buscar no catálogo..." aria-label="Buscar no catálogo" /></label>
+            </div>
+            <div class="catalog-items-wrap">
+              <div class="catalog-grid" id="catalog-grid"></div>
+              <div class="empty-state" id="catalog-empty" hidden><span class="empty-icon">⌕</span><strong>Nenhum item encontrado</strong><p>Cadastre um serviço ou produto ou tente outra busca.</p></div>
+            </div>
+            <div class="table-footer"><span id="catalog-summary">0 itens</span><span class="demo-footnote">Valores demonstrativos · estoque em etapa futura</span></div>
+          </section>
+        </section>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      </main>
+    </div>
+
+    <div class="modal-backdrop" id="order-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-heading">
+          <div><span class="modal-kicker">NOVO ATENDIMENTO</span><h2 id="modal-title">Criar ordem de serviço</h2><p>Preencha os dados principais para registrar o serviço.</p></div>
+          <button class="modal-close" id="close-modal" type="button" aria-label="Fechar">×</button>
+        </div>
+        <form id="order-form">
+          <div class="form-grid">
+            <label class="form-field form-full">Nome do cliente<input name="client" type="text" list="client-options" placeholder="Ex.: Maria Silva" required maxlength="70" /><datalist id="client-options"></datalist></label>
+            <label class="form-field form-full">Serviço a realizar<input name="service" type="text" list="service-options" placeholder="Ex.: Instalação de câmeras" required maxlength="90" /><datalist id="service-options"></datalist></label>
+            <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
+            <label class="form-field">Valor estimado<input name="value" type="number" min="0" step="0.01" placeholder="0,00" required /></label>
+            <label class="form-field form-full">Status inicial
+              <select name="status"><option value="agendada">Agendada</option><option value="andamento">Em andamento</option><option value="orcamento">Orçamento pendente</option></select>
+            </label>
+          </div>
+          <div class="form-actions"><button class="button button-secondary" id="cancel-modal" type="button">Cancelar</button><button class="button button-primary" type="submit">Salvar ordem de serviço</button></div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="order-details-modal" hidden>
+      <section class="modal order-details-modal" role="dialog" aria-modal="true" aria-labelledby="order-details-title">
+        <div class="modal-heading">
+          <div><span class="modal-kicker" id="order-details-kicker">ATENDIMENTO</span><h2 id="order-details-title">Ordem de serviço</h2><p>Atualize os dados, registre o atendimento e documente cada etapa.</p></div>
+          <button class="modal-close" id="close-order-details" type="button" aria-label="Fechar">×</button>
+        </div>
+        <form id="order-details-form">
+          <input name="id" type="hidden" />
+          <div class="form-grid">
+            <label class="form-field form-full">Cliente<input name="client" type="text" required maxlength="70" /></label>
+            <label class="form-field form-full">Serviço<input name="service" type="text" required maxlength="90" /></label>
+            <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
+            <label class="form-field">Valor estimado<input name="value" type="number" min="0" step="0.01" required /></label>
+            <label class="form-field form-full">Status
+              <select name="status"><option value="agendada">Agendada</option><option value="andamento">Em andamento</option><option value="orcamento">Orçamento pendente</option><option value="concluida">Concluída</option></select>
+            </label>
+            <label class="form-field form-full">Condição encontrada na chegada<textarea name="arrivalNotes" rows="3" maxlength="1200" placeholder="Registre o problema relatado, o que foi encontrado e as condições do local."></textarea></label>
+            <label class="form-field form-full">O que foi necessário / serviço executado<textarea name="workPerformed" rows="4" maxlength="1600" placeholder="Descreva os ajustes, materiais e serviços realizados. Necessário para concluir a ordem."></textarea></label>
+            <section class="order-photo-section form-full" aria-labelledby="arrival-photos-title">
+              <div class="order-photo-heading"><div><h3 id="arrival-photos-title">Fotos de chegada</h3><p>Registre as condições antes do atendimento.</p></div><label class="photo-upload-button">Adicionar fotos<input id="arrival-photo-input" type="file" accept="image/png,image/jpeg,image/webp" capture="environment" multiple /></label></div>
+              <div class="order-photo-grid" id="arrival-photo-grid" hidden></div>
+            </section>
+            <section class="order-photo-section form-full" aria-labelledby="exit-photos-title">
+              <div class="order-photo-heading"><div><h3 id="exit-photos-title">Fotos de saída</h3><p>Mostre o resultado após a conclusão do serviço.</p></div><label class="photo-upload-button">Adicionar fotos<input id="exit-photo-input" type="file" accept="image/png,image/jpeg,image/webp" capture="environment" multiple /></label></div>
+              <div class="order-photo-grid" id="exit-photo-grid" hidden></div>
+            </section>
+          </div>
+          <div class="order-details-actions">
+            <span class="order-save-note">Relato obrigatório para concluir · fotos opcionais (até 6 por etapa)</span>
+            <div class="form-actions"><button class="button button-secondary" id="cancel-order-details" type="button">Fechar</button><button class="button button-secondary" type="submit">Salvar alterações</button><button class="button button-primary" id="complete-order-button" type="button">Concluir ordem</button></div>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="client-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="client-modal-title">
+        <div class="modal-heading"><div><span class="modal-kicker">RELACIONAMENTO</span><h2 id="client-modal-title">Novo cliente</h2><p>Adicione os dados principais para manter o contato organizado.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
+        <form id="client-form">
+          <input name="id" type="hidden" />
+          <div class="form-grid">
+            <label class="form-field form-full">Nome completo ou razão social<input name="name" type="text" placeholder="Ex.: Maria Silva" required maxlength="90" /></label>
+            <label class="form-field">Tipo de cliente<select name="kind"><option value="pf">Pessoa física</option><option value="pj">Pessoa jurídica</option></select></label>
+            <label class="form-field">Telefone<input name="phone" type="tel" placeholder="(00) 00000-0000" maxlength="24" /></label>
+            <label class="form-field form-full">E-mail<input name="email" type="email" placeholder="cliente@exemplo.com" maxlength="120" /></label>
+            <label class="form-field form-full">Endereço de atendimento<input name="address" type="text" placeholder="Rua, número, bairro e cidade" maxlength="150" /></label>
+          </div>
+          <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar cliente</button></div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="catalog-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="catalog-modal-title">
+        <div class="modal-heading"><div><span class="modal-kicker">CATÁLOGO DA EMPRESA</span><h2 id="catalog-modal-title">Novo item</h2><p>Cadastre um serviço ou produto para usar nos próximos orçamentos.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
+        <form id="catalog-form">
+          <input name="id" type="hidden" />
+          <div class="form-grid">
+            <label class="form-field form-full">Nome do item<input name="name" type="text" placeholder="Ex.: Instalação de câmeras" required maxlength="90" /></label>
+            <label class="form-field">Tipo<select name="kind"><option value="servico">Serviço</option><option value="produto">Produto</option></select></label>
+            <label class="form-field">Categoria<input name="category" type="text" placeholder="Ex.: CFTV" required maxlength="50" /></label>
+            <label class="form-field form-full">Preço base (R$)<input name="price" type="number" min="0" step="0.01" placeholder="0,00" required /></label>
+            <label class="form-field form-full">Descrição (opcional)<input name="description" type="text" placeholder="Detalhes para identificar este item" maxlength="160" /></label>
+            <label class="form-field form-full file-upload-field">Miniatura (PNG, JPG ou WebP)<input id="catalog-image-input" name="image" type="file" accept="image/png,image/jpeg,image/webp" /><small>Opcional · a imagem será ajustada para o catálogo.</small></label>
+            <div class="catalog-image-preview form-full" id="catalog-image-preview" hidden><img id="catalog-image-preview-img" alt="Prévia da miniatura selecionada" /><span>Prévia da miniatura</span><button class="row-action-text" id="remove-catalog-image" type="button">Remover imagem</button></div>
+          </div>
+          <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar item</button></div>
+        </form>
+      </section>
+    </div>
+  </body>
+</html>
