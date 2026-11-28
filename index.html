@@ -81,8 +81,11 @@
             <span><strong>Precisa de ajuda?</strong><small>Estamos aqui para você.</small></span>
           </div>
           <div class="account">
-            <span class="avatar">AS</span>
-            <span class="account-name"><strong>Acegua Security</strong><small>Administrador</small></span>
+            <span class="avatar" id="account-avatar" aria-hidden="true">AS</span>
+            <span class="account-name">
+              <strong id="account-name">Acegua Security</strong>
+              <small id="account-email">Modo local</small>
+            </span>
             <button class="more-button" type="button" aria-label="Mais opções">···</button>
           </div>
         </div>
@@ -90,7 +93,7 @@
 
       <main class="main-content" id="inicio">
         <header class="topbar">
-          <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Abrir menu">☰</button>
+          <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false">☰</button>
           <div class="breadcrumbs"><span class="breadcrumb-brand">ACEGUA SECURITY</span><span class="crumb-divider">/</span><strong id="current-page-label">CENTRAL</strong></div>
           <div class="topbar-right">
             <button class="cloud-action" id="export-local-data" type="button" hidden>Baixar cópia</button>
@@ -178,7 +181,7 @@
                 </label>
               </div>
               <div class="table-wrap">
-                <table>
+                <table class="orders-table">
                   <thead><tr><th>CLIENTE / SERVIÇO</th><th>DATA</th><th>VALOR</th><th>STATUS</th><th><span class="sr-only">Ações</span></th></tr></thead>
                   <tbody id="orders-table"></tbody>
                 </table>
@@ -215,7 +218,7 @@
           </section>
           <section class="panel directory-panel">
             <div class="panel-heading"><div><h2>Cadastro de clientes</h2><p>Consulte e atualize os contatos cadastrados.</p></div><label class="search-box module-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="client-search" type="search" placeholder="Buscar cliente..." aria-label="Buscar cliente" /></label></div>
-            <div class="module-table-wrap"><table class="module-table"><thead><tr><th>CLIENTE</th><th>TIPO</th><th>TELEFONE</th><th>E-MAIL</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody id="clients-table"></tbody></table>
+            <div class="module-table-wrap"><table class="module-table clients-table"><thead><tr><th>CLIENTE</th><th>TIPO</th><th>TELEFONE</th><th>E-MAIL</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody id="clients-table"></tbody></table>
               <div class="empty-state" id="clients-empty" hidden><span class="empty-icon">⌕</span><strong>Nenhum cliente encontrado</strong><p>Cadastre um novo cliente ou tente outra busca.</p></div>
             </div>
             <div class="table-footer"><span id="clients-summary">0 clientes</span><span class="demo-footnote">Cadastros demonstrativos</span></div>

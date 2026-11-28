@@ -54,6 +54,11 @@ const elements = {
   authError: document.querySelector("#auth-error"),
   authRetry: document.querySelector("#auth-retry"),
   cloudSignOut: document.querySelector("#cloud-sign-out"),
+  accountAvatar: document.querySelector("#account-avatar"),
+  accountName: document.querySelector("#account-name"),
+  accountEmail: document.querySelector("#account-email"),
+  mobileMenu: document.querySelector("#mobile-menu"),
+  sidebar: document.querySelector("#sidebar"),
   dataModeLabel: document.querySelector("#data-mode-label"),
   exportLocalData: document.querySelector("#export-local-data"),
   importLocalData: document.querySelector("#import-local-data"),
@@ -293,11 +298,11 @@ function renderOrders() {
   const visibleOrders = getVisibleOrders();
   elements.table.innerHTML = visibleOrders.map((order, index) => {
     return `<tr>
-      <td><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(order.client))}</span><span class="client-info"><strong>${escapeHtml(order.client)}</strong><small>${escapeHtml(order.service)}</small></span></div></td>
-      <td class="order-date">${escapeHtml(formatDate(order.date))}</td>
-      <td class="order-value">${escapeHtml(formatCurrency(order.value))}</td>
-      <td><span class="status-pill ${statusClasses[order.status] || ""}">${escapeHtml(statusLabels[order.status] || "Indefinido")}</span></td>
-      <td><button class="row-action-text order-open-button" type="button" data-open-order="${escapeHtml(order.id)}" aria-label="Abrir ordem ${escapeHtml(order.id)}">Abrir</button></td>
+      <td data-label="Cliente e serviço"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(order.client))}</span><span class="client-info"><strong>${escapeHtml(order.client)}</strong><small>${escapeHtml(order.service)}</small></span></div></td>
+      <td class="order-date" data-label="Data">${escapeHtml(formatDate(order.date))}</td>
+      <td class="order-value" data-label="Valor">${escapeHtml(formatCurrency(order.value))}</td>
+      <td data-label="Status"><span class="status-pill ${statusClasses[order.status] || ""}">${escapeHtml(statusLabels[order.status] || "Indefinido")}</span></td>
+      <td data-label="Ação"><button class="row-action-text order-open-button" type="button" data-open-order="${escapeHtml(order.id)}" aria-label="Abrir ordem ${escapeHtml(order.id)}">Abrir</button></td>
     </tr>`;
   }).join("");
 
@@ -438,11 +443,11 @@ function renderClients() {
   const visibleClients = clients.filter((client) => `${client.name} ${client.phone} ${client.email} ${client.address}`.toLocaleLowerCase("pt-BR").includes(query));
 
   elements.clientTable.innerHTML = visibleClients.map((client, index) => `<tr>
-    <td><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(client.name))}</span><span class="client-info"><strong>${escapeHtml(client.name)}</strong><small>${escapeHtml(client.id)}</small></span></div></td>
-    <td><span class="client-type ${client.kind === "pj" ? "type-pj" : "type-pf"}">${client.kind === "pj" ? "Pessoa jurídica" : "Pessoa física"}</span></td>
-    <td>${client.phone ? escapeHtml(client.phone) : '<span class="module-muted">Não informado</span>'}</td>
-    <td>${client.email ? escapeHtml(client.email) : '<span class="module-muted">Não informado</span>'}</td>
-    <td><div class="module-row-actions"><button class="row-action-text" type="button" data-edit-client="${escapeHtml(client.id)}">Editar</button><button class="row-action-text" type="button" data-delete-client="${escapeHtml(client.id)}">Excluir</button></div></td>
+    <td data-label="Cliente"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(client.name))}</span><span class="client-info"><strong>${escapeHtml(client.name)}</strong><small>${escapeHtml(client.id)}</small></span></div></td>
+    <td data-label="Tipo"><span class="client-type ${client.kind === "pj" ? "type-pj" : "type-pf"}">${client.kind === "pj" ? "Pessoa jurídica" : "Pessoa física"}</span></td>
+    <td data-label="Telefone">${client.phone ? escapeHtml(client.phone) : '<span class="module-muted">Não informado</span>'}</td>
+    <td data-label="E-mail">${client.email ? escapeHtml(client.email) : '<span class="module-muted">Não informado</span>'}</td>
+    <td data-label="Ações"><div class="module-row-actions"><button class="row-action-text" type="button" data-edit-client="${escapeHtml(client.id)}">Editar</button><button class="row-action-text" type="button" data-delete-client="${escapeHtml(client.id)}">Excluir</button></div></td>
   </tr>`).join("");
 
   elements.clientsEmpty.hidden = visibleClients.length > 0;
@@ -621,6 +626,31 @@ function showAuthError(message) {
   elements.authError.hidden = !message;
 }
 
+function renderAccountProfile(user = null) {
+  const email = user && typeof user.email === "string" ? user.email.trim() : "";
+  const metadata = user && user.user_metadata && typeof user.user_metadata === "object"
+    ? user.user_metadata
+    : {};
+  const metadataName = [metadata.full_name, metadata.name, metadata.display_name]
+    .find((value) => typeof value === "string" && value.trim());
+  const displayName = metadataName ? metadataName.trim() : email || "Usuário conectado";
+  const secondaryText = user ? (email && email !== displayName ? email : "Conta conectada") : "Modo local";
+  const avatarSource = metadataName || (email ? email.split("@")[0] : "AS");
+  const initials = avatarSource
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join("")
+    .toUpperCase() || "AS";
+
+  elements.accountName.textContent = user ? displayName : "Acegua Security";
+  elements.accountName.title = user ? displayName : "";
+  elements.accountEmail.textContent = secondaryText;
+  elements.accountEmail.title = secondaryText;
+  elements.accountAvatar.textContent = initials;
+}
+
 function showAuthScreen(message) {
   elements.appShell.hidden = true;
   elements.authScreen.hidden = false;
@@ -686,9 +716,10 @@ async function loadCloudData() {
   renderCatalog();
 }
 
-async function enterCloud() {
+async function enterCloud(user) {
   try {
     await loadCloudData();
+    renderAccountProfile(user);
     showAuthError("");
     elements.authRetry.hidden = true;
   } catch (error) {
@@ -710,6 +741,7 @@ async function initializeApp() {
     orders = loadOrders();
     clients = loadCollection(CLIENT_STORAGE_KEY, demoClients);
     catalogItems = loadCollection(CATALOG_STORAGE_KEY, demoCatalog);
+    renderAccountProfile();
     elements.dataModeLabel.textContent = "DADOS NESTE DISPOSITIVO";
     elements.cloudSignOut.hidden = true;
     elements.exportLocalData.hidden = false;
@@ -733,7 +765,7 @@ async function initializeApp() {
     });
     const { data, error } = await supabaseClient.auth.getSession();
     if (error) throw error;
-    if (data.session) await enterCloud();
+    if (data.session) await enterCloud(data.session.user);
   } catch (error) {
     console.error("Não foi possível inicializar o Supabase.", error);
     showAuthError(error.message);
@@ -896,8 +928,26 @@ elements.completeOrderButton.addEventListener("click", () => saveOrderDetails(tr
   });
 });
 
-document.querySelector("#mobile-menu").addEventListener("click", () => {
-  document.querySelector("#sidebar").classList.toggle("is-open");
+function setMobileMenuOpen(isOpen) {
+  elements.sidebar.classList.toggle("is-open", isOpen);
+  elements.appShell.classList.toggle("is-menu-open", isOpen);
+  elements.mobileMenu.setAttribute("aria-expanded", String(isOpen));
+  elements.mobileMenu.setAttribute("aria-label", isOpen ? "Fechar menu" : "Abrir menu");
+}
+
+elements.mobileMenu.addEventListener("click", () => {
+  setMobileMenuOpen(!elements.sidebar.classList.contains("is-open"));
+});
+
+document.addEventListener("click", (event) => {
+  if (!elements.sidebar.classList.contains("is-open") || !(event.target instanceof Node)) return;
+  if (!elements.sidebar.contains(event.target) && !elements.mobileMenu.contains(event.target)) {
+    setMobileMenuOpen(false);
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") setMobileMenuOpen(false);
 });
 
 elements.themeToggle.addEventListener("click", () => {
@@ -923,12 +973,12 @@ elements.cloudLoginForm.addEventListener("submit", async (event) => {
   showAuthError("");
   try {
     const formData = new FormData(elements.cloudLoginForm);
-    const { error } = await supabaseClient.auth.signInWithPassword({
+    const { data, error } = await supabaseClient.auth.signInWithPassword({
       email: String(formData.get("email")).trim(),
       password: String(formData.get("password")),
     });
     if (error) throw error;
-    await enterCloud();
+    await enterCloud(data.user || data.session.user);
   } catch (error) {
     console.error("Não foi possível iniciar a sessão no Supabase.", error);
     showAuthError(`Não foi possível entrar. ${error.message}`);
@@ -947,7 +997,7 @@ elements.authRetry.addEventListener("click", async () => {
       elements.authRetry.hidden = true;
       return;
     }
-    await enterCloud();
+    await enterCloud(data.session.user);
   } catch (error) {
     console.error("Não foi possível atualizar os dados da nuvem.", error);
     showAuthError(`Não foi possível atualizar os dados. ${error.message}`);
@@ -1069,7 +1119,7 @@ function navigateToPage(page, activeLink) {
 
   const labels = { inicio: "Visão geral", ordens: "Ordens de serviço", clientes: "Clientes", catalogo: "Catálogo" };
   document.querySelector("#current-page-label").textContent = labels[page] || labels.inicio;
-  document.querySelector("#sidebar").classList.remove("is-open");
+  setMobileMenuOpen(false);
 
   if (page === "clientes") renderClients();
   if (page === "catalogo") renderCatalog();
