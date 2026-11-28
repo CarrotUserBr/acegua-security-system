@@ -2719,7 +2719,11 @@ function renderTeam() {
   const canViewUsers = hasPermission("team.view") || hasPermission("users.manage");
   const canManageUsers = hasPermission("users.manage");
   const canManageRoles = hasPermission("roles.manage");
-  const userRows = canViewUsers ? teamUsers : [];
+  const canSeeDeveloper = isDeveloper();
+  const userRows = canViewUsers
+    ? teamUsers.filter((user) => canSeeDeveloper || user.role_id !== DEVELOPER_ROLE_ID)
+    : [];
+  const visibleRoles = teamRoles.filter((role) => canSeeDeveloper || role.id !== DEVELOPER_ROLE_ID);
   elements.teamUsersTable.innerHTML = userRows.map((user) => {
     const role = Array.isArray(user.roles) ? user.roles[0] : user.roles;
     const canEdit = canManageUsers && user.user_id !== (currentAuthUser && currentAuthUser.id);
@@ -2752,7 +2756,7 @@ function renderTeam() {
   elements.teamUsersEmpty.hidden = userRows.length > 0;
   document.querySelector("#team-user-count").textContent = `${userRows.length} ${userRows.length === 1 ? "usuário" : "usuários"}`;
 
-  elements.teamRolesGrid.innerHTML = teamRoles.map((role) => {
+  elements.teamRolesGrid.innerHTML = visibleRoles.map((role) => {
     const enabledPermissions = Object.values(role.permissions || {}).filter((allowed) => allowed === true).length;
     const assignedUsers = canViewUsers ? teamUsers.filter((user) => user.role_id === role.id).length : null;
     const canEdit = canManageRoles && !role.is_system && role.id !== (currentProfile && currentProfile.role_id) && canAssignRole(role);
@@ -2764,13 +2768,15 @@ function renderTeam() {
       ${canEdit ? `<button class="button button-secondary role-edit-button" type="button" data-edit-role="${escapeHtml(role.id)}">Editar permissões</button>` : ""}
     </article>`;
   }).join("");
-  elements.teamRolesEmpty.hidden = teamRoles.length > 0;
+  elements.teamRolesEmpty.hidden = visibleRoles.length > 0;
   updateTeamTabs();
 }
 
 function openTeamUserModal(user = null) {
   if (!hasPermission("users.manage")) return;
-  const assignableRoles = teamRoles.filter(canAssignRole);
+  const assignableRoles = teamRoles.filter((role) =>
+    (isDeveloper() || role.id !== DEVELOPER_ROLE_ID) && canAssignRole(role)
+  );
   if (assignableRoles.length === 0) {
     announce("Crie ou ajuste um cargo compatível com suas permissões antes de cadastrar usuários.");
     return;

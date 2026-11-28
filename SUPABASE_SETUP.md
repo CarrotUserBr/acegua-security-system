@@ -97,7 +97,9 @@ A área **Equipe** usa uma função segura do Supabase para criar usuários com 
 3. Confirme em **Edge Functions → Secrets** que a função tem `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `SUPABASE_ANON_KEY` (ou `SUPABASE_PUBLISHABLE_KEY`). O Supabase disponibiliza as variáveis do projeto; se a chave `service_role` não estiver disponível, adicione-a como segredo nessa área. Nunca salve esse valor no repositório.
 4. Entre no sistema com a conta associada ao cargo **Developer**. Em **Equipe → Cargos e permissões**, crie cargos e marque permissões individuais para cada ação; em **Equipe → Usuários**, crie pessoas e atribua cargo e empresas. Os usuários entram com o nome de usuário e senha temporária; pessoas com permissão para gerenciar usuários podem redefinir a senha na lista da equipe, e a pessoa deverá trocá-la no acesso seguinte.
 
-As permissões também são aplicadas pelo Row Level Security no banco, não apenas escondidas na interface. O cargo protegido **Developer** mantém todas as permissões do sistema; os demais usuários só podem conceder permissões que eles próprios possuem e não podem editar o cargo atualmente atribuído a si mesmos nem alterar a própria atribuição.
+As permissões também são aplicadas pelo Row Level Security no banco, não apenas escondidas na interface. O cargo protegido **Developer** mantém todas as permissões do sistema; o cargo e as contas Developer ficam ocultos para os demais usuários, inclusive em consultas diretas ao banco. Os outros usuários — incluindo quem tem o cargo **Sócio** — só podem conceder permissões que eles próprios possuem e não podem editar o cargo atualmente atribuído a si mesmos nem alterar a própria atribuição.
+
+Para aplicar essas regras em um projeto Supabase já conectado, execute novamente o conteúdo completo de [`supabase/schema.sql`](./supabase/schema.sql) no **SQL Editor**.
 
 ## Dados existentes no navegador
 

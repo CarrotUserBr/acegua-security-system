@@ -807,11 +807,16 @@ for delete to authenticated using (
 drop policy if exists "Team members can view roles" on public.roles;
 create policy "Team members can view roles" on public.roles
 for select to authenticated using (
-  id in (select up.role_id from public.user_profiles up where up.user_id = auth.uid())
-  or
-  public.has_permission('team.view')
-  or public.has_permission('users.manage')
-  or public.has_permission('roles.manage')
+  public.is_developer()
+  or (
+    id <> '00000000-0000-4000-8000-000000000001'::uuid
+    and (
+      id in (select up.role_id from public.user_profiles up where up.user_id = auth.uid())
+      or public.has_permission('team.view')
+      or public.has_permission('users.manage')
+      or public.has_permission('roles.manage')
+    )
+  )
 );
 drop policy if exists "Permitted team members can create roles" on public.roles;
 create policy "Permitted team members can create roles" on public.roles
@@ -835,13 +840,23 @@ with check (
 drop policy if exists "Team members can view permitted profiles" on public.user_profiles;
 create policy "Team members can view permitted profiles" on public.user_profiles
 for select to authenticated using (
-  user_id = auth.uid()
-  or public.has_permission('team.view')
-  or public.has_permission('users.manage')
+  (
+    user_id = auth.uid()
+    or public.has_permission('team.view')
+    or public.has_permission('users.manage')
+  )
+  and (
+    role_id <> '00000000-0000-4000-8000-000000000001'::uuid
+    or public.is_developer()
+  )
 );
 drop policy if exists "Permitted team members can assign roles" on public.user_profiles;
 create policy "Permitted team members can assign roles" on public.user_profiles
-for update to authenticated using (user_id <> auth.uid() and public.has_permission('users.manage'))
+for update to authenticated using (
+  user_id <> auth.uid()
+  and public.has_permission('users.manage')
+  and (role_id <> '00000000-0000-4000-8000-000000000001'::uuid or public.is_developer())
+)
 with check (
   public.can_assign_role(role_id)
   and public.can_assign_companies(companies, role_id)
