@@ -6,9 +6,24 @@ O sistema pode continuar usando dados locais ou conectar-se a um projeto Supabas
 
 1. Crie um projeto no [Supabase](https://supabase.com/).
 2. No **SQL Editor**, execute o conteúdo de [`supabase/schema.sql`](./supabase/schema.sql).
-3. Em **Authentication → Providers → Email**, desative o cadastro público de usuários. O acesso às tabelas é compartilhado por todos os usuários autenticados deste projeto.
-4. Em **Authentication → Users**, crie o primeiro usuário da Acegua e convide somente membros autorizados da equipe.
-5. Em **Project Settings → API**, copie a **Project URL** e a **publishable key** (ou a chave pública `anon` legada).
+3. Em **Authentication → Providers → Email**, desative o cadastro público de usuários.
+4. Em **Authentication → Users**, crie a conta que será o primeiro Developer do sistema.
+5. No **SQL Editor**, associe essa conta ao cargo protegido **Developer**. Troque `ADMIN_EMAIL` pelo e-mail exato dessa conta:
+
+   ```sql
+   insert into public.user_profiles (user_id, full_name, email, role_id)
+   select
+     id,
+     coalesce(nullif(raw_user_meta_data->>'full_name', ''), split_part(email, '@', 1)),
+     email,
+     '00000000-0000-4000-8000-000000000001'::uuid
+   from auth.users
+   where lower(email) = lower('ADMIN_EMAIL')
+   on conflict (user_id) do update
+   set role_id = excluded.role_id;
+   ```
+
+6. Em **Project Settings → API**, copie a **Project URL** e a **publishable key** (ou a chave pública `anon` legada).
 
 ## Conectar o aplicativo
 
@@ -25,18 +40,77 @@ Use somente a publishable key/anon key. **Nunca** coloque a `service_role` key, 
 
 Abra o aplicativo por um servidor web (por exemplo, extensão Live Server no VS Code) ou publique os arquivos em uma hospedagem HTTPS estática. Não use `file://` para testar a conexão com a nuvem. Depois, entre com o usuário criado no Supabase.
 
+## Instalar no celular
+
+O sistema pode ser instalado como um PWA (aplicativo web progressivo), com ícone na tela inicial e abertura em janela própria. Ele não é um APK/IPA e não exige publicação em loja. A instalação e o service worker exigem HTTPS; `localhost` também funciona para testes.
+
+- **Android:** abra o endereço no Chrome, toque no menu e escolha **Instalar app** ou **Adicionar à tela inicial**.
+- **iPhone/iPad:** abra o endereço no Safari, toque em **Compartilhar** e escolha **Adicionar à Tela de Início**.
+
+O manifesto, os ícones e o service worker já fazem parte do projeto. O cache mantém apenas os arquivos estáticos da interface; autenticação, dados e arquivos do Supabase não ficam disponíveis sem internet.
+
+## Atualizar um projeto existente para orçamentos
+
+Antes de salvar orçamentos na nuvem, execute este bloco no **SQL Editor** do Supabase. Ele adiciona os campos de itens, desconto, validade e observações à tabela de ordens:
+
+```sql
+alter table public.service_orders
+  add column if not exists quote_items jsonb not null default '[]'::jsonb check (jsonb_typeof(quote_items) = 'array'),
+  add column if not exists quote_discount numeric(12, 2) not null default 0 check (quote_discount >= 0),
+  add column if not exists quote_validity_days integer not null default 15 check (quote_validity_days between 1 and 365),
+  add column if not exists quote_notes text not null default '';
+```
+
+Essa atualização pode ser aplicada mais de uma vez. Sem ela, o salvamento de orçamentos no banco será rejeitado.
+
+## Ativar o fluxo de caixa
+
+Em um projeto Supabase já conectado, execute novamente o conteúdo completo de [`supabase/schema.sql`](./supabase/schema.sql) no **SQL Editor**. O script atualiza as permissões e políticas, cria a tabela de movimentações financeiras, acrescenta a empresa responsável às ordens e aos lançamentos, adiciona as empresas autorizadas ao perfil dos usuários, renomeia o cargo protegido para **Developer** e restaura nele todas as permissões do sistema. A atualização é idempotente e preserva os registros existentes; usuários atuais recebem acesso às duas empresas como valor inicial.
+
+As ordens e os orçamentos passam a indicar **Cenoura Tech Solutions** ou **Acegua Security**. Registros existentes recebem Acegua como valor inicial para evitar classificar automaticamente pelo nome do serviço; revise as ordens antigas e troque a empresa quando necessário. Movimentações vinculadas a uma ordem herdam a empresa dela, e continuam sincronizadas se a empresa da ordem mudar; lançamentos sem vínculo permitem escolher a empresa manualmente. Os resumos mensais mostram cada caixa separadamente, sem somá-los.
+
+Na área **Equipe → Usuários**, atribua a cada usuário acesso à Cenoura, à Acegua ou às duas. Ordens, orçamentos e movimentações ficam restritos no aplicativo **e no Row Level Security** às empresas selecionadas, além das permissões do cargo. Clientes e catálogo continuam compartilhados. O cargo protegido **Developer** vê as duas empresas independentemente da atribuição e mantém todas as permissões.
+
+O Financeiro registra receitas somente quando o pagamento for recebido e despesas lançadas pela equipe. Concluir uma ordem ou criar um orçamento **não** gera uma receita automaticamente.
+
+## Exceção de conclusão de ordem
+
+Para concluir uma ordem existente sem os relatos de chegada/execução ou sem fotos, pessoas autorizadas podem usar **Concluir com exceção** nos detalhes da ordem. A justificativa é obrigatória (mínimo de 10 caracteres). O banco grava uma trilha de auditoria com a ordem, empresa, responsável, data, justificativa e quais registros estavam ausentes; o histórico aparece nos detalhes da ordem para quem tem acesso a ela. O Row Level Security permite apenas a leitura do histórico e o trigger do banco impede que usuários sem a permissão usem ou forjem a exceção.
+
+Em **Equipe → Cargos e permissões**, a permissão **Concluir ordens com exceção** pode ser liberada para um cargo (junto com **Concluir ordens**). Na edição de acesso de um usuário, alguém que já tenha essa permissão também pode concedê-la individualmente a uma pessoa cujo cargo permita concluir ordens. O Developer mantém acesso automático. A exceção não se aplica à criação de ordens já concluídas.
+
+Para habilitar essas opções em um projeto já conectado, execute novamente o conteúdo completo de [`supabase/schema.sql`](./supabase/schema.sql) no **SQL Editor** e publique novamente a Edge Function `manage-team` para atualizar a criação de usuários. O banco valida as concessões individuais e por cargo, além de registrar cada uso da exceção.
+
+## Ativar usuários, cargos e permissões
+
+A área **Equipe** usa uma função segura do Supabase para criar usuários com nome de usuário e senha temporária. A senha é trocada pelo usuário no primeiro acesso. O Supabase Auth ainda recebe um endereço interno terminado em `users.acegua.invalid`, derivado do nome de usuário; ele não é um email real e não recebe mensagens. A conta inicial do Developer continua podendo entrar com o email cadastrado no Supabase.
+
+1. Instale e autentique o [Supabase CLI](https://supabase.com/docs/guides/cli) no seu computador.
+2. Na pasta do projeto, associe a CLI ao projeto Supabase e publique ou atualize a função:
+
+   ```bash
+   supabase login
+   supabase link --project-ref SEU_PROJECT_REF
+   supabase functions deploy manage-team
+   ```
+
+3. Confirme em **Edge Functions → Secrets** que a função tem `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `SUPABASE_ANON_KEY` (ou `SUPABASE_PUBLISHABLE_KEY`). O Supabase disponibiliza as variáveis do projeto; se a chave `service_role` não estiver disponível, adicione-a como segredo nessa área. Nunca salve esse valor no repositório.
+4. Entre no sistema com a conta associada ao cargo **Developer**. Em **Equipe → Cargos e permissões**, crie cargos e marque permissões individuais para cada ação; em **Equipe → Usuários**, crie pessoas e atribua cargo e empresas. Os usuários entram com o nome de usuário e senha temporária; pessoas com permissão para gerenciar usuários podem redefinir a senha na lista da equipe, e a pessoa deverá trocá-la no acesso seguinte.
+
+As permissões também são aplicadas pelo Row Level Security no banco, não apenas escondidas na interface. O cargo protegido **Developer** mantém todas as permissões do sistema; os demais usuários só podem conceder permissões que eles próprios possuem e não podem editar o cargo atualmente atribuído a si mesmos nem alterar a própria atribuição.
+
 ## Dados existentes no navegador
 
 Antes de trocar do endereço `file://` para uma hospedagem, use **Baixar cópia** no sistema local. Como o navegador separa os dados por endereço, o site hospedado não consegue ler diretamente o armazenamento da página aberta como arquivo.
 
-Com o banco vazio, **Importar dados** aceita o arquivo JSON baixado e envia ordens, clientes e catálogo para a equipe. Se a página estiver no mesmo endereço que contém os dados locais, o sistema também pode importá-los diretamente.
+Com o banco vazio, **Importar dados** aceita o arquivo JSON baixado e envia ordens, clientes, catálogo e movimentações financeiras para a equipe. Se a página estiver no mesmo endereço que contém os dados locais, o sistema também pode importá-los diretamente.
 
-O arquivo de cópia inclui dados de clientes e fotos; mantenha-o em local protegido e remova-o quando não precisar mais dele.
+O arquivo de cópia inclui dados de clientes, movimentações financeiras e fotos; mantenha-o em local protegido e remova-o quando não precisar mais dele.
 
 Sem URL e chave configuradas, o sistema continua funcionando em modo local, com os dados neste navegador. O acesso em nuvem usa o banco e exige login.
 
 ## Segurança e armazenamento
 
-As tabelas têm Row Level Security habilitado e só aceitam operações de usuários autenticados. Como os registros são compartilhados entre os usuários do projeto, mantenha o cadastro público desativado e convide apenas a equipe da Acegua.
+As tabelas têm Row Level Security habilitado. Operações em ordens e movimentações financeiras exigem tanto a permissão do cargo quanto acesso à empresa correspondente; clientes e catálogo dependem das permissões do cargo e permanecem compartilhados. Perfis e cargos também têm políticas próprias. Mantenha o cadastro público desativado e compartilhe senhas temporárias com segurança. Como os novos usuários não fornecem um email real, a recuperação de senha por email não está disponível; use **Equipe → Redefinir senha**. A redefinição é restrita a usuários cujo cargo não tenha permissões acima das do solicitante, e o cargo protegido do sistema não pode ser redefinido por esse fluxo.
 
 Miniaturas e fotos são comprimidas no navegador e guardadas nos registros do PostgreSQL. Esse formato é adequado para começar com uma equipe pequena; se o volume de fotos crescer, migre as imagens para um bucket privado do Supabase Storage.

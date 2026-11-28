@@ -1,7 +1,52 @@
 const STORAGE_KEY = "acegua-service-orders-v1";
 const CLIENT_STORAGE_KEY = "acegua-clients-v1";
 const CATALOG_STORAGE_KEY = "acegua-catalog-v1";
+const FINANCE_STORAGE_KEY = "acegua-financial-transactions-v1";
+const COMPANY_CENOURA_TECH = "cenoura_tech_solutions";
+const COMPANY_ACEGUA_SECURITY = "acegua_security";
+const DEVELOPER_ROLE_ID = "00000000-0000-4000-8000-000000000001";
 const THEME_STORAGE_KEY = "acegua-theme";
+const TEAM_AUTH_DOMAIN = "users.acegua.invalid";
+const companyLabels = {
+  [COMPANY_CENOURA_TECH]: "Cenoura Tech Solutions",
+  [COMPANY_ACEGUA_SECURITY]: "Acegua Security",
+};
+const ALL_COMPANIES = Object.keys(companyLabels);
+
+const permissionGroups = [
+  { title: "Visão geral", permissions: [["dashboard.view", "Acessar a visão geral"]] },
+  { title: "Ordens de serviço", permissions: [
+    ["orders.view", "Visualizar ordens"],
+    ["orders.create", "Criar ordens"],
+    ["orders.edit", "Editar dados e atendimento"],
+    ["orders.complete", "Concluir ordens"],
+    ["orders.complete_with_exception", "Concluir ordens com exceção (justificativa obrigatória)"],
+    ["orders.delete", "Excluir ordens"],
+  ] },
+  { title: "Clientes", permissions: [
+    ["clients.view", "Visualizar clientes"],
+    ["clients.create", "Cadastrar clientes"],
+    ["clients.edit", "Editar clientes"],
+    ["clients.delete", "Excluir clientes"],
+  ] },
+  { title: "Catálogo", permissions: [
+    ["catalog.view", "Visualizar o catálogo"],
+    ["catalog.create", "Cadastrar itens"],
+    ["catalog.edit", "Editar itens"],
+    ["catalog.delete", "Excluir itens"],
+  ] },
+  { title: "Financeiro", permissions: [
+    ["finance.view", "Visualizar movimentações financeiras"],
+    ["finance.create", "Registrar receitas e despesas"],
+    ["finance.edit", "Editar movimentações financeiras"],
+    ["finance.delete", "Excluir movimentações financeiras"],
+  ] },
+  { title: "Equipe", permissions: [
+    ["team.view", "Acessar a área da equipe"],
+    ["users.manage", "Criar usuários e atribuir cargos"],
+    ["roles.manage", "Criar cargos e definir permissões"],
+  ] },
+];
 
 const daysFromToday = (offset) => {
   const date = new Date();
@@ -50,6 +95,10 @@ const statusClasses = {
 const elements = {
   appShell: document.querySelector("#app-shell"),
   authScreen: document.querySelector("#auth-screen"),
+  passwordChangeScreen: document.querySelector("#password-change-screen"),
+  passwordChangeForm: document.querySelector("#password-change-form"),
+  passwordChangeError: document.querySelector("#password-change-error"),
+  passwordChangeSignOut: document.querySelector("#password-change-sign-out"),
   cloudLoginForm: document.querySelector("#cloud-login-form"),
   authError: document.querySelector("#auth-error"),
   authRetry: document.querySelector("#auth-retry"),
@@ -69,16 +118,49 @@ const elements = {
   summary: document.querySelector("#table-summary"),
   countAll: document.querySelector("#count-all"),
   navOpenCount: document.querySelector("#nav-open-count"),
+  homeOrdersCount: document.querySelector("#home-orders-count"),
+  homeQuotesCount: document.querySelector("#home-quotes-count"),
+  homeClientsCount: document.querySelector("#home-clients-count"),
+  homeCatalogCount: document.querySelector("#home-catalog-count"),
+  homeStatsEmpty: document.querySelector("#home-stats-empty"),
   schedule: document.querySelector("#schedule-list"),
+  agendaGrid: document.querySelector("#agenda-grid"),
+  agendaMonthLabel: document.querySelector("#agenda-month-label"),
+  agendaMonthCount: document.querySelector("#agenda-month-count"),
+  agendaSelectedDate: document.querySelector("#agenda-selected-date"),
+  agendaDayCount: document.querySelector("#agenda-day-count"),
+  agendaDayList: document.querySelector("#agenda-day-list"),
+  agendaNewOrder: document.querySelector("#agenda-new-order"),
+  agendaPrevMonth: document.querySelector("#agenda-prev-month"),
+  agendaNextMonth: document.querySelector("#agenda-next-month"),
+  agendaToday: document.querySelector("#agenda-today"),
+  newQuoteButton: document.querySelector("#new-quote-button"),
+  newQuoteFromList: document.querySelector("#new-quote-from-list"),
+  newOrderFromList: document.querySelector("#new-order-from-list"),
   modal: document.querySelector("#order-modal"),
   form: document.querySelector("#order-form"),
+  quoteModal: document.querySelector("#quote-modal"),
+  quoteForm: document.querySelector("#quote-form"),
+  quoteItems: document.querySelector("#quote-items"),
+  quoteCatalogOptions: document.querySelector("#quote-catalog-options"),
+  quotePrintView: document.querySelector("#quote-print-view"),
+  quoteSubtotal: document.querySelector("#quote-subtotal"),
+  quoteDiscountSummary: document.querySelector("#quote-discount-summary"),
+  quoteTotal: document.querySelector("#quote-total"),
+  quoteValidationError: document.querySelector("#quote-validation-error"),
   orderDetailsModal: document.querySelector("#order-details-modal"),
   orderDetailsForm: document.querySelector("#order-details-form"),
   arrivalPhotoInput: document.querySelector("#arrival-photo-input"),
   exitPhotoInput: document.querySelector("#exit-photo-input"),
   arrivalPhotoGrid: document.querySelector("#arrival-photo-grid"),
   exitPhotoGrid: document.querySelector("#exit-photo-grid"),
+  saveOrderDetailsButton: document.querySelector("#save-order-details-button"),
   completeOrderButton: document.querySelector("#complete-order-button"),
+  completeOrderOverrideButton: document.querySelector("#complete-order-override-button"),
+  completionOverrideModal: document.querySelector("#completion-override-modal"),
+  completionOverrideForm: document.querySelector("#completion-override-form"),
+  completionOverrideHistory: document.querySelector("#completion-override-history"),
+  completionOverrideList: document.querySelector("#completion-override-list"),
   clientModal: document.querySelector("#client-modal"),
   clientForm: document.querySelector("#client-form"),
   clientTable: document.querySelector("#clients-table"),
@@ -92,20 +174,120 @@ const elements = {
   catalogImageInput: document.querySelector("#catalog-image-input"),
   catalogImagePreview: document.querySelector("#catalog-image-preview"),
   catalogImagePreviewImage: document.querySelector("#catalog-image-preview-img"),
+  teamNavLink: document.querySelector('.nav-link[data-page="equipe"]'),
+  financeTable: document.querySelector("#finance-table"),
+  financeTableElement: document.querySelector("#finance-table-element"),
+  financeEmpty: document.querySelector("#finance-empty"),
+  financeMonth: document.querySelector("#finance-month"),
+  financeKindFilter: document.querySelector("#finance-kind-filter"),
+  financeTransactionCount: document.querySelector("#finance-transaction-count"),
+  financeCenouraIncome: document.querySelector("#finance-cenoura-income"),
+  financeCenouraExpenses: document.querySelector("#finance-cenoura-expenses"),
+  financeCenouraBalance: document.querySelector("#finance-cenoura-balance"),
+  financeAceguaIncome: document.querySelector("#finance-acegua-income"),
+  financeAceguaExpenses: document.querySelector("#finance-acegua-expenses"),
+  financeAceguaBalance: document.querySelector("#finance-acegua-balance"),
+  newFinanceButton: document.querySelector("#new-finance-transaction"),
+  financeModal: document.querySelector("#finance-modal"),
+  financeForm: document.querySelector("#finance-form"),
+  financeOrderField: document.querySelector("#finance-order-field"),
+  financeOrderSelect: document.querySelector("#finance-order-select"),
+  financeCompanySelect: document.querySelector("#finance-company-select"),
+  financeCompanyFilter: document.querySelector("#finance-company-filter"),
+  teamUserModal: document.querySelector("#team-user-modal"),
+  teamUserForm: document.querySelector("#team-user-form"),
+  teamUserExceptionAccess: document.querySelector("#team-user-exception-access"),
+  teamPasswordModal: document.querySelector("#team-password-modal"),
+  teamPasswordForm: document.querySelector("#team-password-form"),
+  teamUsersTable: document.querySelector("#team-users-table"),
+  teamUsersEmpty: document.querySelector("#team-users-empty"),
+  teamRolesGrid: document.querySelector("#team-roles-grid"),
+  teamRolesEmpty: document.querySelector("#team-roles-empty"),
+  roleModal: document.querySelector("#role-modal"),
+  roleForm: document.querySelector("#role-form"),
+  rolePermissions: document.querySelector("#role-permissions"),
   themeToggle: document.querySelector("#theme-toggle"),
   toast: document.querySelector("#toast"),
+  pwaInstallButtons: document.querySelectorAll("[data-pwa-install]"),
+  pwaInstallHelpModal: document.querySelector("#pwa-install-help-modal"),
 };
 
 let activeFilter = "todas";
 let activeCatalogFilter = "todos";
+let agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+let agendaSelectedDate = daysFromToday(0);
 let orders = [];
+let completionOverrides = [];
 let clients = [];
 let catalogItems = [];
+let financialTransactions = [];
 let orderPhotoDraft = { arrival: [], exit: [] };
 let selectedCatalogImage = "";
 let supabaseClient = null;
 let cloudMode = false;
+let currentAuthUser = null;
+let currentProfile = null;
+let currentPermissions = new Set();
+let currentCompanies = new Set(ALL_COMPANIES);
+let teamUsers = [];
+let teamRoles = [];
+let activeTeamTab = "users";
 let toastTimeout;
+let deferredInstallPrompt = null;
+
+function hasPermission(permission) {
+  return !cloudMode
+    || (currentProfile && currentProfile.role_id === DEVELOPER_ROLE_ID)
+    || (permission === "orders.complete_with_exception"
+      && currentProfile
+      && currentProfile.can_complete_orders_with_exception === true
+      && currentPermissions.has("orders.complete"))
+    || currentPermissions.has(permission);
+}
+
+function canCompleteWithException() {
+  return cloudMode && hasPermission("orders.complete") && hasPermission("orders.complete_with_exception");
+}
+
+function isDeveloper() {
+  return Boolean(currentProfile && currentProfile.role_id === DEVELOPER_ROLE_ID);
+}
+
+function hasCompanyAccess(company) {
+  return !cloudMode
+    || (currentProfile && currentProfile.role_id === DEVELOPER_ROLE_ID)
+    || currentCompanies.has(company);
+}
+
+function accessibleCompanies() {
+  return ALL_COMPANIES.filter(hasCompanyAccess);
+}
+
+function defaultCompany() {
+  return hasCompanyAccess(COMPANY_ACEGUA_SECURITY)
+    ? COMPANY_ACEGUA_SECURITY
+    : accessibleCompanies()[0] || COMPANY_ACEGUA_SECURITY;
+}
+
+function syncCompanySelectors() {
+  const allowedCompanies = accessibleCompanies();
+  document.querySelectorAll('select[name="company"]').forEach((select) => {
+    const selectedCompany = select.value;
+    select.innerHTML = allowedCompanies.map((company) =>
+      `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`
+    ).join("");
+    select.value = allowedCompanies.includes(selectedCompany) ? selectedCompany : defaultCompany();
+  });
+
+  const selectedFilter = elements.financeCompanyFilter.value;
+  elements.financeCompanyFilter.innerHTML = '<option value="todas">Todas</option>' + allowedCompanies.map((company) =>
+    `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`
+  ).join("");
+  elements.financeCompanyFilter.value = allowedCompanies.includes(selectedFilter) ? selectedFilter : "todas";
+  document.querySelectorAll("[data-company-summary]").forEach((summary) => {
+    summary.hidden = !hasCompanyAccess(summary.dataset.companySummary);
+  });
+}
 
 function loadCollection(key, defaults) {
   try {
@@ -122,7 +304,9 @@ function loadCollection(key, defaults) {
 }
 
 function cloudCollectionName(key) {
-  return key === CLIENT_STORAGE_KEY ? "clients" : "catalog_items";
+  if (key === CLIENT_STORAGE_KEY) return "clients";
+  if (key === FINANCE_STORAGE_KEY) return "financial_transactions";
+  return "catalog_items";
 }
 
 function collectionToCloud(key, record) {
@@ -134,6 +318,18 @@ function collectionToCloud(key, record) {
       phone: record.phone,
       email: record.email,
       address: record.address,
+    };
+  }
+  if (key === FINANCE_STORAGE_KEY) {
+    return {
+      id: record.id,
+      kind: record.kind,
+      description: record.description,
+      category: record.category,
+      amount: record.amount,
+      company: normalizeCompany(record.company),
+      transaction_date: record.date,
+      service_order_id: record.serviceOrderId || null,
     };
   }
   return {
@@ -155,10 +351,16 @@ function orderToCloud(order) {
     date: order.date,
     value: order.value,
     status: order.status,
+    company: normalizeCompany(order.company),
+    quote_items: Array.isArray(order.quoteItems) ? order.quoteItems : [],
+    quote_discount: Number(order.quoteDiscount) || 0,
+    quote_validity_days: Number(order.quoteValidityDays) || 15,
+    quote_notes: order.quoteNotes || "",
     arrival_notes: order.arrivalNotes || "",
     work_performed: order.workPerformed || "",
     arrival_photos: Array.isArray(order.arrivalPhotos) ? order.arrivalPhotos : [],
     exit_photos: Array.isArray(order.exitPhotos) ? order.exitPhotos : [],
+    completion_override_reason: order.completionOverrideReason || "",
   };
 }
 
@@ -170,10 +372,26 @@ function orderFromCloud(record) {
     date: record.date,
     value: Number(record.value),
     status: record.status,
+    company: normalizeCompany(record.company),
+    quoteItems: Array.isArray(record.quote_items) ? record.quote_items : [],
+    quoteDiscount: Number(record.quote_discount) || 0,
+    quoteValidityDays: Number(record.quote_validity_days) || 15,
+    quoteNotes: record.quote_notes || "",
     arrivalNotes: record.arrival_notes || "",
     workPerformed: record.work_performed || "",
     arrivalPhotos: Array.isArray(record.arrival_photos) ? record.arrival_photos : [],
     exitPhotos: Array.isArray(record.exit_photos) ? record.exit_photos : [],
+    completionOverrideReason: record.completion_override_reason || "",
+  };
+}
+
+function completionOverrideFromCloud(record) {
+  return {
+    serviceOrderId: record.service_order_id,
+    actorName: record.actor_name,
+    reason: record.reason,
+    skippedRequirements: Array.isArray(record.skipped_requirements) ? record.skipped_requirements : [],
+    createdAt: record.created_at,
   };
 }
 
@@ -186,6 +404,18 @@ function collectionFromCloud(key, record) {
       phone: record.phone || "",
       email: record.email || "",
       address: record.address || "",
+    };
+  }
+  if (key === FINANCE_STORAGE_KEY) {
+    return {
+      id: record.id,
+      kind: record.kind,
+      description: record.description,
+      category: record.category,
+      amount: Number(record.amount),
+      company: record.company || "",
+      date: record.transaction_date,
+      serviceOrderId: record.service_order_id || "",
     };
   }
   return {
@@ -204,7 +434,9 @@ async function saveCollection(key, records, name, change) {
     try {
       const request = change && change.deletedId
         ? supabaseClient.from(cloudCollectionName(key)).delete().eq("id", change.deletedId)
-        : supabaseClient.from(cloudCollectionName(key)).upsert(collectionToCloud(key, change.record), { onConflict: "id" });
+        : change.isUpdate
+          ? supabaseClient.from(cloudCollectionName(key)).update(collectionToCloud(key, change.record)).eq("id", change.record.id)
+          : supabaseClient.from(cloudCollectionName(key)).insert(collectionToCloud(key, change.record));
       const { error } = await request;
       if (error) throw error;
       return true;
@@ -228,21 +460,24 @@ async function saveCollection(key, records, name, change) {
 function loadOrders() {
   try {
     const savedOrders = window.localStorage.getItem(STORAGE_KEY);
-    if (!savedOrders) return [...demoOrders];
+    if (!savedOrders) return demoOrders.map(normalizeServiceOrder);
     const parsedOrders = JSON.parse(savedOrders);
     if (!Array.isArray(parsedOrders)) throw new Error("Os dados salvos não estão no formato esperado.");
-    return parsedOrders;
+    return parsedOrders.map(normalizeServiceOrder);
   } catch (error) {
     console.error("Não foi possível carregar as ordens salvas.", error);
     announce("Não foi possível carregar os dados salvos. Recarregue a página ou limpe os dados do site.");
-    return [...demoOrders];
+    return demoOrders.map(normalizeServiceOrder);
   }
 }
 
-async function saveOrders(order) {
+async function saveOrders(order, isNew = false) {
   if (cloudMode) {
     try {
-      const { error } = await supabaseClient.from("service_orders").upsert(orderToCloud(order), { onConflict: "id" });
+      const request = isNew
+        ? supabaseClient.from("service_orders").insert(orderToCloud(order))
+        : supabaseClient.from("service_orders").update(orderToCloud(order)).eq("id", order.id);
+      const { error } = await request;
       if (error) throw error;
       return true;
     } catch (error) {
@@ -258,6 +493,50 @@ async function saveOrders(order) {
   } catch (error) {
     console.error("Não foi possível salvar as ordens de serviço.", error);
     announce("Não foi possível salvar a ordem neste navegador.");
+    return false;
+  }
+}
+
+async function startServiceOrder(id) {
+  if (!hasPermission("orders.edit")) {
+    announce("Seu cargo não permite iniciar esta ordem.");
+    return;
+  }
+  const order = orders.find((item) => item.id === id);
+  if (!order || order.status !== "agendada") return;
+
+  const previousOrders = orders;
+  const updatedOrder = { ...order, status: "andamento" };
+  orders = orders.map((item) => item.id === id ? updatedOrder : item);
+  if (!await saveOrders(updatedOrder)) {
+    orders = previousOrders;
+    renderOrders();
+    return;
+  }
+
+  renderOrders();
+  announce(`Ordem ${id} iniciada. Status alterado para Em andamento.`);
+}
+
+async function deleteOrderRecord(id) {
+  if (cloudMode) {
+    try {
+      const { error } = await supabaseClient.from("service_orders").delete().eq("id", id);
+      if (error) throw error;
+      return true;
+    } catch (error) {
+      console.error("Não foi possível excluir a ordem de serviço.", error);
+      announce("Não foi possível excluir a ordem no banco de dados.");
+      return false;
+    }
+  }
+
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
+    return true;
+  } catch (error) {
+    console.error("Não foi possível excluir a ordem salva neste navegador.", error);
+    announce("Não foi possível excluir a ordem neste navegador.");
     return false;
   }
 }
@@ -280,16 +559,134 @@ function formatCurrency(value) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 }
 
+function normalizeCompany(company) {
+  return isCompany(company)
+    ? company
+    : COMPANY_ACEGUA_SECURITY;
+}
+
+function isCompany(company) {
+  return Object.prototype.hasOwnProperty.call(companyLabels, company);
+}
+
+function companyLabel(company) {
+  return companyLabels[normalizeCompany(company)];
+}
+
+function financeTransactionCompany(transaction) {
+  const linkedOrder = orders.find((order) => order.id === transaction.serviceOrderId);
+  return linkedOrder ? normalizeCompany(linkedOrder.company) : normalizeCompany(transaction.company);
+}
+
+function normalizeFinanceTransaction(transaction) {
+  return { ...transaction, company: financeTransactionCompany(transaction) };
+}
+
+function normalizeServiceOrder(order) {
+  return { ...order, company: normalizeCompany(order.company) };
+}
+
 function formatDate(value) {
   const date = new Date(`${value}T12:00:00`);
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(date).replace(".", "");
 }
 
+function todayDateValue() {
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function currentMonthValue() {
+  return todayDateValue().slice(0, 7);
+}
+
+function getQuoteItems(order) {
+  const savedItems = Array.isArray(order.quoteItems)
+    ? order.quoteItems
+      .filter((item) => item && typeof item === "object")
+      .map((item) => ({
+        description: String(item.description || "").trim(),
+        quantity: Number(item.quantity),
+        unitPrice: Number(item.unitPrice),
+        visible: item.visible !== false,
+      }))
+      .filter((item) => item.description && Number.isFinite(item.quantity) && item.quantity > 0 && Number.isFinite(item.unitPrice) && item.unitPrice >= 0)
+    : [];
+  if (savedItems.length) return savedItems;
+  return [{
+    description: String(order.service || "Serviço"),
+    quantity: 1,
+    unitPrice: Math.max(0, Number(order.value) + Number(order.quoteDiscount || 0)),
+    visible: true,
+  }];
+}
+
+function quoteLineAmountCents(item) {
+  return Math.round(Number(item.quantity) * Number(item.unitPrice) * 100);
+}
+
+function calculateQuoteTotals(items, discount = 0) {
+  const subtotalCents = items.reduce((sum, item) => sum + quoteLineAmountCents(item), 0);
+  const discountCents = Math.round(Number(discount) * 100);
+  return {
+    subtotal: subtotalCents / 100,
+    discount: discountCents / 100,
+    total: (subtotalCents - discountCents) / 100,
+  };
+}
+
+function readQuoteItemsFromForm() {
+  return Array.from(elements.quoteItems.querySelectorAll("[data-quote-item]")).map((row) => ({
+    description: row.querySelector("[data-quote-item-name]").value.trim(),
+    quantity: Number(row.querySelector("[data-quote-item-quantity]").value),
+    unitPrice: Number(row.querySelector("[data-quote-item-price]").value),
+    visible: row.querySelector("[data-quote-item-visible]").checked,
+  }));
+}
+
+function refreshQuoteFormSummary() {
+  const items = readQuoteItemsFromForm().filter((item) => item.description && item.quantity > 0 && item.unitPrice >= 0);
+  const discount = Number(elements.quoteForm.elements.discount.value) || 0;
+  const totals = calculateQuoteTotals(items, discount);
+  elements.quoteSubtotal.textContent = formatCurrency(totals.subtotal);
+  elements.quoteDiscountSummary.textContent = formatCurrency(totals.discount);
+  elements.quoteTotal.textContent = formatCurrency(totals.total);
+  const hasInvalidDiscount = discount > totals.subtotal;
+  elements.quoteValidationError.textContent = hasInvalidDiscount ? "O desconto não pode ser maior que o subtotal." : "";
+  elements.quoteValidationError.hidden = !hasInvalidDiscount;
+}
+
+function addQuoteItemRow(item = {}) {
+  const row = document.createElement("div");
+  row.className = "quote-item-row";
+  row.dataset.quoteItem = "";
+  row.innerHTML = `
+    <label class="form-field quote-item-description">Serviço ou produto
+      <input type="text" data-quote-item-name list="quote-catalog-options" value="${escapeHtml(item.description || "")}" maxlength="120" required />
+    </label>
+    <label class="form-field">Quantidade
+      <input type="number" data-quote-item-quantity min="0.01" step="0.01" value="${Number(item.quantity) > 0 ? Number(item.quantity) : 1}" required />
+    </label>
+    <label class="form-field">Valor unitário (R$)
+      <input type="number" data-quote-item-price min="0" step="0.01" value="${Number.isFinite(Number(item.unitPrice)) ? Number(item.unitPrice) : 0}" required />
+    </label>
+    <div class="quote-item-options">
+      <label><input type="checkbox" data-quote-item-visible ${item.visible === false ? "" : "checked"} /> Mostrar no PDF</label>
+      <button class="row-action-text" type="button" data-remove-quote-item>Remover</button>
+    </div>
+  `;
+  elements.quoteItems.append(row);
+}
+
 function getVisibleOrders() {
   const query = elements.search.value.trim().toLocaleLowerCase("pt-BR");
   return orders.filter((order) => {
-    const matchesFilter = activeFilter === "todas" || order.status === activeFilter;
-    const searchable = `${order.id} ${order.client} ${order.service}`.toLocaleLowerCase("pt-BR");
+    const matchesFilter = activeFilter === "todas"
+      ? order.status !== "orcamento"
+      : order.status === activeFilter;
+    const searchable = `${order.id} ${order.client} ${order.service} ${companyLabel(order.company)}`.toLocaleLowerCase("pt-BR");
     return matchesFilter && searchable.includes(query);
   });
 }
@@ -297,22 +694,36 @@ function getVisibleOrders() {
 function renderOrders() {
   const visibleOrders = getVisibleOrders();
   elements.table.innerHTML = visibleOrders.map((order, index) => {
+    const hasQuote = order.status === "orcamento" || (Array.isArray(order.quoteItems) && order.quoteItems.length > 0);
+    const actions = [
+      `<button class="row-action-text order-open-button" type="button" data-open-order="${escapeHtml(order.id)}" aria-label="Abrir ordem ${escapeHtml(order.id)}">Abrir</button>`,
+      order.status === "agendada" && hasPermission("orders.edit")
+        ? `<button class="row-action-text" type="button" data-start-order="${escapeHtml(order.id)}" aria-label="Iniciar serviço da ordem ${escapeHtml(order.id)}">Iniciar serviço</button>`
+        : "",
+      hasQuote ? `<button class="row-action-text" type="button" data-print-quote="${escapeHtml(order.id)}">PDF</button>` : "",
+      order.status === "orcamento" && hasPermission("orders.edit") ? `<button class="row-action-text" type="button" data-edit-quote="${escapeHtml(order.id)}">Editar orçamento</button>` : "",
+      hasPermission("orders.delete") ? `<button class="row-action-text" type="button" data-delete-order="${escapeHtml(order.id)}" aria-label="Excluir ordem ${escapeHtml(order.id)}">Excluir</button>` : "",
+    ].filter(Boolean).join("");
     return `<tr>
-      <td data-label="Cliente e serviço"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(order.client))}</span><span class="client-info"><strong>${escapeHtml(order.client)}</strong><small>${escapeHtml(order.service)}</small></span></div></td>
+      <td data-label="Cliente e serviço"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(order.client))}</span><span class="client-info"><strong>${escapeHtml(order.client)}</strong><small>${escapeHtml(order.service)}</small><small class="order-company-label">${escapeHtml(companyLabel(order.company))}</small></span></div></td>
       <td class="order-date" data-label="Data">${escapeHtml(formatDate(order.date))}</td>
       <td class="order-value" data-label="Valor">${escapeHtml(formatCurrency(order.value))}</td>
       <td data-label="Status"><span class="status-pill ${statusClasses[order.status] || ""}">${escapeHtml(statusLabels[order.status] || "Indefinido")}</span></td>
-      <td data-label="Ação"><button class="row-action-text order-open-button" type="button" data-open-order="${escapeHtml(order.id)}" aria-label="Abrir ordem ${escapeHtml(order.id)}">Abrir</button></td>
+      <td data-label="Ação"><div class="order-row-actions">${actions}</div></td>
     </tr>`;
   }).join("");
 
   elements.empty.hidden = visibleOrders.length > 0;
   elements.table.closest(".table-wrap").querySelector("table").hidden = visibleOrders.length === 0;
-  elements.summary.textContent = `Mostrando ${visibleOrders.length} ${visibleOrders.length === 1 ? "ordem" : "ordens"}`;
-  elements.countAll.textContent = orders.length;
+  const recordType = activeFilter === "orcamento"
+    ? visibleOrders.length === 1 ? "orçamento" : "orçamentos"
+    : visibleOrders.length === 1 ? "ordem" : "ordens";
+  elements.summary.textContent = `Mostrando ${visibleOrders.length} ${recordType}`;
+  elements.countAll.textContent = orders.filter((order) => order.status !== "orcamento").length;
   elements.navOpenCount.textContent = orders.filter((order) => order.status === "andamento" || order.status === "agendada").length;
   renderStats();
   renderSchedule();
+  renderAgenda();
 }
 
 function renderStats() {
@@ -321,12 +732,27 @@ function renderStats() {
   document.querySelector("#stat-scheduled").textContent = count("agendada");
   document.querySelector("#stat-quotes").textContent = count("orcamento");
   document.querySelector("#stat-completed").textContent = count("concluida");
+  document.querySelector("#stat-clients").textContent = clients.length;
+  document.querySelector("#stat-catalog").textContent = catalogItems.length;
+  elements.homeOrdersCount.textContent = orders.filter((order) => order.status !== "orcamento").length;
+  elements.homeQuotesCount.textContent = count("orcamento");
+
+  const canViewAnyStats = ["orders.view", "clients.view", "catalog.view"].some(hasPermission);
+  const hasVisibleData = (
+    hasPermission("orders.view") && orders.length > 0
+    || hasPermission("clients.view") && clients.length > 0
+    || hasPermission("catalog.view") && catalogItems.length > 0
+  );
+  elements.homeStatsEmpty.textContent = canViewAnyStats
+    ? "Ainda não há ordens, clientes ou itens no catálogo para resumir. Cadastre o primeiro registro para começar."
+    : "Seu cargo não tem acesso às ordens, clientes ou catálogo para exibir estatísticas.";
+  elements.homeStatsEmpty.hidden = !hasPermission("dashboard.view") || hasVisibleData;
 }
 
 function renderSchedule() {
   const today = daysFromToday(0);
   const upcoming = orders
-    .filter((order) => order.date >= today && order.status !== "concluida")
+    .filter((order) => order.date >= today && order.status !== "concluida" && order.status !== "orcamento")
     .sort((first, second) => first.date.localeCompare(second.date))
     .slice(0, 4);
 
@@ -346,6 +772,108 @@ function renderSchedule() {
   }).join("");
 }
 
+function dateToIsoString(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatAgendaDate(dateString, options) {
+  const date = new Date(`${dateString}T12:00:00`);
+  return new Intl.DateTimeFormat("pt-BR", options).format(date);
+}
+
+function renderAgenda() {
+  const year = agendaMonth.getFullYear();
+  const month = agendaMonth.getMonth();
+  const firstOfMonth = new Date(year, month, 1);
+  const lastOfMonth = new Date(year, month + 1, 0);
+  const firstDate = dateToIsoString(firstOfMonth);
+  const lastDate = dateToIsoString(lastOfMonth);
+  const startOffset = (firstOfMonth.getDay() + 6) % 7;
+  const gridStart = new Date(year, month, 1 - startOffset);
+  const appointments = orders.filter((order) => (
+    order.status !== "orcamento"
+    && typeof order.date === "string"
+    && /^\d{4}-\d{2}-\d{2}$/.test(order.date)
+  ));
+  const eventsByDate = new Map();
+  appointments.forEach((order) => {
+    const dateOrders = eventsByDate.get(order.date) || [];
+    dateOrders.push(order);
+    eventsByDate.set(order.date, dateOrders);
+  });
+  eventsByDate.forEach((dateOrders) => dateOrders.sort((first, second) => first.id.localeCompare(second.id)));
+
+  elements.agendaMonthLabel.textContent = formatAgendaDate(firstDate, { month: "long", year: "numeric" });
+  elements.agendaMonthCount.textContent = `${appointments.filter((order) => order.date >= firstDate && order.date <= lastDate).length} atendimentos`;
+  elements.agendaGrid.innerHTML = Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(gridStart);
+    date.setDate(gridStart.getDate() + index);
+    const dateString = dateToIsoString(date);
+    const dayOrders = eventsByDate.get(dateString) || [];
+    const isOutsideMonth = date.getMonth() !== month;
+    const isToday = dateString === daysFromToday(0);
+    const isSelected = dateString === agendaSelectedDate;
+    const cellClasses = [
+      "agenda-day",
+      isOutsideMonth ? "is-outside-month" : "",
+      isToday ? "is-today" : "",
+      isSelected ? "is-selected" : "",
+    ].filter(Boolean).join(" ");
+    const visibleOrders = dayOrders.slice(0, 3).map((order) => {
+      const status = statusClasses[order.status] ? order.status : "agendada";
+      const label = `${order.service} · ${order.client} · ${statusLabels[order.status] || "Agendada"}`;
+      return `<button class="agenda-event agenda-event-${status}" type="button" data-agenda-order="${escapeHtml(order.id)}" aria-label="${escapeHtml(label)}">
+        <i class="agenda-event-dot" aria-hidden="true"></i><span class="agenda-event-label">${escapeHtml(order.service)}</span>
+      </button>`;
+    }).join("");
+    const moreCount = dayOrders.length - 3;
+    const dateLabel = formatAgendaDate(dateString, { weekday: "long", day: "numeric", month: "long" });
+    return `<article class="${cellClasses}">
+      <button class="agenda-date-button" type="button" data-agenda-date="${dateString}" aria-label="Selecionar ${escapeHtml(dateLabel)}" aria-pressed="${isSelected}">
+        <span>${date.getDate()}</span>${dayOrders.length ? `<small>${dayOrders.length}</small>` : ""}
+      </button>
+      <div class="agenda-day-events">${visibleOrders}</div>
+      ${moreCount > 0 ? `<span class="agenda-event-more">+${moreCount} mais</span>` : ""}
+    </article>`;
+  }).join("");
+
+  elements.agendaSelectedDate.textContent = formatAgendaDate(agendaSelectedDate, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  const selectedOrders = eventsByDate.get(agendaSelectedDate) || [];
+  elements.agendaDayCount.textContent = selectedOrders.length;
+  elements.agendaDayList.innerHTML = selectedOrders.length
+    ? selectedOrders.map((order) => {
+      const status = statusClasses[order.status] ? order.status : "agendada";
+      return `<button class="agenda-appointment status-${status}" type="button" data-agenda-order="${escapeHtml(order.id)}">
+        <span class="agenda-appointment-status status-${status}">${escapeHtml(statusLabels[order.status] || "Agendada")}</span>
+        <strong>${escapeHtml(order.service)}</strong>
+        <span>${escapeHtml(order.client)}</span>
+        <small>Ordem ${escapeHtml(order.id)}</small>
+      </button>`;
+    }).join("")
+    : '<div class="agenda-empty">Nenhum atendimento nesta data.</div>';
+}
+
+function changeAgendaMonth(offset) {
+  agendaMonth = new Date(agendaMonth.getFullYear(), agendaMonth.getMonth() + offset, 1);
+  agendaSelectedDate = dateToIsoString(agendaMonth);
+  renderAgenda();
+}
+
+function selectAgendaDate(dateString) {
+  agendaSelectedDate = dateString;
+  const [year, month] = dateString.split("-").map(Number);
+  agendaMonth = new Date(year, month - 1, 1);
+  renderAgenda();
+}
+
 function openOrderDetails(order) {
   const form = elements.orderDetailsForm;
   form.reset();
@@ -354,6 +882,7 @@ function openOrderDetails(order) {
   form.elements.service.value = order.service;
   form.elements.date.value = order.date;
   form.elements.value.value = order.value;
+  form.elements.company.value = normalizeCompany(order.company);
   form.elements.status.value = order.status;
   form.elements.arrivalNotes.value = order.arrivalNotes || "";
   form.elements.workPerformed.value = order.workPerformed || "";
@@ -361,9 +890,21 @@ function openOrderDetails(order) {
     arrival: Array.isArray(order.arrivalPhotos) ? [...order.arrivalPhotos] : [],
     exit: Array.isArray(order.exitPhotos) ? [...order.exitPhotos] : [],
   };
+  const canEdit = hasPermission("orders.edit");
+  const canComplete = hasPermission("orders.complete");
+  ["client", "service", "date", "value", "company", "status", "arrivalNotes"].forEach((field) => {
+    form.elements[field].disabled = !canEdit;
+  });
+  form.elements.status.querySelector('option[value="concluida"]').hidden = !canComplete;
+  form.elements.workPerformed.disabled = !canEdit && !canComplete;
+  elements.arrivalPhotoInput.disabled = !canEdit;
+  elements.exitPhotoInput.disabled = !canEdit && !canComplete;
+  elements.saveOrderDetailsButton.hidden = !canEdit;
   document.querySelector("#order-details-title").textContent = `Ordem ${order.id}`;
   document.querySelector("#order-details-kicker").textContent = statusLabels[order.status] || "ATENDIMENTO";
-  elements.completeOrderButton.hidden = order.status === "concluida";
+  elements.completeOrderButton.hidden = order.status === "concluida" || !canComplete;
+  elements.completeOrderOverrideButton.hidden = order.status === "concluida" || !canCompleteWithException();
+  renderCompletionOverrideHistory(order.id);
   renderOrderPhotoGallery("arrival");
   renderOrderPhotoGallery("exit");
   elements.orderDetailsModal.hidden = false;
@@ -386,69 +927,175 @@ function renderOrderPhotoGallery(type) {
   const photos = orderPhotoDraft[type];
   const gallery = type === "arrival" ? elements.arrivalPhotoGrid : elements.exitPhotoGrid;
   const label = type === "arrival" ? "chegada" : "saída";
+  const canRemove = hasPermission("orders.edit") || (type === "exit" && hasPermission("orders.complete"));
   gallery.innerHTML = photos.map((photo, index) => `<figure class="order-photo">
     <img src="${escapeHtml(photo)}" alt="Foto de ${label} ${index + 1}" />
-    <button type="button" data-remove-order-photo="${type}" data-photo-index="${index}" aria-label="Remover foto de ${label} ${index + 1}">×</button>
+    ${canRemove ? `<button type="button" data-remove-order-photo="${type}" data-photo-index="${index}" aria-label="Remover foto de ${label} ${index + 1}">×</button>` : ""}
   </figure>`).join("");
   gallery.hidden = photos.length === 0;
 }
 
-async function saveOrderDetails(markComplete = false) {
+function renderCompletionOverrideHistory(orderId) {
+  const entries = completionOverrides.filter((entry) => entry.serviceOrderId === orderId);
+  const requirementLabels = {
+    arrival_notes: "relato da chegada",
+    work_performed: "relato do serviço executado",
+    arrival_photos: "fotos de chegada",
+    exit_photos: "fotos de saída",
+  };
+  elements.completionOverrideHistory.hidden = entries.length === 0;
+  elements.completionOverrideList.innerHTML = entries.map((entry) => {
+    const skipped = entry.skippedRequirements
+      .map((requirement) => requirementLabels[requirement])
+      .filter(Boolean);
+    const skippedCopy = skipped.length
+      ? `Itens ausentes: ${skipped.map(escapeHtml).join(", ")}.`
+      : "Nenhum relato ou foto foi omitido.";
+    const timestamp = new Date(entry.createdAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+    return `<article class="completion-override-entry">
+      <div><strong>${escapeHtml(entry.actorName)}</strong><time datetime="${escapeHtml(entry.createdAt)}">${escapeHtml(timestamp)}</time></div>
+      <p><strong>Justificativa:</strong> ${escapeHtml(entry.reason)}</p>
+      <small>${skippedCopy}</small>
+    </article>`;
+  }).join("");
+}
+
+function openCompletionOverrideModal() {
+  if (!canCompleteWithException()) {
+    announce("Seu cargo ou usuário não tem permissão para concluir com exceção.");
+    return;
+  }
+  const orderId = elements.orderDetailsForm.elements.id.value;
+  const order = orders.find((item) => item.id === orderId);
+  if (!order || order.status === "concluida") return;
+  elements.completionOverrideForm.reset();
+  elements.completionOverrideForm.elements.orderId.value = orderId;
+  elements.completionOverrideModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  elements.completionOverrideForm.elements.reason.focus();
+}
+
+function closeCompletionOverrideModal() {
+  elements.completionOverrideModal.hidden = true;
+  elements.completionOverrideForm.reset();
+  document.body.style.overflow = elements.orderDetailsModal.hidden ? "" : "hidden";
+  if (!elements.orderDetailsModal.hidden && !elements.completeOrderOverrideButton.hidden) {
+    elements.completeOrderOverrideButton.focus();
+  }
+}
+
+async function refreshCompletionOverrideHistory() {
+  if (!cloudMode || !hasPermission("orders.view")) return;
+  const { data, error } = await supabaseClient
+    .from("service_order_completion_overrides")
+    .select("service_order_id,actor_name,reason,skipped_requirements,created_at")
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  completionOverrides = data.map(completionOverrideFromCloud);
+}
+
+async function saveOrderDetails(markComplete = false, overrideReason = "") {
+  const isOverride = Boolean(overrideReason);
+  if (isOverride && (!markComplete || !canCompleteWithException())) {
+    announce("Seu cargo ou usuário não tem permissão para concluir com exceção.");
+    return false;
+  }
+  if (markComplete ? !hasPermission("orders.complete") : !hasPermission("orders.edit")) {
+    announce("Seu cargo não permite esta alteração.");
+    return false;
+  }
   const form = elements.orderDetailsForm;
-  if (!form.reportValidity()) return;
+  if (!form.reportValidity()) return false;
 
   const formData = new FormData(form);
   const id = String(formData.get("id"));
   const currentOrder = orders.find((order) => order.id === id);
   if (!currentOrder) {
     announce("Esta ordem não está mais disponível. Atualize a página e tente novamente.");
+    if (isOverride) closeCompletionOverrideModal();
     closeOrderDetails();
-    return;
+    return false;
+  }
+
+  const reason = overrideReason.trim();
+  if (isOverride && reason.length < 10) {
+    announce("Informe uma justificativa com pelo menos 10 caracteres.");
+    return false;
   }
 
   const workPerformed = String(formData.get("workPerformed")).trim();
   const status = markComplete ? "concluida" : String(formData.get("status"));
-  if (status === "concluida" && !workPerformed) {
+  if (status === "concluida" && !workPerformed && !isOverride) {
     announce("Descreva o serviço executado antes de concluir a ordem.");
     form.elements.workPerformed.focus();
-    return;
+    return false;
   }
 
   const updatedOrder = {
     ...currentOrder,
-    client: String(formData.get("client")).trim(),
-    service: String(formData.get("service")).trim(),
-    date: String(formData.get("date")),
-    value: Number(formData.get("value")),
+    client: hasPermission("orders.edit") ? String(formData.get("client")).trim() : currentOrder.client,
+    service: hasPermission("orders.edit") ? String(formData.get("service")).trim() : currentOrder.service,
+    date: hasPermission("orders.edit") ? String(formData.get("date")) : currentOrder.date,
+    value: hasPermission("orders.edit") ? Number(formData.get("value")) : currentOrder.value,
+    company: hasPermission("orders.edit") ? normalizeCompany(formData.get("company")) : normalizeCompany(currentOrder.company),
     status,
-    arrivalNotes: String(formData.get("arrivalNotes")).trim(),
+    arrivalNotes: hasPermission("orders.edit") ? String(formData.get("arrivalNotes")).trim() : currentOrder.arrivalNotes,
     workPerformed,
-    arrivalPhotos: [...orderPhotoDraft.arrival],
+    arrivalPhotos: hasPermission("orders.edit") ? [...orderPhotoDraft.arrival] : currentOrder.arrivalPhotos,
     exitPhotos: [...orderPhotoDraft.exit],
+    completionOverrideReason: isOverride
+      ? reason
+      : status === "concluida" && currentOrder.status === "concluida"
+        ? currentOrder.completionOverrideReason || ""
+        : "",
   };
   const previousOrders = orders;
   orders = orders.map((order) => order.id === id ? updatedOrder : order);
   if (!await saveOrders(updatedOrder)) {
     orders = previousOrders;
-    return;
+    return false;
+  }
+
+  let auditHistoryRefreshed = true;
+  if (isOverride) {
+    try {
+      await refreshCompletionOverrideHistory();
+    } catch (error) {
+      auditHistoryRefreshed = false;
+      console.error("A ordem foi concluída, mas o histórico de auditoria não pôde ser atualizado.", error);
+    }
   }
 
   renderOrders();
+  if (isOverride) closeCompletionOverrideModal();
   closeOrderDetails();
-  announce(markComplete ? `Ordem ${id} concluída com o relato do atendimento.` : `Alterações da ordem ${id} salvas.`);
+  if (isOverride) {
+    announce(auditHistoryRefreshed
+      ? `Ordem ${id} concluída com exceção. A justificativa foi registrada no histórico.`
+      : `Ordem ${id} concluída com exceção; atualize para carregar o histórico de auditoria.`);
+  } else {
+    announce(markComplete ? `Ordem ${id} concluída com o relato do atendimento.` : `Alterações da ordem ${id} salvas.`);
+  }
+  return true;
 }
 
 function renderClients() {
   const query = elements.clientSearch.value.trim().toLocaleLowerCase("pt-BR");
   const visibleClients = clients.filter((client) => `${client.name} ${client.phone} ${client.email} ${client.address}`.toLocaleLowerCase("pt-BR").includes(query));
 
-  elements.clientTable.innerHTML = visibleClients.map((client, index) => `<tr>
+  elements.clientTable.innerHTML = visibleClients.map((client, index) => {
+    const actions = [
+      hasPermission("clients.edit") ? `<button class="row-action-text" type="button" data-edit-client="${escapeHtml(client.id)}">Editar</button>` : "",
+      hasPermission("clients.delete") ? `<button class="row-action-text" type="button" data-delete-client="${escapeHtml(client.id)}">Excluir</button>` : "",
+    ].filter(Boolean).join("");
+    return `<tr>
     <td data-label="Cliente"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(client.name))}</span><span class="client-info"><strong>${escapeHtml(client.name)}</strong><small>${escapeHtml(client.id)}</small></span></div></td>
     <td data-label="Tipo"><span class="client-type ${client.kind === "pj" ? "type-pj" : "type-pf"}">${client.kind === "pj" ? "Pessoa jurídica" : "Pessoa física"}</span></td>
     <td data-label="Telefone">${client.phone ? escapeHtml(client.phone) : '<span class="module-muted">Não informado</span>'}</td>
     <td data-label="E-mail">${client.email ? escapeHtml(client.email) : '<span class="module-muted">Não informado</span>'}</td>
-    <td data-label="Ações"><div class="module-row-actions"><button class="row-action-text" type="button" data-edit-client="${escapeHtml(client.id)}">Editar</button><button class="row-action-text" type="button" data-delete-client="${escapeHtml(client.id)}">Excluir</button></div></td>
-  </tr>`).join("");
+    <td data-label="Ações">${actions ? `<div class="module-row-actions">${actions}</div>` : '<span class="module-muted">Sem ações</span>'}</td>
+  </tr>`;
+  }).join("");
 
   elements.clientsEmpty.hidden = visibleClients.length > 0;
   elements.clientTable.closest("table").hidden = visibleClients.length === 0;
@@ -456,7 +1103,9 @@ function renderClients() {
   document.querySelector("#client-total").textContent = clients.length;
   document.querySelector("#client-individual-total").textContent = clients.filter((client) => client.kind === "pf").length;
   document.querySelector("#client-business-total").textContent = clients.filter((client) => client.kind === "pj").length;
+  elements.homeClientsCount.textContent = clients.length;
   document.querySelector("#client-options").innerHTML = clients.map((client) => `<option value="${escapeHtml(client.name)}"></option>`).join("");
+  renderStats();
 }
 
 function renderCatalog() {
@@ -472,6 +1121,10 @@ function renderCatalog() {
     const thumbnail = item.image
       ? `<img class="catalog-thumbnail-image" src="${escapeHtml(item.image)}" alt="" loading="lazy" />`
       : `<span class="catalog-placeholder-icon">${catalogIcon(item)}</span>`;
+    const actions = [
+      hasPermission("catalog.edit") ? `<button class="row-action-text" type="button" data-edit-item="${escapeHtml(item.id)}">Editar</button>` : "",
+      hasPermission("catalog.delete") ? `<button class="row-action-text" type="button" data-delete-item="${escapeHtml(item.id)}" aria-label="Excluir ${escapeHtml(item.name)}">Excluir</button>` : "",
+    ].filter(Boolean).join("");
     return `<article class="catalog-card">
       <div class="catalog-thumbnail ${item.kind === "produto" ? "thumbnail-product" : "thumbnail-service"}">
         ${thumbnail}
@@ -484,10 +1137,7 @@ function renderCatalog() {
         <p>${escapeHtml(item.description || item.category)}</p>
         <div class="catalog-card-footer">
           <strong>${escapeHtml(formatCurrency(Number(item.price)))}</strong>
-          <div class="catalog-card-actions">
-            <button class="row-action-text" type="button" data-edit-item="${escapeHtml(item.id)}">Editar</button>
-            <button class="row-action-text" type="button" data-delete-item="${escapeHtml(item.id)}" aria-label="Excluir ${escapeHtml(item.name)}">Excluir</button>
-          </div>
+          ${actions ? `<div class="catalog-card-actions">${actions}</div>` : ""}
         </div>
       </div>
     </article>`;
@@ -499,7 +1149,107 @@ function renderCatalog() {
   document.querySelector("#catalog-total").textContent = catalogItems.length;
   document.querySelector("#catalog-service-total").textContent = catalogItems.filter((item) => item.kind === "servico").length;
   document.querySelector("#catalog-product-total").textContent = catalogItems.filter((item) => item.kind === "produto").length;
+  elements.homeCatalogCount.textContent = catalogItems.length;
   document.querySelector("#service-options").innerHTML = catalogItems.filter((item) => item.kind === "servico").map((item) => `<option value="${escapeHtml(item.name)}"></option>`).join("");
+  renderStats();
+}
+
+function renderFinance() {
+  const selectedMonth = elements.financeMonth.value;
+  const monthTransactions = financialTransactions.filter((transaction) => !selectedMonth || transaction.date.startsWith(selectedMonth));
+  const visibleTransactions = monthTransactions.filter((transaction) =>
+    (elements.financeKindFilter.value === "todos" || transaction.kind === elements.financeKindFilter.value)
+    && (elements.financeCompanyFilter.value === "todas" || financeTransactionCompany(transaction) === elements.financeCompanyFilter.value));
+  [COMPANY_CENOURA_TECH, COMPANY_ACEGUA_SECURITY].forEach((company) => {
+    const summary = document.querySelector(`[data-company-summary="${company}"]`);
+    summary.hidden = !hasCompanyAccess(company);
+    if (!hasCompanyAccess(company)) return;
+    const companyTransactions = monthTransactions.filter((transaction) => financeTransactionCompany(transaction) === company);
+    const incomeCents = companyTransactions
+      .filter((transaction) => transaction.kind === "receita")
+      .reduce((total, transaction) => total + Math.round(Number(transaction.amount || 0) * 100), 0);
+    const expenseCents = companyTransactions
+      .filter((transaction) => transaction.kind === "despesa")
+      .reduce((total, transaction) => total + Math.round(Number(transaction.amount || 0) * 100), 0);
+    const prefix = company === COMPANY_CENOURA_TECH ? "Cenoura" : "Acegua";
+    const incomeElement = elements[`finance${prefix}Income`];
+    const expenseElement = elements[`finance${prefix}Expenses`];
+    const balanceElement = elements[`finance${prefix}Balance`];
+    const balanceCents = incomeCents - expenseCents;
+    incomeElement.textContent = formatCurrency(incomeCents / 100);
+    expenseElement.textContent = formatCurrency(expenseCents / 100);
+    balanceElement.textContent = formatCurrency(balanceCents / 100);
+    balanceElement.classList.toggle("finance-balance-negative", balanceCents < 0);
+  });
+  elements.financeTransactionCount.textContent = `${visibleTransactions.length} ${visibleTransactions.length === 1 ? "lançamento" : "lançamentos"} no período`;
+  elements.financeTable.innerHTML = visibleTransactions.map((transaction) => {
+    const linkedOrder = hasPermission("orders.view")
+      ? orders.find((order) => order.id === transaction.serviceOrderId)
+      : null;
+    const orderLabel = linkedOrder
+      ? `<span>${escapeHtml(linkedOrder.client)}</span><small>${escapeHtml(linkedOrder.id)}</small>`
+      : '<span class="module-muted">—</span>';
+    const actions = [
+      hasPermission("finance.edit") ? `<button class="row-action-text" type="button" data-edit-transaction="${escapeHtml(transaction.id)}">Editar</button>` : "",
+      hasPermission("finance.delete") ? `<button class="row-action-text" type="button" data-delete-transaction="${escapeHtml(transaction.id)}">Excluir</button>` : "",
+    ].filter(Boolean).join("");
+    const kindLabel = transaction.kind === "receita" ? "Receita recebida" : "Despesa";
+    const company = financeTransactionCompany(transaction);
+    return `<tr>
+      <td data-label="Data">${escapeHtml(formatDate(transaction.date))}</td>
+      <td data-label="Tipo"><span class="finance-kind ${transaction.kind === "receita" ? "finance-kind-income" : "finance-kind-expense"}">${kindLabel}</span></td>
+      <td data-label="Empresa"><span class="finance-company-badge">${escapeHtml(companyLabel(company))}</span></td>
+      <td data-label="Descrição / categoria"><strong class="finance-description">${escapeHtml(transaction.description)}</strong><small class="finance-category">${escapeHtml(transaction.category)}</small></td>
+      <td data-label="Ordem"><span class="finance-order-cell">${orderLabel}</span></td>
+      <td data-label="Valor" class="finance-amount ${transaction.kind === "receita" ? "is-income" : "is-expense"}">${transaction.kind === "receita" ? "+" : "−"}${escapeHtml(formatCurrency(Number(transaction.amount)))}</td>
+      <td data-label="Ações"><div class="module-row-actions">${actions || '<span class="module-muted">—</span>'}</div></td>
+    </tr>`;
+  }).join("");
+
+  elements.financeEmpty.hidden = visibleTransactions.length > 0;
+  elements.financeTableElement.hidden = visibleTransactions.length === 0;
+}
+
+function renderFinanceOrderOptions(selectedId = "") {
+  elements.financeOrderField.hidden = !hasPermission("orders.view");
+  const availableOrders = orders.filter((order) => order.status !== "orcamento" || order.id === selectedId);
+  elements.financeOrderSelect.innerHTML = '<option value="">Não vincular</option>' + availableOrders.map((order) =>
+    `<option value="${escapeHtml(order.id)}">${escapeHtml(order.client)} — ${escapeHtml(order.service)} (${escapeHtml(order.id)})</option>`,
+  ).join("");
+  elements.financeOrderSelect.value = selectedId;
+}
+
+function updateFinanceCompanyFromOrder() {
+  const selectedOrder = orders.find((order) => order.id === elements.financeOrderSelect.value);
+  const transaction = financialTransactions.find((record) => record.id === elements.financeForm.elements.id.value);
+  if (selectedOrder) {
+    elements.financeCompanySelect.value = normalizeCompany(selectedOrder.company);
+    elements.financeCompanySelect.disabled = true;
+    return;
+  }
+  elements.financeCompanySelect.disabled = Boolean(
+    transaction && transaction.serviceOrderId && !hasPermission("orders.view"),
+  );
+}
+
+function openFinanceModal(transaction = null) {
+  if (transaction ? !hasPermission("finance.edit") : !hasPermission("finance.create")) return;
+  const form = elements.financeForm;
+  form.reset();
+  form.elements.id.value = transaction ? transaction.id : "";
+  form.elements.kind.value = transaction ? transaction.kind : "receita";
+  form.elements.date.value = transaction ? transaction.date : todayDateValue();
+  form.elements.description.value = transaction ? transaction.description : "";
+  form.elements.category.value = transaction ? transaction.category : "";
+  form.elements.amount.value = transaction ? Number(transaction.amount).toFixed(2) : "";
+  elements.financeCompanySelect.value = transaction ? financeTransactionCompany(transaction) : defaultCompany();
+  renderFinanceOrderOptions(transaction ? transaction.serviceOrderId : "");
+  updateFinanceCompanyFromOrder();
+  document.querySelector("#finance-modal-title").textContent = transaction ? "Editar movimentação" : "Nova movimentação";
+  form.querySelector('button[type="submit"]').textContent = transaction ? "Salvar alterações" : "Salvar movimentação";
+  elements.financeModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  form.elements.kind.focus();
 }
 
 function catalogIcon(item) {
@@ -626,15 +1376,33 @@ function showAuthError(message) {
   elements.authError.hidden = !message;
 }
 
-function renderAccountProfile(user = null) {
+async function getFunctionErrorMessage(error, data) {
+  if (data && typeof data.error === "string") return data.error;
+  const response = error && error.context;
+  if (response && typeof response.clone === "function") {
+    try {
+      const body = await response.clone().json();
+      if (body && typeof body.error === "string") return body.error;
+    } catch (parseError) {
+      console.error("Não foi possível interpretar a resposta de erro da função.", parseError);
+    }
+    if (Number.isInteger(response.status)) return `${error.message} (HTTP ${response.status})`;
+  }
+  return error && typeof error.message === "string" ? error.message : "A função do Supabase retornou um erro.";
+}
+
+function renderAccountProfile(user = null, profile = null) {
   const email = user && typeof user.email === "string" ? user.email.trim() : "";
+  const loginLabel = email.toLowerCase().endsWith(`@${TEAM_AUTH_DOMAIN}`)
+    ? email.slice(0, -(TEAM_AUTH_DOMAIN.length + 1))
+    : email;
   const metadata = user && user.user_metadata && typeof user.user_metadata === "object"
     ? user.user_metadata
     : {};
-  const metadataName = [metadata.full_name, metadata.name, metadata.display_name]
+  const metadataName = [profile && profile.full_name, metadata.full_name, metadata.name, metadata.display_name]
     .find((value) => typeof value === "string" && value.trim());
   const displayName = metadataName ? metadataName.trim() : email || "Usuário conectado";
-  const secondaryText = user ? (email && email !== displayName ? email : "Conta conectada") : "Modo local";
+  const secondaryText = user ? (loginLabel && loginLabel !== displayName ? loginLabel : "Conta conectada") : "Modo local";
   const avatarSource = metadataName || (email ? email.split("@")[0] : "AS");
   const initials = avatarSource
     .split(/[\s._-]+/)
@@ -654,10 +1422,22 @@ function renderAccountProfile(user = null) {
 function showAuthScreen(message) {
   elements.appShell.hidden = true;
   elements.authScreen.hidden = false;
+  elements.passwordChangeScreen.hidden = true;
   elements.cloudSignOut.hidden = true;
   elements.exportLocalData.hidden = true;
   elements.importLocalData.hidden = true;
   showAuthError(message || "");
+}
+
+function showPasswordChangeScreen() {
+  elements.appShell.hidden = true;
+  elements.authScreen.hidden = true;
+  elements.passwordChangeScreen.hidden = false;
+  elements.cloudSignOut.hidden = true;
+  elements.exportLocalData.hidden = true;
+  elements.importLocalData.hidden = true;
+  elements.passwordChangeForm.reset();
+  elements.passwordChangeError.hidden = true;
 }
 
 function loadSupabaseSdk() {
@@ -684,7 +1464,7 @@ function readLocalRecords(key) {
 
 function hasImportableLocalData() {
   try {
-    return [STORAGE_KEY, CLIENT_STORAGE_KEY, CATALOG_STORAGE_KEY]
+    return [STORAGE_KEY, CLIENT_STORAGE_KEY, CATALOG_STORAGE_KEY, FINANCE_STORAGE_KEY]
       .some((key) => readLocalRecords(key).length > 0);
   } catch (error) {
     console.error("Não foi possível verificar os dados locais para importação.", error);
@@ -692,39 +1472,201 @@ function hasImportableLocalData() {
   }
 }
 
-async function loadCloudData() {
-  const [ordersResult, clientsResult, catalogResult] = await Promise.all([
-    supabaseClient.from("service_orders").select("*").order("date", { ascending: false }),
-    supabaseClient.from("clients").select("*").order("name", { ascending: true }),
-    supabaseClient.from("catalog_items").select("*").order("name", { ascending: true }),
+async function loadTeamData() {
+  const canViewUsers = hasPermission("team.view") || hasPermission("users.manage");
+  const [rolesResult, usersResult] = await Promise.all([
+    supabaseClient.from("roles").select("id,name,description,permissions,is_system").order("name", { ascending: true }),
+    canViewUsers
+      ? supabaseClient.from("user_profiles").select("user_id,full_name,email,role_id,companies,can_complete_orders_with_exception,roles(name,permissions,is_system)").order("full_name", { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
   ]);
-  const failedResult = [ordersResult, clientsResult, catalogResult].find((result) => result.error);
+  if (rolesResult.error) throw rolesResult.error;
+  if (usersResult.error) throw usersResult.error;
+  teamRoles = rolesResult.data;
+  teamUsers = usersResult.data;
+  renderTeam();
+}
+
+function applyPermissionsToInterface() {
+  const pagePermissions = {
+    inicio: "dashboard.view",
+    ordens: "orders.view",
+    agenda: "orders.view",
+    orcamentos: "orders.view",
+    clientes: "clients.view",
+    catalogo: "catalog.view",
+    equipe: "team.view",
+    financeiro: "finance.view",
+  };
+  document.querySelectorAll(".nav-link[data-page]").forEach((link) => {
+    const permission = pagePermissions[link.dataset.page];
+    if (link.dataset.page === "equipe") {
+      link.hidden = !["team.view", "users.manage", "roles.manage"].some(hasPermission);
+    } else {
+      link.hidden = !hasPermission(permission);
+    }
+  });
+
+  elements.teamPasswordForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!hasPermission("users.manage")) {
+      announce("Seu cargo não permite redefinir senhas de usuários.");
+      return;
+    }
+    const form = elements.teamPasswordForm;
+    const formData = new FormData(form);
+    const password = String(formData.get("password"));
+    const confirmation = String(formData.get("passwordConfirmation"));
+    if (password.length < 8 || password.length > 72) {
+      announce("A senha deve ter entre 8 e 72 caracteres.");
+      return;
+    }
+    if (password !== confirmation) {
+      announce("As senhas não coincidem.");
+      return;
+    }
+
+    const submitButton = form.querySelector('button[type="submit"]');
+    submitButton.disabled = true;
+    try {
+      const { data, error } = await supabaseClient.functions.invoke("manage-team", {
+        body: {
+          action: "reset-user-password",
+          userId: String(formData.get("userId")),
+          password,
+        },
+      });
+      if (error) throw new Error(await getFunctionErrorMessage(error, data));
+      closeEntityModal(elements.teamPasswordModal, form);
+      announce("Senha redefinida. A pessoa deverá criar uma nova senha no próximo acesso.");
+    } catch (error) {
+      console.error("Não foi possível redefinir a senha do usuário.", error);
+      announce(error.message || "Não foi possível redefinir a senha.");
+    } finally {
+      submitButton.disabled = false;
+    }
+  });
+
+  document.querySelector("#new-order-button").hidden = !hasPermission("orders.create");
+  elements.newOrderFromList.hidden = !hasPermission("orders.create");
+  elements.agendaNewOrder.hidden = !hasPermission("orders.create");
+  elements.newQuoteButton.hidden = !hasPermission("orders.create");
+  elements.newQuoteFromList.hidden = true;
+  document.querySelectorAll("[data-dashboard-permission]").forEach((shortcut) => {
+    shortcut.hidden = !hasPermission(shortcut.dataset.dashboardPermission);
+  });
+  const dashboardShortcuts = Array.from(document.querySelectorAll("[data-dashboard-permission]"));
+  document.querySelector("#home-shortcuts-panel").hidden = !dashboardShortcuts.some((shortcut) => !shortcut.hidden);
+  document.querySelector("#new-client-button").hidden = !hasPermission("clients.create");
+  document.querySelector("#new-catalog-item-button").hidden = !hasPermission("catalog.create");
+  elements.newFinanceButton.hidden = !hasPermission("finance.create");
+  document.querySelector("#new-team-user-button").hidden = !hasPermission("users.manage");
+  document.querySelector("#new-role-button").hidden = !hasPermission("roles.manage");
+  document.querySelector(".command-banner").hidden = !hasPermission("dashboard.view");
+  const statCards = Array.from(document.querySelectorAll("[data-stat-permission]"));
+  statCards.forEach((card) => {
+    card.hidden = !hasPermission(card.dataset.statPermission);
+  });
+  document.querySelector(".stats-grid").hidden = !hasPermission("dashboard.view") || !statCards.some((card) => !card.hidden);
+  document.querySelector(".orders-panel").hidden = !hasPermission("orders.view");
+  document.querySelector(".schedule-panel").hidden = !hasPermission("orders.view");
+  const importAllowed = ["orders.create", "clients.create", "catalog.create", "finance.create"].every(hasPermission);
+  elements.importLocalData.hidden = !importAllowed || orders.length + clients.length + catalogItems.length + financialTransactions.length > 0;
+  document.querySelector("#team-users-tab").hidden = !hasPermission("team.view") && !hasPermission("users.manage");
+  document.querySelector("#team-roles-tab").hidden = !hasPermission("team.view") && !hasPermission("roles.manage");
+}
+
+async function loadCloudData(user) {
+  currentAuthUser = user;
+  const { data: profile, error: profileError } = await supabaseClient
+    .from("user_profiles")
+    .select("user_id,full_name,email,role_id,companies,can_complete_orders_with_exception,roles(name,permissions)")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (profileError) throw profileError;
+  if (!profile || !profile.roles) {
+    throw new Error("Sua conta ainda não tem um cargo. Peça ao Developer para concluir seu cadastro.");
+  }
+
+  currentProfile = profile;
+  currentCompanies = profile.role_id === DEVELOPER_ROLE_ID
+    ? new Set(ALL_COMPANIES)
+    : new Set(ALL_COMPANIES.filter((company) => Array.isArray(profile.companies) && profile.companies.includes(company)));
+  currentPermissions = new Set(
+    Object.entries(profile.roles.permissions || {})
+      .filter(([, allowed]) => allowed === true)
+      .map(([permission]) => permission),
+  );
+  cloudMode = true;
+  syncCompanySelectors();
+  if (!["dashboard.view", "orders.view", "clients.view", "catalog.view", "finance.view", "team.view", "users.manage", "roles.manage"].some(hasPermission)) {
+    throw new Error("Seu cargo ainda não tem acesso a nenhuma área do sistema.");
+  }
+
+  const [ordersResult, clientsResult, catalogResult, financeResult, completionOverridesResult] = await Promise.all([
+    hasPermission("orders.view")
+      ? supabaseClient.from("service_orders").select("*").order("date", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("clients.view")
+      ? supabaseClient.from("clients").select("*").order("name", { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("catalog.view")
+      ? supabaseClient.from("catalog_items").select("*").order("name", { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("financial_transactions").select("*").order("transaction_date", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("orders.view")
+      ? supabaseClient.from("service_order_completion_overrides").select("service_order_id,actor_name,reason,skipped_requirements,created_at").order("created_at", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  const failedResult = [ordersResult, clientsResult, catalogResult, financeResult, completionOverridesResult].find((result) => result.error);
   if (failedResult) throw failedResult.error;
 
   orders = ordersResult.data.map(orderFromCloud);
+  completionOverrides = completionOverridesResult.data.map(completionOverrideFromCloud);
   clients = clientsResult.data.map((record) => collectionFromCloud(CLIENT_STORAGE_KEY, record));
   catalogItems = catalogResult.data.map((record) => collectionFromCloud(CATALOG_STORAGE_KEY, record));
-  cloudMode = true;
+  financialTransactions = financeResult.data
+    .map((record) => collectionFromCloud(FINANCE_STORAGE_KEY, record))
+    .map(normalizeFinanceTransaction);
+  if (["team.view", "users.manage", "roles.manage"].some(hasPermission)) await loadTeamData();
+  applyPermissionsToInterface();
   elements.appShell.hidden = false;
   elements.authScreen.hidden = true;
+  elements.passwordChangeScreen.hidden = true;
   elements.dataModeLabel.textContent = "BANCO NA NUVEM";
   elements.cloudSignOut.hidden = false;
   elements.exportLocalData.hidden = true;
-  elements.importLocalData.hidden = orders.length + clients.length + catalogItems.length > 0;
   renderOrders();
   renderClients();
   renderCatalog();
+  renderFinance();
 }
 
 async function enterCloud(user) {
+  currentAuthUser = user;
+  if (user.app_metadata && user.app_metadata.must_change_password === true) {
+    showPasswordChangeScreen();
+    return;
+  }
   try {
-    await loadCloudData();
-    renderAccountProfile(user);
+    await loadCloudData(user);
+    renderAccountProfile(user, currentProfile);
     showAuthError("");
     elements.authRetry.hidden = true;
+    const defaultPage = hasPermission("dashboard.view") ? "inicio"
+      : hasPermission("orders.view") ? "ordens"
+        : hasPermission("clients.view") ? "clientes"
+          : hasPermission("catalog.view") ? "catalogo"
+            : hasPermission("finance.view") ? "financeiro" : "equipe";
+    navigateToPage(defaultPage, document.querySelector(`.nav-link[data-page="${defaultPage}"]`));
   } catch (error) {
     console.error("Não foi possível carregar os dados do Supabase.", error);
     cloudMode = false;
+    currentProfile = null;
+    currentPermissions.clear();
+    currentCompanies = new Set(ALL_COMPANIES);
     showAuthScreen(`Não foi possível carregar os dados da nuvem. ${error.message}`);
     elements.authRetry.hidden = false;
   }
@@ -733,6 +1675,7 @@ async function enterCloud(user) {
 async function initializeApp() {
   updateDateHeading();
   initializeTheme();
+  elements.financeMonth.value = currentMonthValue();
   const config = window.ACEGUA_SUPABASE_CONFIG || {};
   const projectUrl = String(config.projectUrl || "").trim();
   const publishableKey = String(config.publishableKey || "").trim();
@@ -741,6 +1684,8 @@ async function initializeApp() {
     orders = loadOrders();
     clients = loadCollection(CLIENT_STORAGE_KEY, demoClients);
     catalogItems = loadCollection(CATALOG_STORAGE_KEY, demoCatalog);
+    financialTransactions = loadCollection(FINANCE_STORAGE_KEY, []).map(normalizeFinanceTransaction);
+    elements.financeMonth.value = currentMonthValue();
     renderAccountProfile();
     elements.dataModeLabel.textContent = "DADOS NESTE DISPOSITIVO";
     elements.cloudSignOut.hidden = true;
@@ -749,6 +1694,7 @@ async function initializeApp() {
     renderOrders();
     renderClients();
     renderCatalog();
+    renderFinance();
     return;
   }
 
@@ -797,7 +1743,76 @@ function initializeTheme() {
   applyTheme(theme);
 }
 
+function openPwaInstallHelp() {
+  elements.pwaInstallHelpModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  elements.pwaInstallHelpModal.querySelector("[data-pwa-help-close]").focus();
+}
+
+function closePwaInstallHelp() {
+  elements.pwaInstallHelpModal.hidden = true;
+  document.body.style.overflow = "";
+}
+
+async function requestPwaInstall() {
+  if (!deferredInstallPrompt) {
+    openPwaInstallHelp();
+    return;
+  }
+
+  const installPrompt = deferredInstallPrompt;
+  deferredInstallPrompt = null;
+  try {
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === "accepted") {
+      elements.pwaInstallButtons.forEach((button) => { button.hidden = true; });
+    } else {
+      announce("Instalação cancelada. Você pode tentar novamente quando quiser.");
+    }
+  } catch (error) {
+    console.error("Não foi possível abrir o aviso de instalação.", error);
+    announce("A instalação não pôde ser iniciada. Consulte as instruções para adicionar o app à tela inicial.");
+    openPwaInstallHelp();
+  }
+}
+
+function initializePwa() {
+  elements.pwaInstallButtons.forEach((button) => {
+    button.addEventListener("click", requestPwaInstall);
+  });
+  document.querySelectorAll("[data-pwa-help-close]").forEach((button) => {
+    button.addEventListener("click", closePwaInstallHelp);
+  });
+  elements.pwaInstallHelpModal.addEventListener("click", (event) => {
+    if (event.target === elements.pwaInstallHelpModal) closePwaInstallHelp();
+  });
+
+  const isInstalled = window.matchMedia("(display-mode: standalone)").matches
+    || window.navigator.standalone === true;
+  if (isInstalled) {
+    elements.pwaInstallButtons.forEach((button) => { button.hidden = true; });
+  }
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    elements.pwaInstallButtons.forEach((button) => { button.hidden = true; });
+  });
+
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register("./service-worker.js").catch((error) => {
+      console.error("Não foi possível registrar o service worker.", error);
+      announce("O cache da interface para uso offline não pôde ser ativado. Recarregue o sistema ou contate o responsável.");
+    });
+  }
+}
+
 function openModal() {
+  elements.form.elements.company.value = defaultCompany();
   elements.modal.hidden = false;
   document.body.style.overflow = "hidden";
   elements.form.elements.client.focus();
@@ -807,6 +1822,123 @@ function closeModal() {
   elements.modal.hidden = true;
   document.body.style.overflow = "";
   elements.form.reset();
+}
+
+function openQuoteModal(order = null) {
+  if (order && (order.status !== "orcamento" || !hasPermission("orders.edit"))) return;
+  if (!order && !hasPermission("orders.create")) return;
+
+  const form = elements.quoteForm;
+  form.reset();
+  form.elements.quoteId.value = order ? order.id : "";
+  form.elements.client.value = order ? order.client : "";
+  form.elements.date.value = order ? order.date : daysFromToday(0);
+  form.elements.company.value = order ? normalizeCompany(order.company) : defaultCompany();
+  form.elements.validityDays.value = order ? Number(order.quoteValidityDays) || 15 : 15;
+  form.elements.discount.value = order ? Number(order.quoteDiscount) || 0 : 0;
+  form.elements.notes.value = order ? order.quoteNotes || "" : "";
+  elements.quoteItems.innerHTML = "";
+  elements.quoteCatalogOptions.innerHTML = catalogItems
+    .map((item) => `<option value="${escapeHtml(item.name)}"></option>`)
+    .join("");
+  (order ? getQuoteItems(order) : [{ description: "", quantity: 1, unitPrice: 0, visible: true }])
+    .forEach(addQuoteItemRow);
+  document.querySelector("#quote-modal-title").textContent = order ? `Editar orçamento ${order.id}` : "Novo orçamento";
+  form.querySelector('button[type="submit"]').textContent = order ? "Salvar alterações" : "Salvar orçamento";
+  elements.quoteValidationError.hidden = true;
+  elements.quoteModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  refreshQuoteFormSummary();
+  form.elements.client.focus();
+}
+
+function printQuote(order) {
+  const items = getQuoteItems(order);
+  const discount = Math.max(0, Number(order.quoteDiscount) || 0);
+  const totals = calculateQuoteTotals(items, discount);
+  const visibleItems = items.filter((item) => item.visible);
+  const hiddenItems = items.filter((item) => !item.visible);
+  const hiddenTotalCents = hiddenItems.reduce((sum, item) => sum + quoteLineAmountCents(item), 0);
+  const client = clients.find((record) => record.name.trim().toLocaleLowerCase("pt-BR") === String(order.client).trim().toLocaleLowerCase("pt-BR"));
+  const clientDetails = client
+    ? [client.phone && `Telefone: ${client.phone}`, client.email && `E-mail: ${client.email}`, client.address]
+      .filter(Boolean)
+      .map((detail) => `<span>${escapeHtml(detail)}</span>`)
+      .join("")
+    : "";
+  const formatLongDate = (value) => {
+    const date = value instanceof Date ? value : value ? new Date(`${value}T12:00:00`) : new Date();
+    return Number.isNaN(date.getTime())
+      ? "A combinar"
+      : new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "long", year: "numeric" }).format(date);
+  };
+  const issuedDate = new Date();
+  const validUntil = new Date(issuedDate);
+  validUntil.setDate(validUntil.getDate() + (Number(order.quoteValidityDays) || 15));
+  const quantityFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+  const rows = visibleItems.map((item) => `
+    <tr>
+      <td>${escapeHtml(item.description)}</td>
+      <td>${quantityFormat.format(item.quantity)}</td>
+      <td>${escapeHtml(formatCurrency(item.unitPrice))}</td>
+      <td>${escapeHtml(formatCurrency(quoteLineAmountCents(item) / 100))}</td>
+    </tr>
+  `);
+  if (hiddenItems.length) {
+    rows.push(`<tr><td>Outros</td><td>—</td><td>—</td><td>${escapeHtml(formatCurrency(hiddenTotalCents / 100))}</td></tr>`);
+  }
+  const previousTitle = document.title;
+  elements.quotePrintView.innerHTML = `
+    <article class="quote-document">
+      <header class="quote-document-header">
+        <div class="quote-document-brand">
+          <img src="assets/images/logosVariants/Logo%20padr%C3%A3o.png" alt="Acegua Security" />
+          <strong>ACEGUA SECURITY</strong>
+        </div>
+        <div class="quote-document-reference">
+          <span>ORÇAMENTO</span>
+          <h1>${escapeHtml(order.id)}</h1>
+          <small>Emitido em ${escapeHtml(formatLongDate(issuedDate))}</small>
+        </div>
+      </header>
+      <section class="quote-document-client">
+        <h2>Proposta para</h2>
+        <strong>${escapeHtml(order.client)}</strong>
+        ${clientDetails}
+      </section>
+      <section class="quote-document-service">
+        <h2>Data prevista do serviço</h2>
+        <p>${escapeHtml(formatLongDate(order.date))}</p>
+      </section>
+      <table class="quote-document-items">
+        <thead><tr><th>Descrição</th><th>Qtd.</th><th>Valor unitário</th><th>Total</th></tr></thead>
+        <tbody>
+          ${rows.join("")}
+          <tr class="quote-document-subtotal"><td colspan="3">Subtotal</td><td>${escapeHtml(formatCurrency(totals.subtotal))}</td></tr>
+          ${totals.discount > 0 ? `<tr class="quote-document-discount"><td colspan="3">Desconto</td><td>− ${escapeHtml(formatCurrency(totals.discount))}</td></tr>` : ""}
+        </tbody>
+      </table>
+      <div class="quote-document-total"><span>Total do orçamento</span><strong>${escapeHtml(formatCurrency(totals.total))}</strong></div>
+      <p class="quote-document-validity">Este orçamento é válido até ${escapeHtml(formatLongDate(validUntil))}.</p>
+      ${order.quoteNotes ? `<section class="quote-document-notes"><h2>Observações e condições</h2><p>${escapeHtml(order.quoteNotes).replace(/\r?\n/g, "<br />")}</p></section>` : ""}
+      <div class="quote-document-acceptance">
+        <p>Declaro que estou de acordo com os serviços e valores descritos neste orçamento.</p>
+        <div><span>Assinatura do cliente</span><span>Data</span></div>
+      </div>
+      <footer>ACEGUA SECURITY · Documento gerado pelo sistema de gestão de serviços.</footer>
+    </article>
+  `;
+  elements.quotePrintView.hidden = false;
+  elements.quotePrintView.setAttribute("aria-hidden", "false");
+  document.body.classList.add("printing-quote");
+  document.title = `Orcamento ${order.id} - Acegua Security`;
+  window.addEventListener("afterprint", () => {
+    document.body.classList.remove("printing-quote");
+    elements.quotePrintView.hidden = true;
+    elements.quotePrintView.setAttribute("aria-hidden", "true");
+    document.title = previousTitle;
+  }, { once: true });
+  window.print();
 }
 
 function updateDateHeading() {
@@ -824,6 +1956,42 @@ document.querySelectorAll(".filter-tab").forEach((button) => {
 
 elements.search.addEventListener("input", renderOrders);
 document.querySelector("#new-order-button").addEventListener("click", openModal);
+elements.newOrderFromList.addEventListener("click", openModal);
+elements.agendaNewOrder.addEventListener("click", () => {
+  openModal();
+  elements.form.elements.date.value = agendaSelectedDate;
+});
+elements.newQuoteButton.addEventListener("click", () => openQuoteModal());
+elements.newQuoteFromList.addEventListener("click", () => openQuoteModal());
+elements.agendaPrevMonth.addEventListener("click", () => changeAgendaMonth(-1));
+elements.agendaNextMonth.addEventListener("click", () => changeAgendaMonth(1));
+elements.agendaToday.addEventListener("click", () => {
+  agendaSelectedDate = daysFromToday(0);
+  agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  renderAgenda();
+});
+elements.agendaGrid.addEventListener("click", (event) => {
+  const orderButton = event.target.closest("[data-agenda-order]");
+  if (orderButton) {
+    const order = orders.find((item) => item.id === orderButton.dataset.agendaOrder);
+    if (order) openOrderDetails(order);
+    return;
+  }
+  const dateButton = event.target.closest("[data-agenda-date]");
+  if (dateButton) selectAgendaDate(dateButton.dataset.agendaDate);
+});
+elements.agendaDayList.addEventListener("click", (event) => {
+  const orderButton = event.target.closest("[data-agenda-order]");
+  if (!orderButton) return;
+  const order = orders.find((item) => item.id === orderButton.dataset.agendaOrder);
+  if (order) openOrderDetails(order);
+});
+document.querySelectorAll("[data-dashboard-page]").forEach((shortcut) => {
+  shortcut.addEventListener("click", () => {
+    const page = shortcut.dataset.dashboardPage;
+    navigateToPage(page, document.querySelector(`.nav-link[data-page="${page}"]`));
+  });
+});
 document.querySelector("#close-modal").addEventListener("click", closeModal);
 document.querySelector("#cancel-modal").addEventListener("click", closeModal);
 
@@ -833,32 +2001,43 @@ elements.modal.addEventListener("click", (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
+  if (!elements.pwaInstallHelpModal.hidden) closePwaInstallHelp();
   if (!elements.modal.hidden) closeModal();
+  if (!elements.quoteModal.hidden) closeEntityModal(elements.quoteModal, elements.quoteForm);
   if (!elements.orderDetailsModal.hidden) closeOrderDetails();
   if (!elements.clientModal.hidden) closeEntityModal(elements.clientModal, elements.clientForm);
   if (!elements.catalogModal.hidden) closeEntityModal(elements.catalogModal, elements.catalogForm);
+  if (!elements.teamUserModal.hidden) closeEntityModal(elements.teamUserModal, elements.teamUserForm);
+  if (!elements.teamPasswordModal.hidden) closeEntityModal(elements.teamPasswordModal, elements.teamPasswordForm);
+  if (!elements.roleModal.hidden) closeEntityModal(elements.roleModal, elements.roleForm);
 });
 
 elements.form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!hasPermission("orders.create")) {
+    announce("Seu cargo não permite criar ordens de serviço.");
+    return;
+  }
   const formData = new FormData(elements.form);
   const date = String(formData.get("date"));
+  const company = String(formData.get("company") || "");
   const newOrder = {
     id: nextRecordId(orders, "AS-"),
     client: String(formData.get("client")).trim(),
     service: String(formData.get("service")).trim(),
     date,
     value: Number(formData.get("value")),
+    company,
     status: String(formData.get("status")),
   };
 
-  if (!newOrder.client || !newOrder.service || !date || !Number.isFinite(newOrder.value) || newOrder.value < 0) {
+  if (!newOrder.client || !newOrder.service || !date || !isCompany(company) || !Number.isFinite(newOrder.value) || newOrder.value < 0) {
     announce("Confira os campos do formulário antes de salvar.");
     return;
   }
 
   orders = [newOrder, ...orders];
-  if (!await saveOrders(newOrder)) {
+  if (!await saveOrders(newOrder, true)) {
     orders = orders.filter((order) => order.id !== newOrder.id);
     renderOrders();
     return;
@@ -872,7 +2051,155 @@ elements.form.addEventListener("submit", async (event) => {
   announce(`Ordem ${newOrder.id} criada com sucesso.`);
 });
 
-elements.table.addEventListener("click", (event) => {
+document.querySelector("#add-quote-item").addEventListener("click", () => {
+  addQuoteItemRow();
+  refreshQuoteFormSummary();
+  elements.quoteItems.lastElementChild.querySelector("[data-quote-item-name]").focus();
+});
+elements.quoteItems.addEventListener("input", refreshQuoteFormSummary);
+elements.quoteItems.addEventListener("change", (event) => {
+  if (event.target.matches("[data-quote-item-name]")) {
+    const itemName = event.target.value.trim().toLocaleLowerCase("pt-BR");
+    const catalogItem = catalogItems.find((item) => item.name.trim().toLocaleLowerCase("pt-BR") === itemName);
+    if (catalogItem) {
+      event.target.closest("[data-quote-item]").querySelector("[data-quote-item-price]").value = Number(catalogItem.price).toFixed(2);
+    }
+  }
+  refreshQuoteFormSummary();
+});
+elements.quoteItems.addEventListener("click", (event) => {
+  const removeButton = event.target.closest("[data-remove-quote-item]");
+  if (!removeButton) return;
+  removeButton.closest("[data-quote-item]").remove();
+  refreshQuoteFormSummary();
+});
+elements.quoteForm.elements.discount.addEventListener("input", refreshQuoteFormSummary);
+elements.quoteForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = elements.quoteForm;
+  const formData = new FormData(form);
+  const quoteId = String(formData.get("quoteId") || "");
+  const isEditing = Boolean(quoteId);
+  if (!hasPermission(isEditing ? "orders.edit" : "orders.create")) {
+    announce("Seu cargo não permite salvar este orçamento.");
+    return;
+  }
+
+  const client = String(formData.get("client") || "").trim();
+  const date = String(formData.get("date") || "");
+  const company = String(formData.get("company") || "");
+  const validityDays = Number(formData.get("validityDays"));
+  const discount = Number(formData.get("discount"));
+  const quoteNotes = String(formData.get("notes") || "").trim();
+  const quoteItems = readQuoteItemsFromForm();
+  const itemIsInvalid = quoteItems.length === 0 || quoteItems.some((item) => (
+    !item.description
+    || item.description.length > 120
+    || !Number.isFinite(item.quantity)
+    || item.quantity <= 0
+    || !Number.isFinite(item.unitPrice)
+    || item.unitPrice < 0
+  ));
+  const totals = calculateQuoteTotals(quoteItems, discount);
+  const maximumOrderValue = 9999999999.99;
+  if (!client || !date || !isCompany(company) || !Number.isInteger(validityDays) || validityDays < 1 || validityDays > 365 || itemIsInvalid) {
+    elements.quoteValidationError.textContent = "Preencha cliente, empresa, data, validade e todos os itens corretamente.";
+    elements.quoteValidationError.hidden = false;
+    return;
+  }
+  if (!Number.isFinite(totals.subtotal) || totals.subtotal > maximumOrderValue) {
+    elements.quoteValidationError.textContent = "O subtotal excede o limite permitido para um orçamento.";
+    elements.quoteValidationError.hidden = false;
+    return;
+  }
+  if (!Number.isFinite(discount) || discount < 0 || discount > totals.subtotal) {
+    elements.quoteValidationError.textContent = "O desconto deve estar entre zero e o subtotal.";
+    elements.quoteValidationError.hidden = false;
+    return;
+  }
+
+  const existingOrder = isEditing ? orders.find((order) => order.id === quoteId) : null;
+  if (isEditing && (!existingOrder || existingOrder.status !== "orcamento")) {
+    elements.quoteValidationError.textContent = "Este orçamento não está mais disponível para edição.";
+    elements.quoteValidationError.hidden = false;
+    return;
+  }
+  const visibleQuoteItems = quoteItems.filter((item) => item.visible);
+  const serviceSummary = visibleQuoteItems.length === 0
+    ? "Serviços e produtos diversos"
+    : visibleQuoteItems.length === 1
+      ? visibleQuoteItems[0].description
+      : `${visibleQuoteItems[0].description} + ${visibleQuoteItems.length - 1} ${visibleQuoteItems.length === 2 ? "item" : "itens"}`;
+  const quote = {
+    ...(existingOrder || {}),
+    id: quoteId || nextRecordId(orders, "AS-"),
+    client,
+    service: serviceSummary.slice(0, 90),
+    date,
+    company,
+    value: totals.total,
+    status: "orcamento",
+    quoteItems,
+    quoteDiscount: discount,
+    quoteValidityDays: validityDays,
+    quoteNotes,
+  };
+
+  const submitButton = form.querySelector('button[type="submit"]');
+  const previousOrders = orders;
+  submitButton.disabled = true;
+  elements.quoteValidationError.hidden = true;
+  orders = isEditing
+    ? orders.map((order) => order.id === quote.id ? quote : order)
+    : [quote, ...orders];
+  try {
+    if (!await saveOrders(quote, !isEditing)) {
+      orders = previousOrders;
+      renderOrders();
+      return;
+    }
+    const quotesPageIsOpen = !document.querySelector(".orders-page").hidden && document.querySelector(".orders-panel").classList.contains("is-quotes-view");
+    activeFilter = quotesPageIsOpen ? "orcamento" : "todas";
+    document.querySelectorAll(".filter-tab").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.filter === activeFilter));
+    elements.search.value = "";
+    closeEntityModal(elements.quoteModal, form);
+    renderOrders();
+    announce(isEditing ? `Orçamento ${quote.id} atualizado.` : `Orçamento ${quote.id} criado.`);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+elements.table.addEventListener("click", async (event) => {
+  const startButton = event.target.closest("[data-start-order]");
+  if (startButton) {
+    await startServiceOrder(startButton.dataset.startOrder);
+    return;
+  }
+  const printButton = event.target.closest("[data-print-quote]");
+  if (printButton) {
+    const order = orders.find((item) => item.id === printButton.dataset.printQuote);
+    if (order) printQuote(order);
+    return;
+  }
+  const editQuoteButton = event.target.closest("[data-edit-quote]");
+  if (editQuoteButton) {
+    const order = orders.find((item) => item.id === editQuoteButton.dataset.editQuote);
+    if (order && hasPermission("orders.edit")) openQuoteModal(order);
+    return;
+  }
+  const deleteButton = event.target.closest("[data-delete-order]");
+  if (deleteButton) {
+    if (!hasPermission("orders.delete")) return;
+    const order = orders.find((item) => item.id === deleteButton.dataset.deleteOrder);
+    if (!order || !window.confirm(`Excluir a ordem ${order.id}? Esta ação não pode ser desfeita.`)) return;
+    const previousOrders = orders;
+    orders = orders.filter((item) => item.id !== order.id);
+    if (!await deleteOrderRecord(order.id)) orders = previousOrders;
+    renderOrders();
+    if (orders !== previousOrders) announce(`Ordem ${order.id} excluída.`);
+    return;
+  }
   const button = event.target.closest("[data-open-order]");
   if (!button) return;
   const order = orders.find((item) => item.id === button.dataset.openOrder);
@@ -882,12 +2209,14 @@ elements.table.addEventListener("click", (event) => {
 
 document.querySelector("#close-order-details").addEventListener("click", closeOrderDetails);
 document.querySelector("#cancel-order-details").addEventListener("click", closeOrderDetails);
+elements.completeOrderOverrideButton.addEventListener("click", openCompletionOverrideModal);
 elements.orderDetailsModal.addEventListener("click", (event) => {
   if (event.target === elements.orderDetailsModal) closeOrderDetails();
 
   const removeButton = event.target.closest("[data-remove-order-photo]");
   if (!removeButton) return;
   const type = removeButton.dataset.removeOrderPhoto;
+  if (!hasPermission("orders.edit") && !(type === "exit" && hasPermission("orders.complete"))) return;
   const index = Number(removeButton.dataset.photoIndex);
   if (!Array.isArray(orderPhotoDraft[type]) || !Number.isInteger(index)) return;
   orderPhotoDraft[type].splice(index, 1);
@@ -898,6 +2227,22 @@ elements.orderDetailsForm.addEventListener("submit", (event) => {
   saveOrderDetails();
 });
 elements.completeOrderButton.addEventListener("click", () => saveOrderDetails(true));
+document.querySelectorAll("[data-close-completion-override]").forEach((button) => {
+  button.addEventListener("click", closeCompletionOverrideModal);
+});
+elements.completionOverrideModal.addEventListener("click", (event) => {
+  if (event.target === elements.completionOverrideModal) closeCompletionOverrideModal();
+});
+elements.completionOverrideForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const reason = String(elements.completionOverrideForm.elements.reason.value).trim();
+  if (reason.length < 10) {
+    announce("Informe uma justificativa com pelo menos 10 caracteres.");
+    elements.completionOverrideForm.elements.reason.focus();
+    return;
+  }
+  await saveOrderDetails(true, reason);
+});
 
 [
   { type: "arrival", input: elements.arrivalPhotoInput },
@@ -973,8 +2318,9 @@ elements.cloudLoginForm.addEventListener("submit", async (event) => {
   showAuthError("");
   try {
     const formData = new FormData(elements.cloudLoginForm);
+    const identifier = String(formData.get("identifier")).trim().toLowerCase();
     const { data, error } = await supabaseClient.auth.signInWithPassword({
-      email: String(formData.get("email")).trim(),
+      email: identifier.includes("@") ? identifier : `${identifier}@${TEAM_AUTH_DOMAIN}`,
       password: String(formData.get("password")),
     });
     if (error) throw error;
@@ -984,6 +2330,84 @@ elements.cloudLoginForm.addEventListener("submit", async (event) => {
     showAuthError(`Não foi possível entrar. ${error.message}`);
   } finally {
     submitButton.disabled = false;
+  }
+});
+
+elements.passwordChangeForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const formData = new FormData(elements.passwordChangeForm);
+  const password = String(formData.get("password"));
+  const confirmation = String(formData.get("passwordConfirmation"));
+  if (password.length < 8 || password.length > 72) {
+    elements.passwordChangeError.textContent = "A senha deve ter entre 8 e 72 caracteres.";
+    elements.passwordChangeError.hidden = false;
+    return;
+  }
+  if (password !== confirmation) {
+    elements.passwordChangeError.textContent = "As senhas não coincidem.";
+    elements.passwordChangeError.hidden = false;
+    return;
+  }
+
+  const submitButton = elements.passwordChangeForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  elements.passwordChangeError.hidden = true;
+  try {
+    const { data: currentSession, error: sessionError } = await supabaseClient.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (!currentSession.session) throw new Error("Sua sessão expirou. Saia e entre novamente.");
+    const loginEmail = currentAuthUser && typeof currentAuthUser.email === "string"
+      ? currentAuthUser.email
+      : "";
+    if (!loginEmail) throw new Error("Não foi possível identificar sua conta. Saia e entre novamente.");
+    const { data, error } = await supabaseClient.functions.invoke("manage-team", {
+      body: { action: "change-temporary-password", password },
+      headers: { Authorization: `Bearer ${currentSession.session.access_token}` },
+    });
+    if (error) throw new Error(await getFunctionErrorMessage(error, data));
+    const { data: signInData, error: signInError } = await supabaseClient.auth.signInWithPassword({
+      email: loginEmail,
+      password,
+    });
+    if (signInError) {
+      throw new Error("A senha foi atualizada, mas não foi possível entrar automaticamente. Saia e entre com a nova senha.");
+    }
+    await enterCloud(signInData.user || signInData.session.user);
+    elements.passwordChangeForm.reset();
+  } catch (error) {
+    console.error("Não foi possível trocar a senha inicial.", error);
+    elements.passwordChangeError.textContent = error.message || "Não foi possível trocar a senha. Tente novamente.";
+    elements.passwordChangeError.hidden = false;
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+elements.passwordChangeSignOut.addEventListener("click", async () => {
+  const button = elements.passwordChangeSignOut;
+  button.disabled = true;
+  elements.passwordChangeError.hidden = true;
+  try {
+    const { error } = await supabaseClient.auth.signOut({ scope: "local" });
+    if (error) throw error;
+    cloudMode = false;
+    orders = [];
+    clients = [];
+    catalogItems = [];
+    teamUsers = [];
+    teamRoles = [];
+    currentAuthUser = null;
+    currentProfile = null;
+    currentPermissions.clear();
+    currentCompanies = new Set(ALL_COMPANIES);
+    showAuthScreen("");
+    elements.cloudLoginForm.reset();
+  } catch (error) {
+    console.error("Não foi possível encerrar a sessão temporária.", error);
+    elements.passwordChangeError.textContent = error.message || "Não foi possível sair da conta.";
+    elements.passwordChangeError.hidden = false;
+  } finally {
+    button.disabled = false;
   }
 });
 
@@ -1016,6 +2440,12 @@ elements.cloudSignOut.addEventListener("click", async () => {
     orders = [];
     clients = [];
     catalogItems = [];
+    teamUsers = [];
+    teamRoles = [];
+    currentAuthUser = null;
+    currentProfile = null;
+    currentPermissions.clear();
+    currentCompanies = new Set(ALL_COMPANIES);
     showAuthScreen("");
     elements.cloudLoginForm.reset();
   } catch (error) {
@@ -1033,6 +2463,7 @@ elements.exportLocalData.addEventListener("click", () => {
     orders,
     clients,
     catalogItems,
+    financialTransactions: financialTransactions.map(normalizeFinanceTransaction),
   };
   const file = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
   const url = window.URL.createObjectURL(file);
@@ -1045,28 +2476,35 @@ elements.exportLocalData.addEventListener("click", () => {
 });
 
 async function importRecordsToCloud(importedData) {
-  const importedOrders = importedData.orders || [];
+  const importedOrdersData = importedData.orders || [];
   const importedClients = importedData.clients || [];
   const importedCatalog = importedData.catalogItems || [];
-  if (![importedOrders, importedClients, importedCatalog].every(Array.isArray)) {
-    throw new Error("O arquivo não contém listas válidas de ordens, clientes e catálogo.");
+  const importedTransactions = importedData.financialTransactions || [];
+  if (![importedOrdersData, importedClients, importedCatalog, importedTransactions].every(Array.isArray)) {
+    throw new Error("O arquivo não contém listas válidas de ordens, clientes, catálogo e movimentações financeiras.");
   }
-  if (orders.length + clients.length + catalogItems.length > 0) {
+  const importedOrders = importedOrdersData.map(normalizeServiceOrder);
+  if (orders.length + clients.length + catalogItems.length + financialTransactions.length > 0) {
     throw new Error("A importação só está disponível quando o banco da equipe está vazio.");
   }
 
-  const total = importedOrders.length + importedClients.length + importedCatalog.length;
+  const total = importedOrders.length + importedClients.length + importedCatalog.length + importedTransactions.length;
   if (total === 0) throw new Error("O arquivo não contém cadastros para importar.");
-  if (!window.confirm(`Importar ${importedOrders.length} ordens, ${importedClients.length} clientes e ${importedCatalog.length} itens para o banco da equipe?`)) return;
+  if (!window.confirm(`Importar ${importedOrders.length} ordens, ${importedClients.length} clientes, ${importedCatalog.length} itens e ${importedTransactions.length} movimentações financeiras para o banco da equipe?`)) return;
 
   const requests = [];
-  if (importedOrders.length) requests.push(supabaseClient.from("service_orders").upsert(importedOrders.map(orderToCloud), { onConflict: "id" }));
-  if (importedClients.length) requests.push(supabaseClient.from("clients").upsert(importedClients.map((record) => collectionToCloud(CLIENT_STORAGE_KEY, record)), { onConflict: "id" }));
-  if (importedCatalog.length) requests.push(supabaseClient.from("catalog_items").upsert(importedCatalog.map((record) => collectionToCloud(CATALOG_STORAGE_KEY, record)), { onConflict: "id" }));
+  if (importedOrders.length) requests.push(supabaseClient.from("service_orders").insert(importedOrders.map(orderToCloud)));
+  if (importedClients.length) requests.push(supabaseClient.from("clients").insert(importedClients.map((record) => collectionToCloud(CLIENT_STORAGE_KEY, record))));
+  if (importedCatalog.length) requests.push(supabaseClient.from("catalog_items").insert(importedCatalog.map((record) => collectionToCloud(CATALOG_STORAGE_KEY, record))));
+  if (importedTransactions.length) requests.push(supabaseClient.from("financial_transactions").insert(importedTransactions.map((record) => {
+    const linkedOrder = importedOrders.find((order) => order.id === record.serviceOrderId);
+    const company = linkedOrder ? linkedOrder.company : normalizeCompany(record.company);
+    return collectionToCloud(FINANCE_STORAGE_KEY, { ...record, company });
+  })));
   const results = await Promise.all(requests);
   const failedResult = results.find((result) => result.error);
   if (failedResult) throw failedResult.error;
-  await loadCloudData();
+  await loadCloudData(currentAuthUser);
   announce("Dados importados para o banco da equipe.");
 }
 
@@ -1079,6 +2517,7 @@ elements.importLocalData.addEventListener("click", async () => {
         orders: readLocalRecords(STORAGE_KEY),
         clients: readLocalRecords(CLIENT_STORAGE_KEY),
         catalogItems: readLocalRecords(CATALOG_STORAGE_KEY),
+        financialTransactions: readLocalRecords(FINANCE_STORAGE_KEY),
       });
     } else {
       elements.localDataFile.click();
@@ -1106,10 +2545,56 @@ elements.localDataFile.addEventListener("change", async () => {
 });
 
 function navigateToPage(page, activeLink) {
-  const visiblePage = page === "clientes" || page === "catalogo" ? page : "inicio";
+  const allowed = {
+    inicio: hasPermission("dashboard.view"),
+    ordens: hasPermission("orders.view"),
+    agenda: hasPermission("orders.view"),
+    orcamentos: hasPermission("orders.view"),
+    clientes: hasPermission("clients.view"),
+    catalogo: hasPermission("catalog.view"),
+    equipe: ["team.view", "users.manage", "roles.manage"].some(hasPermission),
+    financeiro: hasPermission("finance.view"),
+  };
+  if (!allowed[page]) {
+    announce("Seu cargo não permite acessar esta área.");
+    return;
+  }
+  const isQuotePage = page === "orcamentos";
+  if (isQuotePage) activeFilter = "orcamento";
+  else if (page === "inicio" || page === "ordens") activeFilter = "todas";
+
+  const visiblePage = page === "orcamentos" ? "ordens" : page;
   document.querySelectorAll(".app-page").forEach((section) => {
     section.hidden = section.dataset.page !== visiblePage;
   });
+  const ordersPanel = document.querySelector(".orders-panel");
+  const ordersPage = ordersPanel.closest(".app-page");
+  ordersPage.classList.toggle("quotes-page-mode", isQuotePage);
+  ordersPage.querySelector(".page-heading h1").textContent = isQuotePage ? "Orçamentos" : "Ordens de serviço";
+  ordersPage.querySelector(".page-heading .heading-copy").textContent = isQuotePage
+    ? "Acompanhe, edite e gere os PDFs das propostas comerciais."
+    : "Consulte e acompanhe os atendimentos da equipe.";
+  ordersPage.querySelector(".orders-page-kicker").textContent = isQuotePage ? "PROPOSTAS COMERCIAIS" : "ATENDIMENTOS";
+  ordersPanel.classList.toggle("is-quotes-view", isQuotePage);
+  ordersPanel.querySelector(".panel-heading h2").textContent = isQuotePage ? "Orçamentos" : "Ordens de serviço";
+  ordersPanel.querySelector(".panel-heading p").textContent = isQuotePage
+    ? "Consulte, edite e gere o PDF das propostas comerciais."
+    : "Acompanhe os atendimentos da sua equipe.";
+  elements.empty.querySelector("strong").textContent = isQuotePage ? "Nenhum orçamento encontrado" : "Nenhuma ordem encontrada";
+  elements.empty.querySelector("p").textContent = isQuotePage
+    ? "Crie um orçamento ou tente outro termo de busca."
+    : "Tente outro termo ou ajuste o filtro.";
+  elements.search.placeholder = isQuotePage ? "Buscar orçamento..." : "Buscar ordem...";
+  elements.search.setAttribute("aria-label", isQuotePage ? "Buscar orçamento" : "Buscar ordem de serviço");
+  document.querySelector(".orders-toolbar .filter-tabs").setAttribute("aria-label", isQuotePage ? "Filtrar orçamentos" : "Filtrar ordens de serviço");
+  elements.newOrderFromList.hidden = !hasPermission("orders.create") || isQuotePage;
+  elements.newQuoteFromList.hidden = !hasPermission("orders.create") || !isQuotePage;
+  document.querySelectorAll(".filter-tab").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.filter === activeFilter));
+  elements.search.value = "";
+  if (["inicio", "ordens", "orcamentos"].includes(page)) renderOrders();
+  if (page === "agenda") renderAgenda();
+  if (page === "financeiro") renderFinance();
+
   document.querySelectorAll(".nav-link[data-page]").forEach((link) => {
     const isActive = link === activeLink;
     link.classList.toggle("is-active", isActive);
@@ -1117,18 +2602,418 @@ function navigateToPage(page, activeLink) {
     else link.removeAttribute("aria-current");
   });
 
-  const labels = { inicio: "Visão geral", ordens: "Ordens de serviço", clientes: "Clientes", catalogo: "Catálogo" };
+  const labels = { inicio: "Visão geral", ordens: "Ordens de serviço", agenda: "Agenda", orcamentos: "Orçamentos", clientes: "Clientes", catalogo: "Catálogo", equipe: "Equipe", financeiro: "Financeiro" };
   document.querySelector("#current-page-label").textContent = labels[page] || labels.inicio;
   setMobileMenuOpen(false);
 
   if (page === "clientes") renderClients();
   if (page === "catalogo") renderCatalog();
-  if (page === "ordens") {
+  if (page === "equipe") {
+    if (activeTeamTab === "users" && !hasPermission("team.view") && !hasPermission("users.manage")) activeTeamTab = "roles";
+    if (activeTeamTab === "roles" && !hasPermission("team.view") && !hasPermission("roles.manage")) activeTeamTab = "users";
+    updateTeamTabs();
+    renderTeam();
+  }
+  if (page === "ordens" || page === "orcamentos") {
     window.setTimeout(() => document.querySelector("#ordens").scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   } else {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 }
+
+function updateTeamTabs() {
+  const usersTab = document.querySelector("#team-users-tab");
+  const rolesTab = document.querySelector("#team-roles-tab");
+  const isUsersTab = activeTeamTab === "users";
+  usersTab.classList.toggle("is-selected", isUsersTab);
+  rolesTab.classList.toggle("is-selected", !isUsersTab);
+  usersTab.setAttribute("aria-selected", String(isUsersTab));
+  rolesTab.setAttribute("aria-selected", String(!isUsersTab));
+  document.querySelector("#team-users-panel").hidden = !isUsersTab;
+  document.querySelector("#team-roles-panel").hidden = isUsersTab;
+  document.querySelector("#new-team-user-button").hidden = !isUsersTab || !hasPermission("users.manage");
+  document.querySelector("#new-role-button").hidden = isUsersTab || !hasPermission("roles.manage");
+}
+
+function canAssignRole(role) {
+  if (role.id === DEVELOPER_ROLE_ID) {
+    return Boolean(currentProfile && currentProfile.role_id === DEVELOPER_ROLE_ID);
+  }
+  return Object.entries(role.permissions || {})
+    .every(([permission, allowed]) => allowed !== true || hasPermission(permission));
+}
+
+function selectedTeamCompanies() {
+  return Array.from(elements.teamUserForm.querySelectorAll('input[name="companies"]:checked'))
+    .map((input) => input.value);
+}
+
+function syncTeamUserCompanyOptions() {
+  const isDeveloperRole = elements.teamUserForm.elements.roleId.value === DEVELOPER_ROLE_ID;
+  const allowedCompanies = accessibleCompanies();
+  elements.teamUserForm.querySelectorAll('input[name="companies"]').forEach((input) => {
+    const available = allowedCompanies.includes(input.value);
+    input.closest("label").hidden = !available;
+    input.disabled = isDeveloperRole || !available;
+    if (isDeveloperRole) input.checked = true;
+    else if (!available) input.checked = false;
+  });
+  document.querySelector("#team-user-companies-hint").textContent = isDeveloperRole
+    ? "Developer tem acesso a todas as empresas, independentemente desta seleção."
+    : "Selecione uma ou ambas as empresas. Essa escolha limita ordens, orçamentos e movimentações.";
+}
+
+function syncTeamUserExceptionOption() {
+  const selectedRole = teamRoles.find((role) => role.id === elements.teamUserForm.elements.roleId.value);
+  const isDeveloperRole = selectedRole && selectedRole.id === DEVELOPER_ROLE_ID;
+  const roleCanComplete = Boolean(selectedRole && (
+    selectedRole.id === DEVELOPER_ROLE_ID
+    || selectedRole.permissions && selectedRole.permissions["orders.complete"] === true
+  ));
+  const roleHasExceptionPermission = Boolean(selectedRole
+    && selectedRole.permissions
+    && selectedRole.permissions["orders.complete_with_exception"] === true);
+  const canGrantIndividually = cloudMode && hasPermission("orders.complete_with_exception");
+  elements.teamUserExceptionAccess.disabled = !canGrantIndividually || isDeveloperRole || !roleCanComplete;
+  if (isDeveloperRole || !roleCanComplete) elements.teamUserExceptionAccess.checked = false;
+
+  document.querySelector("#team-user-exception-hint").textContent = isDeveloperRole
+    ? "Developer sempre tem acesso, independentemente desta seleção."
+    : !roleCanComplete
+    ? "O cargo precisa da permissão Concluir ordens antes de receber esta exceção individual."
+    : canGrantIndividually
+      ? roleHasExceptionPermission
+        ? "O cargo já concede essa permissão a todos; esta opção adiciona uma concessão individual."
+        : "Concessão individual. O cargo também precisa permitir concluir ordens."
+      : "Você não pode alterar esta permissão individual com o seu acesso atual.";
+}
+
+function syncRolePermissionDependencies() {
+  const dependencies = {
+    "orders.view": ["orders.create", "orders.edit", "orders.complete", "orders.complete_with_exception", "orders.delete"],
+    "clients.view": ["clients.create", "clients.edit", "clients.delete"],
+    "catalog.view": ["catalog.create", "catalog.edit", "catalog.delete"],
+    "finance.view": ["finance.create", "finance.edit", "finance.delete"],
+  };
+  Object.entries(dependencies).forEach(([viewPermission, actionPermissions]) => {
+    const viewCheckbox = elements.rolePermissions.querySelector(`[data-permission="${viewPermission}"]`);
+    const viewEnabled = Boolean(viewCheckbox && viewCheckbox.checked);
+    actionPermissions.forEach((permission) => {
+      const checkbox = elements.rolePermissions.querySelector(`[data-permission="${permission}"]`);
+      if (!checkbox) return;
+      checkbox.disabled = !hasPermission(permission) || !viewEnabled;
+      if (!viewEnabled) checkbox.checked = false;
+    });
+  });
+  const completePermission = elements.rolePermissions.querySelector('[data-permission="orders.complete"]');
+  const exceptionPermission = elements.rolePermissions.querySelector('[data-permission="orders.complete_with_exception"]');
+  if (exceptionPermission) {
+    exceptionPermission.disabled = !hasPermission("orders.complete_with_exception")
+      || !completePermission
+      || !completePermission.checked;
+    if (!completePermission || !completePermission.checked) exceptionPermission.checked = false;
+  }
+}
+
+function renderTeam() {
+  const canViewUsers = hasPermission("team.view") || hasPermission("users.manage");
+  const canManageUsers = hasPermission("users.manage");
+  const canManageRoles = hasPermission("roles.manage");
+  const userRows = canViewUsers ? teamUsers : [];
+  elements.teamUsersTable.innerHTML = userRows.map((user) => {
+    const role = Array.isArray(user.roles) ? user.roles[0] : user.roles;
+    const canEdit = canManageUsers && user.user_id !== (currentAuthUser && currentAuthUser.id);
+    const canResetPassword = canEdit && role && !role.is_system && canAssignRole(role);
+    const userCompanies = role && role.id === DEVELOPER_ROLE_ID
+      ? "Todas as empresas"
+      : (user.companies || []).map((company) => companyLabels[company]).filter(Boolean).join(", ") || "Nenhuma";
+    const roleHasExceptionPermission = Boolean(role && role.permissions && role.permissions["orders.complete_with_exception"] === true);
+    const exceptionAccess = role && role.id === DEVELOPER_ROLE_ID
+      ? "Developer"
+      : [
+        roleHasExceptionPermission ? "Cargo" : "",
+        user.can_complete_orders_with_exception ? "Individual" : "",
+      ].filter(Boolean).join(" + ") || "Não";
+    const loginLabel = user.email.toLowerCase().endsWith(`@${TEAM_AUTH_DOMAIN}`)
+      ? user.email.slice(0, -(TEAM_AUTH_DOMAIN.length + 1))
+      : user.email;
+    const userActions = [
+      canEdit ? `<button class="row-action-text" type="button" data-edit-team-user="${escapeHtml(user.user_id)}">Alterar acesso</button>` : "",
+      canResetPassword ? `<button class="row-action-text" type="button" data-reset-team-user="${escapeHtml(user.user_id)}">Redefinir senha</button>` : "",
+    ].filter(Boolean).join("");
+    return `<tr>
+      <td data-label="Usuário"><div class="team-user-cell"><span class="client-avatar">${escapeHtml(initials(user.full_name || loginLabel))}</span><span class="team-user-info"><strong>${escapeHtml(user.full_name)}</strong><small>${escapeHtml(loginLabel)}</small></span></div></td>
+      <td data-label="Cargo"><span class="team-role-badge">${escapeHtml(role && role.name ? role.name : "Sem cargo")}</span></td>
+      <td data-label="Empresas">${escapeHtml(userCompanies)}</td>
+      <td data-label="Exceção OS">${escapeHtml(exceptionAccess)}</td>
+      <td data-label="Ações">${userActions ? `<div class="team-user-actions">${userActions}</div>` : '<span class="module-muted">—</span>'}</td>
+    </tr>`;
+  }).join("");
+  elements.teamUsersEmpty.hidden = userRows.length > 0;
+  document.querySelector("#team-user-count").textContent = `${userRows.length} ${userRows.length === 1 ? "usuário" : "usuários"}`;
+
+  elements.teamRolesGrid.innerHTML = teamRoles.map((role) => {
+    const enabledPermissions = Object.values(role.permissions || {}).filter((allowed) => allowed === true).length;
+    const assignedUsers = canViewUsers ? teamUsers.filter((user) => user.role_id === role.id).length : null;
+    const canEdit = canManageRoles && !role.is_system && role.id !== (currentProfile && currentProfile.role_id) && canAssignRole(role);
+    return `<article class="role-card">
+      <div class="role-card-heading"><span class="role-icon" aria-hidden="true">♧</span>${role.is_system ? '<span class="system-role-badge">PROTEGIDO</span>' : ""}</div>
+      <h3>${escapeHtml(role.name)}</h3>
+      <p>${escapeHtml(role.description || "Sem descrição para este cargo.")}</p>
+      <div class="role-card-meta"><span>${enabledPermissions} ${enabledPermissions === 1 ? "permissão" : "permissões"}</span>${assignedUsers === null ? "" : `<span>${assignedUsers} ${assignedUsers === 1 ? "usuário" : "usuários"}</span>`}</div>
+      ${canEdit ? `<button class="button button-secondary role-edit-button" type="button" data-edit-role="${escapeHtml(role.id)}">Editar permissões</button>` : ""}
+    </article>`;
+  }).join("");
+  elements.teamRolesEmpty.hidden = teamRoles.length > 0;
+  updateTeamTabs();
+}
+
+function openTeamUserModal(user = null) {
+  if (!hasPermission("users.manage")) return;
+  const assignableRoles = teamRoles.filter(canAssignRole);
+  if (assignableRoles.length === 0) {
+    announce("Crie ou ajuste um cargo compatível com suas permissões antes de cadastrar usuários.");
+    return;
+  }
+
+  const form = elements.teamUserForm;
+  form.reset();
+  const userId = form.elements.userId;
+  const fullName = form.elements.fullName;
+  const username = form.elements.username;
+  const password = form.elements.password;
+  const roleSelect = form.elements.roleId;
+  const isEditing = Boolean(user);
+  userId.value = user ? user.user_id : "";
+  fullName.value = user ? user.full_name : "";
+  username.value = user
+    ? user.email.toLowerCase().endsWith(`@${TEAM_AUTH_DOMAIN}`)
+      ? user.email.slice(0, -(TEAM_AUTH_DOMAIN.length + 1))
+      : user.email
+    : "";
+  fullName.disabled = isEditing;
+  username.disabled = isEditing;
+  password.disabled = isEditing;
+  password.required = !isEditing;
+  document.querySelector("#temporary-password-field").hidden = isEditing;
+  roleSelect.innerHTML = assignableRoles.map((role) => `<option value="${escapeHtml(role.id)}">${escapeHtml(role.name)}</option>`).join("");
+  const defaultRole = assignableRoles.find((role) => !role.is_system) || assignableRoles[0];
+  if (user) roleSelect.value = user.role_id;
+  else if (defaultRole) roleSelect.value = defaultRole.id;
+  elements.teamUserForm.querySelectorAll('input[name="companies"]').forEach((input) => {
+    input.checked = Boolean(user && Array.isArray(user.companies) && user.companies.includes(input.value));
+  });
+  elements.teamUserExceptionAccess.checked = Boolean(user && user.can_complete_orders_with_exception);
+  syncTeamUserCompanyOptions();
+  syncTeamUserExceptionOption();
+  document.querySelector("#team-user-modal-title").textContent = isEditing ? "Alterar acesso" : "Novo usuário";
+  document.querySelector("#team-user-modal-copy").textContent = isEditing
+    ? "Atualize o cargo, as empresas e as permissões individuais desta pessoa."
+    : "Crie o acesso, escolha as empresas e defina o cargo e as permissões.";
+  form.querySelector('button[type="submit"]').textContent = isEditing ? "Salvar acesso" : "Criar usuário";
+  elements.teamUserModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  (isEditing ? roleSelect : fullName).focus();
+}
+
+function openTeamPasswordModal(user) {
+  if (!hasPermission("users.manage") || user.user_id === (currentAuthUser && currentAuthUser.id)) return;
+  const form = elements.teamPasswordForm;
+  form.reset();
+  form.elements.userId.value = user.user_id;
+  document.querySelector("#team-password-modal-copy").textContent = `Defina uma senha temporária para ${user.full_name}. A pessoa deverá alterá-la no próximo acesso.`;
+  elements.teamPasswordModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  form.elements.password.focus();
+}
+
+function openRoleModal(role = null) {
+  if (!hasPermission("roles.manage")) return;
+  if (role && (role.is_system || role.id === (currentProfile && currentProfile.role_id) || !canAssignRole(role))) {
+    announce("Este cargo não pode ser editado por você.");
+    return;
+  }
+
+  const form = elements.roleForm;
+  form.reset();
+  form.elements.roleId.value = role ? role.id : "";
+  form.elements.name.value = role ? role.name : "";
+  form.elements.description.value = role ? role.description : "";
+  elements.rolePermissions.innerHTML = permissionGroups.map((group) => `
+    <fieldset class="permission-group">
+      <legend>${escapeHtml(group.title)}</legend>
+      <div class="permission-options">${group.permissions.map(([permission, label]) => `
+        <label class="permission-option">
+          <input type="checkbox" data-permission="${escapeHtml(permission)}" ${role && role.permissions[permission] === true ? "checked" : ""} ${hasPermission(permission) ? "" : "disabled"} />
+          <span>${escapeHtml(label)}</span>
+        </label>
+      `).join("")}</div>
+    </fieldset>
+  `).join("");
+  syncRolePermissionDependencies();
+  document.querySelector("#role-modal-title").textContent = role ? "Editar cargo" : "Novo cargo";
+  form.querySelector('button[type="submit"]').textContent = role ? "Salvar alterações" : "Criar cargo";
+  elements.roleModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  form.elements.name.focus();
+}
+
+document.querySelectorAll("[data-team-tab]").forEach((button) => {
+  button.addEventListener("click", () => {
+    activeTeamTab = button.dataset.teamTab;
+    updateTeamTabs();
+  });
+});
+
+document.querySelector("#new-team-user-button").addEventListener("click", () => openTeamUserModal());
+document.querySelector("#new-role-button").addEventListener("click", () => openRoleModal());
+elements.teamUserForm.elements.roleId.addEventListener("change", () => {
+  syncTeamUserCompanyOptions();
+  syncTeamUserExceptionOption();
+});
+elements.teamUsersTable.addEventListener("click", (event) => {
+  if (!hasPermission("users.manage")) return;
+  const resetButton = event.target.closest("[data-reset-team-user]");
+  if (resetButton) {
+    const user = teamUsers.find((record) => record.user_id === resetButton.dataset.resetTeamUser);
+    if (user) openTeamPasswordModal(user);
+    return;
+  }
+  const editButton = event.target.closest("[data-edit-team-user]");
+  if (!editButton) return;
+  const user = teamUsers.find((record) => record.user_id === editButton.dataset.editTeamUser);
+  if (user && user.user_id !== (currentAuthUser && currentAuthUser.id)) openTeamUserModal(user);
+});
+elements.teamRolesGrid.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-edit-role]");
+  if (!button || !hasPermission("roles.manage")) return;
+  const role = teamRoles.find((record) => record.id === button.dataset.editRole);
+  if (role) openRoleModal(role);
+});
+elements.teamUserForm.elements.username.addEventListener("input", (event) => {
+  event.target.setCustomValidity(event.target.value.includes("..") ? "Não use dois pontos seguidos no nome de usuário." : "");
+});
+elements.rolePermissions.addEventListener("change", syncRolePermissionDependencies);
+elements.teamUserForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!hasPermission("users.manage")) {
+    announce("Seu cargo não permite gerenciar usuários.");
+    return;
+  }
+  const form = elements.teamUserForm;
+  const submitButton = form.querySelector('button[type="submit"]');
+  const formData = new FormData(form);
+  const userId = String(formData.get("userId") || "");
+  const roleId = String(formData.get("roleId") || "");
+  const companies = roleId === DEVELOPER_ROLE_ID ? ALL_COMPANIES : selectedTeamCompanies();
+  if (!teamRoles.some((role) => role.id === roleId && canAssignRole(role))) {
+    announce("Selecione um cargo que você tenha permissão para atribuir.");
+    return;
+  }
+  if (companies.length === 0) {
+    announce("Selecione pelo menos uma empresa para este usuário.");
+    return;
+  }
+
+  submitButton.disabled = true;
+  try {
+    if (userId) {
+      const updates = { role_id: roleId, companies };
+      if (hasPermission("orders.complete_with_exception")) {
+        updates.can_complete_orders_with_exception = elements.teamUserExceptionAccess.checked;
+      }
+      const { error } = await supabaseClient.from("user_profiles").update(updates).eq("user_id", userId);
+      if (error) throw error;
+      announce("Acesso do usuário atualizado.");
+    } else {
+      const { data, error } = await supabaseClient.functions.invoke("manage-team", {
+        body: {
+          action: "create-user",
+          fullName: String(formData.get("fullName")).trim(),
+          username: String(formData.get("username")).trim().toLowerCase(),
+          password: String(formData.get("password")),
+          roleId,
+          companies,
+          canCompleteWithException: elements.teamUserExceptionAccess.checked,
+        },
+      });
+      if (error) throw new Error(await getFunctionErrorMessage(error, data));
+      announce("Usuário criado. Ele precisará trocar a senha no primeiro acesso.");
+    }
+    closeEntityModal(elements.teamUserModal, form);
+    await loadTeamData();
+  } catch (error) {
+    console.error("Não foi possível salvar o usuário da equipe.", error);
+    announce(error.message || "Não foi possível salvar o usuário.");
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+elements.roleForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!hasPermission("roles.manage")) {
+    announce("Seu cargo não permite gerenciar cargos.");
+    return;
+  }
+  const form = elements.roleForm;
+  const submitButton = form.querySelector('button[type="submit"]');
+  const formData = new FormData(form);
+  const roleId = String(formData.get("roleId") || "");
+  const permissions = Object.fromEntries(
+    Array.from(elements.rolePermissions.querySelectorAll("[data-permission]"))
+      .map((input) => [input.dataset.permission, input.checked]),
+  );
+  const roleData = {
+    name: String(formData.get("name")).trim(),
+    description: String(formData.get("description")).trim(),
+    permissions,
+  };
+  if (!roleData.name) {
+    announce("Informe um nome para o cargo.");
+    return;
+  }
+  if (!Object.values(permissions).some((allowed) => allowed)) {
+    announce("Selecione ao menos uma permissão para este cargo.");
+    return;
+  }
+  const permissionDependencies = {
+    "orders.view": ["orders.create", "orders.edit", "orders.complete", "orders.complete_with_exception", "orders.delete"],
+    "clients.view": ["clients.create", "clients.edit", "clients.delete"],
+    "catalog.view": ["catalog.create", "catalog.edit", "catalog.delete"],
+    "finance.view": ["finance.create", "finance.edit", "finance.delete"],
+  };
+  if (Object.entries(permissionDependencies).some(([viewPermission, actions]) =>
+    actions.some((permission) => permissions[permission]) && !permissions[viewPermission]
+  )) {
+    announce("Para permitir ações em um módulo, habilite também a visualização desse módulo.");
+    return;
+  }
+  if (permissions["orders.complete_with_exception"] && !permissions["orders.complete"]) {
+    announce("Para concluir com exceção, habilite também a permissão Concluir ordens.");
+    return;
+  }
+  if (Object.entries(permissions).some(([permission, allowed]) => allowed && !hasPermission(permission))) {
+    announce("Você não pode conceder permissões que não possui.");
+    return;
+  }
+
+  submitButton.disabled = true;
+  try {
+    const result = roleId
+      ? await supabaseClient.from("roles").update(roleData).eq("id", roleId)
+      : await supabaseClient.from("roles").insert(roleData);
+    if (result.error) throw result.error;
+    closeEntityModal(elements.roleModal, form);
+    await loadTeamData();
+    announce(roleId ? "Cargo atualizado." : "Cargo criado.");
+  } catch (error) {
+    console.error("Não foi possível salvar o cargo.", error);
+    announce(error.message || "Não foi possível salvar o cargo.");
+  } finally {
+    submitButton.disabled = false;
+  }
+});
 
 document.querySelectorAll(".nav-link[data-page]").forEach((link) => {
   link.addEventListener("click", () => navigateToPage(link.dataset.page, link));
@@ -1140,6 +3025,11 @@ document.querySelectorAll(".is-disabled").forEach((link) => {
 
 document.querySelector("#new-client-button").addEventListener("click", () => openEntityModal(elements.clientModal, elements.clientForm, "cliente", null, "cliente"));
 document.querySelector("#new-catalog-item-button").addEventListener("click", () => openEntityModal(elements.catalogModal, elements.catalogForm, "item", null, "item"));
+elements.newFinanceButton.addEventListener("click", () => openFinanceModal());
+elements.financeMonth.addEventListener("change", renderFinance);
+elements.financeKindFilter.addEventListener("change", renderFinance);
+elements.financeCompanyFilter.addEventListener("change", renderFinance);
+elements.financeOrderSelect.addEventListener("change", updateFinanceCompanyFromOrder);
 
 document.querySelectorAll("[data-close-modal]").forEach((button) => {
   button.addEventListener("click", () => {
@@ -1148,7 +3038,7 @@ document.querySelectorAll("[data-close-modal]").forEach((button) => {
   });
 });
 
-[elements.clientModal, elements.catalogModal].forEach((modal) => {
+[elements.clientModal, elements.catalogModal, elements.financeModal, elements.teamUserModal, elements.teamPasswordModal, elements.quoteModal, elements.roleModal].forEach((modal) => {
   modal.addEventListener("click", (event) => {
     if (event.target === modal) closeEntityModal(modal, modal.querySelector("form"));
   });
@@ -1194,6 +3084,10 @@ elements.clientForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const formData = new FormData(elements.clientForm);
   const existingId = String(formData.get("id"));
+  if (!hasPermission(existingId ? "clients.edit" : "clients.create")) {
+    announce("Seu cargo não permite esta ação nos clientes.");
+    return;
+  }
   const client = {
     id: existingId || nextRecordId(clients, "CL-"),
     name: String(formData.get("name")).trim(),
@@ -1211,7 +3105,7 @@ elements.clientForm.addEventListener("submit", async (event) => {
   clients = existingId
     ? clients.map((record) => record.id === existingId ? client : record)
     : [client, ...clients];
-  if (!await saveCollection(CLIENT_STORAGE_KEY, clients, "o cliente", { record: client })) {
+  if (!await saveCollection(CLIENT_STORAGE_KEY, clients, "o cliente", { record: client, isUpdate: Boolean(existingId) })) {
     clients = previousClients;
     return;
   }
@@ -1225,6 +3119,10 @@ elements.catalogForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const formData = new FormData(elements.catalogForm);
   const existingId = String(formData.get("id"));
+  if (!hasPermission(existingId ? "catalog.edit" : "catalog.create")) {
+    announce("Seu cargo não permite esta ação no catálogo.");
+    return;
+  }
   const item = {
     id: existingId || nextRecordId(catalogItems, "CT-"),
     name: String(formData.get("name")).trim(),
@@ -1243,7 +3141,7 @@ elements.catalogForm.addEventListener("submit", async (event) => {
   catalogItems = existingId
     ? catalogItems.map((record) => record.id === existingId ? item : record)
     : [item, ...catalogItems];
-  if (!await saveCollection(CATALOG_STORAGE_KEY, catalogItems, "o item do catálogo", { record: item })) {
+  if (!await saveCollection(CATALOG_STORAGE_KEY, catalogItems, "o item do catálogo", { record: item, isUpdate: Boolean(existingId) })) {
     catalogItems = previousItems;
     return;
   }
@@ -1253,15 +3151,108 @@ elements.catalogForm.addEventListener("submit", async (event) => {
   announce(existingId ? "Item do catálogo atualizado." : "Item adicionado ao catálogo.");
 });
 
+elements.financeForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const formData = new FormData(elements.financeForm);
+  const existingId = String(formData.get("id") || "");
+  const existingTransaction = financialTransactions.find((transaction) => transaction.id === existingId);
+  if (!hasPermission(existingId ? "finance.edit" : "finance.create")) {
+    announce("Seu cargo não permite esta ação no financeiro.");
+    return;
+  }
+  if (existingId && !existingTransaction) {
+    announce("A movimentação que você tentou editar não foi encontrada.");
+    return;
+  }
+
+  const amount = Number(formData.get("amount"));
+  const date = String(formData.get("date") || "");
+  const serviceOrderId = hasPermission("orders.view")
+    ? String(formData.get("serviceOrderId") || "")
+    : existingTransaction ? existingTransaction.serviceOrderId || "" : "";
+  const linkedOrder = orders.find((order) => order.id === serviceOrderId);
+  const company = linkedOrder
+    ? normalizeCompany(linkedOrder.company)
+    : serviceOrderId && existingTransaction && !hasPermission("orders.view")
+      ? normalizeCompany(existingTransaction.company)
+      : String(formData.get("company") || "");
+  const transaction = {
+    id: existingId || nextRecordId(financialTransactions, "FIN-"),
+    kind: String(formData.get("kind") || ""),
+    description: String(formData.get("description") || "").trim(),
+    category: String(formData.get("category") || "").trim(),
+    amount,
+    company,
+    date,
+    serviceOrderId,
+  };
+  if (!["receita", "despesa"].includes(transaction.kind)
+    || !transaction.description
+    || !transaction.category
+    || !isCompany(company)
+    || !Number.isFinite(amount)
+    || amount <= 0
+    || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    announce("Confira o tipo, a descrição, a categoria, a data e o valor da movimentação.");
+    return;
+  }
+  if (serviceOrderId && hasPermission("orders.view") && !linkedOrder) {
+    announce("A ordem de serviço selecionada não está disponível.");
+    return;
+  }
+
+  const previousTransactions = financialTransactions;
+  financialTransactions = existingId
+    ? financialTransactions.map((record) => record.id === existingId ? transaction : record)
+    : [transaction, ...financialTransactions];
+  if (!await saveCollection(FINANCE_STORAGE_KEY, financialTransactions, "a movimentação financeira", {
+    record: transaction,
+    isUpdate: Boolean(existingId),
+  })) {
+    financialTransactions = previousTransactions;
+    return;
+  }
+
+  closeEntityModal(elements.financeModal, elements.financeForm);
+  renderFinance();
+  announce(existingId ? "Movimentação atualizada." : "Movimentação registrada.");
+});
+
+elements.financeTable.addEventListener("click", async (event) => {
+  const editButton = event.target.closest("[data-edit-transaction]");
+  const deleteButton = event.target.closest("[data-delete-transaction]");
+  if (editButton) {
+    if (!hasPermission("finance.edit")) return;
+    const transaction = financialTransactions.find((record) => record.id === editButton.dataset.editTransaction);
+    if (transaction) openFinanceModal(transaction);
+    return;
+  }
+  if (deleteButton) {
+    if (!hasPermission("finance.delete")) return;
+    const transaction = financialTransactions.find((record) => record.id === deleteButton.dataset.deleteTransaction);
+    if (!transaction || !window.confirm(`Excluir a movimentação "${transaction.description}"?`)) return;
+    const previousTransactions = financialTransactions;
+    financialTransactions = financialTransactions.filter((record) => record.id !== transaction.id);
+    if (!await saveCollection(FINANCE_STORAGE_KEY, financialTransactions, "as movimentações financeiras", { deletedId: transaction.id })) {
+      financialTransactions = previousTransactions;
+      return;
+    }
+    renderFinance();
+    announce("Movimentação excluída.");
+  }
+});
+
 elements.clientTable.addEventListener("click", async (event) => {
   const editButton = event.target.closest("[data-edit-client]");
   const deleteButton = event.target.closest("[data-delete-client]");
   if (editButton) {
+    if (!hasPermission("clients.edit")) return;
     const client = clients.find((record) => record.id === editButton.dataset.editClient);
     if (client) openEntityModal(elements.clientModal, elements.clientForm, "cliente", client, "cliente");
     return;
   }
   if (deleteButton) {
+    if (!hasPermission("clients.delete")) return;
     const client = clients.find((record) => record.id === deleteButton.dataset.deleteClient);
     if (!client || !window.confirm(`Excluir o cadastro de ${client.name}?`)) return;
     const previousClients = clients;
@@ -1279,11 +3270,13 @@ elements.catalogGrid.addEventListener("click", async (event) => {
   const editButton = event.target.closest("[data-edit-item]");
   const deleteButton = event.target.closest("[data-delete-item]");
   if (editButton) {
+    if (!hasPermission("catalog.edit")) return;
     const item = catalogItems.find((record) => record.id === editButton.dataset.editItem);
     if (item) openEntityModal(elements.catalogModal, elements.catalogForm, "item", item, "item");
     return;
   }
   if (deleteButton) {
+    if (!hasPermission("catalog.delete")) return;
     const item = catalogItems.find((record) => record.id === deleteButton.dataset.deleteItem);
     if (!item || !window.confirm(`Excluir "${item.name}" do catálogo?`)) return;
     const previousItems = catalogItems;
@@ -1297,4 +3290,5 @@ elements.catalogGrid.addEventListener("click", async (event) => {
   }
 });
 
+initializePwa();
 initializeApp();

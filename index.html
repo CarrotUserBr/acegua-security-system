@@ -8,7 +8,14 @@
       name="description"
       content="Painel de gerenciamento de serviços da Acegua Security."
     />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Acegua Security" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Acegua Security | Gestão de serviços</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="assets/images/pwa/icon-192.png" />
+    <link rel="apple-touch-icon" href="assets/images/pwa/apple-touch-icon.png" />
     <link rel="stylesheet" href="assets/styles/style.css" />
     <script src="assets/scripts/supabase-config.js" defer></script>
     <script src="assets/scripts/app.js" defer></script>
@@ -21,12 +28,29 @@
         <h1>Acesse sua equipe</h1>
         <p>Entre para consultar e atualizar os dados da Acegua Security.</p>
         <form id="cloud-login-form">
-          <label class="form-field">E-mail<input name="email" type="email" autocomplete="username" required /></label>
+          <label class="form-field">Usuário ou e-mail<input name="identifier" type="text" autocomplete="username" autocapitalize="none" required /></label>
           <label class="form-field">Senha<input name="password" type="password" autocomplete="current-password" required /></label>
           <button class="button button-primary" type="submit">Entrar</button>
         </form>
+        <button class="button button-secondary auth-install-button" type="button" data-pwa-install>Instalar aplicativo</button>
         <p class="auth-error" id="auth-error" role="alert" hidden></p>
         <button class="button button-secondary auth-retry" id="auth-retry" type="button" hidden>Tentar novamente</button>
+      </div>
+    </section>
+
+    <section class="password-change-screen" id="password-change-screen" hidden>
+      <div class="auth-card">
+        <img src="assets/images/logosVariants/Logo%20padr%C3%A3o.png" alt="Acegua Security" />
+        <span class="modal-kicker">PRIMEIRO ACESSO</span>
+        <h1>Crie sua senha pessoal</h1>
+        <p>Por segurança, troque a senha inicial antes de acessar o sistema.</p>
+        <form id="password-change-form">
+          <label class="form-field">Nova senha<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label>
+          <label class="form-field">Confirme a nova senha<input name="passwordConfirmation" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label>
+          <button class="button button-primary" type="submit">Atualizar senha</button>
+        </form>
+        <p class="auth-error" id="password-change-error" role="alert" hidden></p>
+        <button class="button button-secondary auth-retry" id="password-change-sign-out" type="button">Sair e voltar ao login</button>
       </div>
     </section>
 
@@ -53,9 +77,13 @@
             <span>Ordens de serviço</span>
             <span class="nav-count" id="nav-open-count">0</span>
           </a>
-          <a class="nav-link is-disabled" href="#" aria-disabled="true">
+          <a class="nav-link" href="#agenda" data-page="agenda">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16M8 14h2M14 14h2M8 17h2"/></svg>
+            <span>Agenda</span>
+          </a>
+          <a class="nav-link" href="#ordens" data-page="orcamentos">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4v13H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"/><path d="M14 3.5v5h5M8.5 13h7M8.5 16.5h5"/></svg>
-            <span>Orçamentos</span><span class="nav-soon">EM BREVE</span>
+            <span>Orçamentos</span>
           </a>
           <a class="nav-link" href="#clientes" data-page="clientes">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3.5 20v-1.5a5.5 5.5 0 0 1 11 0V20ZM16 4.8a3.5 3.5 0 0 1 0 6.7M17 14.5a5 5 0 0 1 3.5 4.8V20"/></svg>
@@ -65,13 +93,13 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V8l8-4 8 4v11.5H4Z"/><path d="M8 19.5v-6h8v6M8 9.5h.01M12 9.5h.01M16 9.5h.01"/></svg>
             <span>Catálogo</span>
           </a>
-          <a class="nav-link is-disabled" href="#" aria-disabled="true">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16M8 14h2M14 14h2M8 17h2"/></svg>
-            <span>Agenda</span><span class="nav-soon">EM BREVE</span>
+          <a class="nav-link" href="#equipe" data-page="equipe" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3.5 20v-1.5a5.5 5.5 0 0 1 11 0V20ZM16 5a3.5 3.5 0 0 1 0 6.7M17 14.5a5 5 0 0 1 3.5 4.8V20"/></svg>
+            <span>Equipe</span>
           </a>
-          <a class="nav-link is-disabled" href="#" aria-disabled="true">
+          <a class="nav-link" href="#financeiro" data-page="financeiro">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16M6.5 16V10M12 16V5M17.5 16v-3.5"/></svg>
-            <span>Financeiro</span><span class="nav-soon">EM BREVE</span>
+            <span>Financeiro</span>
           </a>
         </nav>
 
@@ -98,6 +126,7 @@
           <div class="topbar-right">
             <button class="cloud-action" id="export-local-data" type="button" hidden>Baixar cópia</button>
             <button class="cloud-action" id="import-local-data" type="button" hidden>Importar dados</button>
+            <button class="cloud-action pwa-install-button" type="button" data-pwa-install>Instalar</button>
             <input id="local-data-file" type="file" accept="application/json,.json" hidden />
             <span class="demo-label"><span></span><span id="data-mode-label">MODO DEMONSTRAÇÃO</span></span>
             <button class="cloud-action" id="cloud-sign-out" type="button" hidden>Sair</button>
@@ -117,9 +146,14 @@
               <h1>Central de operações</h1>
               <p class="heading-copy">O dia a dia da Acegua Security, em um só lugar.</p>
             </div>
-            <button class="button button-primary" id="new-order-button" type="button">
-              <span class="plus-icon" aria-hidden="true">+</span> Nova ordem de serviço
-            </button>
+            <div class="page-heading-actions">
+              <button class="button button-secondary" id="new-quote-button" type="button">
+                <span class="plus-icon" aria-hidden="true">+</span> Novo orçamento
+              </button>
+              <button class="button button-primary" id="new-order-button" type="button">
+                <span class="plus-icon" aria-hidden="true">+</span> Nova ordem de serviço
+              </button>
+            </div>
           </section>
 
           <section class="command-banner" aria-label="Identidade Acegua Security">
@@ -136,75 +170,161 @@
             <span class="command-index" aria-hidden="true">AS <i>01</i></span>
           </section>
 
-          <section class="stats-grid" aria-label="Resumo de ordens de serviço">
-            <article class="stat-card">
+          <section class="stats-grid" aria-label="Resumo operacional e cadastros">
+            <article class="stat-card" data-stat-permission="orders.view">
               <div class="stat-top"><span>Em andamento</span><span class="stat-icon red-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5M12 7v5l3 2M16.5 3.8v4h4"/></svg></span></div>
               <strong class="stat-number" id="stat-progress">0</strong>
               <span class="stat-caption"><i class="status-dot dot-progress"></i> Serviços em execução</span>
             </article>
-            <article class="stat-card">
+            <article class="stat-card" data-stat-permission="orders.view">
               <div class="stat-top"><span>Agendadas</span><span class="stat-icon amber-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16M8 14h2M14 14h2"/></svg></span></div>
               <strong class="stat-number" id="stat-scheduled">0</strong>
               <span class="stat-caption"><i class="status-dot dot-scheduled"></i> Aguardando atendimento</span>
             </article>
-            <article class="stat-card">
+            <article class="stat-card" data-stat-permission="orders.view">
               <div class="stat-top"><span>Orçamentos</span><span class="stat-icon blue-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4v13H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"/><path d="M14 3.5v5h5M8.5 13h7M8.5 16.5h5"/></svg></span></div>
               <strong class="stat-number" id="stat-quotes">0</strong>
               <span class="stat-caption"><i class="status-dot dot-quote"></i> Aguardando aprovação</span>
             </article>
-            <article class="stat-card">
+            <article class="stat-card" data-stat-permission="orders.view">
               <div class="stat-top"><span>Concluídas</span><span class="stat-icon green-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.3 2.3 4.8-5"/></svg></span></div>
               <strong class="stat-number" id="stat-completed">0</strong>
               <span class="stat-caption"><i class="status-dot dot-completed"></i> Serviços finalizados</span>
             </article>
+            <article class="stat-card" data-stat-permission="clients.view">
+              <div class="stat-top"><span>Clientes</span><span class="stat-icon amber-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 20v-1a5.5 5.5 0 0 1 11 0v1M16 11a3 3 0 0 0 0-6m1 9a5 5 0 0 1 3.5 5"/></svg></span></div>
+              <strong class="stat-number" id="stat-clients">0</strong>
+              <span class="stat-caption">Clientes cadastrados</span>
+            </article>
+            <article class="stat-card" data-stat-permission="catalog.view">
+              <div class="stat-top"><span>Catálogo</span><span class="stat-icon green-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></span></div>
+              <strong class="stat-number" id="stat-catalog">0</strong>
+              <span class="stat-caption">Serviços e produtos</span>
+            </article>
           </section>
+          <p class="stats-empty" id="home-stats-empty" role="status" hidden></p>
 
-          <section class="dashboard-grid">
-            <div class="panel orders-panel" id="ordens">
-              <div class="panel-heading">
-                <div>
-                  <h2>Ordens de serviço</h2>
-                  <p>Acompanhe os atendimentos da sua equipe.</p>
-                </div>
-                <a class="panel-link" href="#ordens">Ver todas <span aria-hidden="true">→</span></a>
-              </div>
-              <div class="orders-toolbar">
-                <div class="filter-tabs" role="group" aria-label="Filtrar ordens de serviço">
-                  <button class="filter-tab is-selected" type="button" data-filter="todas">Todas <span id="count-all">0</span></button>
-                  <button class="filter-tab" type="button" data-filter="andamento">Em andamento</button>
-                  <button class="filter-tab" type="button" data-filter="agendada">Agendadas</button>
-                  <button class="filter-tab" type="button" data-filter="orcamento">Orçamentos</button>
-                </div>
-                <label class="search-box">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
-                  <input id="order-search" type="search" placeholder="Buscar ordem..." aria-label="Buscar ordem de serviço" />
-                </label>
-              </div>
-              <div class="table-wrap">
-                <table class="orders-table">
-                  <thead><tr><th>CLIENTE / SERVIÇO</th><th>DATA</th><th>VALOR</th><th>STATUS</th><th><span class="sr-only">Ações</span></th></tr></thead>
-                  <tbody id="orders-table"></tbody>
-                </table>
-                <div class="empty-state" id="empty-state" hidden>
-                  <span class="empty-icon">⌕</span>
-                  <strong>Nenhuma ordem encontrada</strong>
-                  <p>Tente outro termo ou ajuste o filtro.</p>
-                </div>
-              </div>
-              <div class="table-footer"><span id="table-summary">Mostrando 0 ordens</span><span class="demo-footnote">Exemplos ilustrativos</span></div>
-            </div>
-
+          <section class="dashboard-grid dashboard-home-grid">
             <aside class="panel schedule-panel">
               <div class="panel-heading">
-                <div><h2>Próximos atendimentos</h2><p>Serviços agendados da equipe.</p></div>
-                <span class="calendar-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg></span>
+                <div><h2>Próximos atendimentos</h2><p>Serviços agendados e em andamento.</p></div>
+                <div class="schedule-heading-actions">
+                  <a class="panel-link" href="#agenda" data-dashboard-page="agenda" data-dashboard-permission="orders.view">Ver agenda <span aria-hidden="true">→</span></a>
+                  <span class="calendar-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg></span>
+                </div>
               </div>
               <div class="schedule-list" id="schedule-list"></div>
               <div class="schedule-note"><span class="note-check" aria-hidden="true">✓</span><span>Uma agenda organizada ajuda sua equipe a chegar preparada.</span></div>
             </aside>
+
+            <section class="panel home-shortcuts-panel" id="home-shortcuts-panel">
+              <div class="panel-heading">
+                <div><h2>Acesso rápido</h2><p>Resumo das áreas principais do sistema.</p></div>
+                <span class="quick-access-icon" aria-hidden="true">↗</span>
+              </div>
+              <div class="home-shortcuts">
+                <button class="home-shortcut" type="button" data-dashboard-page="ordens" data-dashboard-permission="orders.view">
+                  <span class="home-shortcut-icon red-icon">OS</span>
+                  <span class="home-shortcut-copy"><strong>Ordens de serviço</strong><small>Atendimentos cadastrados</small></span>
+                  <strong class="home-shortcut-count" id="home-orders-count">0</strong>
+                </button>
+                <button class="home-shortcut" type="button" data-dashboard-page="orcamentos" data-dashboard-permission="orders.view">
+                  <span class="home-shortcut-icon blue-icon">OR</span>
+                  <span class="home-shortcut-copy"><strong>Orçamentos</strong><small>Aguardando aprovação</small></span>
+                  <strong class="home-shortcut-count" id="home-quotes-count">0</strong>
+                </button>
+                <button class="home-shortcut" type="button" data-dashboard-page="clientes" data-dashboard-permission="clients.view">
+                  <span class="home-shortcut-icon amber-icon">CL</span>
+                  <span class="home-shortcut-copy"><strong>Clientes</strong><small>Cadastros ativos</small></span>
+                  <strong class="home-shortcut-count" id="home-clients-count">0</strong>
+                </button>
+                <button class="home-shortcut" type="button" data-dashboard-page="catalogo" data-dashboard-permission="catalog.view">
+                  <span class="home-shortcut-icon green-icon">CT</span>
+                  <span class="home-shortcut-copy"><strong>Catálogo</strong><small>Serviços e produtos</small></span>
+                  <strong class="home-shortcut-count" id="home-catalog-count">0</strong>
+                </button>
+              </div>
+            </section>
           </section>
 
         </div>
+
+        <section class="page-content app-page module-page agenda-page" id="agenda" data-page="agenda" hidden>
+          <div class="page-heading">
+            <div><p class="date-line">PLANEJAMENTO</p><h1>Agenda de serviços</h1><p class="heading-copy">Visualize os atendimentos por data e abra uma ordem para consultar os detalhes.</p></div>
+            <button class="button button-primary" id="agenda-new-order" type="button"><span class="plus-icon" aria-hidden="true">+</span> Nova ordem de serviço</button>
+          </div>
+          <div class="agenda-layout">
+            <section class="panel agenda-calendar-panel" aria-label="Calendário de atendimentos">
+              <div class="agenda-toolbar">
+                <div class="agenda-month-controls">
+                  <button class="agenda-nav-button" id="agenda-prev-month" type="button" aria-label="Mês anterior">‹</button>
+                  <h2 id="agenda-month-label" aria-live="polite"></h2>
+                  <button class="agenda-nav-button" id="agenda-next-month" type="button" aria-label="Próximo mês">›</button>
+                </div>
+                <div class="agenda-toolbar-actions"><span class="agenda-month-count" id="agenda-month-count"></span><button class="agenda-today-button" id="agenda-today" type="button">Hoje</button></div>
+              </div>
+              <div class="agenda-weekdays" aria-hidden="true">
+                <span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span><span>Dom</span>
+              </div>
+              <div class="agenda-grid" id="agenda-grid" role="grid" aria-label="Dias do mês"></div>
+              <div class="agenda-legend"><span><i class="agenda-legend-dot status-andamento"></i>Em andamento</span><span><i class="agenda-legend-dot status-agendada"></i>Agendada</span><span><i class="agenda-legend-dot status-concluida"></i>Concluída</span></div>
+            </section>
+            <section class="panel agenda-day-panel" aria-labelledby="agenda-day-heading">
+              <div class="panel-heading">
+                <div><h2 id="agenda-day-heading">Atendimentos do dia</h2><p id="agenda-selected-date"></p></div>
+                <span class="agenda-day-count" id="agenda-day-count">0</span>
+              </div>
+              <div class="agenda-day-list" id="agenda-day-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <section class="page-content app-page module-page orders-page" id="ordens" data-page="ordens" hidden>
+          <div class="page-heading">
+            <div><p class="date-line orders-page-kicker">ATENDIMENTOS</p><h1>Ordens de serviço</h1><p class="heading-copy">Consulte e acompanhe os atendimentos da equipe.</p></div>
+            <div class="page-heading-actions">
+              <button class="button button-primary" id="new-order-from-list" type="button"><span class="plus-icon" aria-hidden="true">+</span> Nova ordem de serviço</button>
+            </div>
+          </div>
+          <div class="panel orders-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>Ordens de serviço</h2>
+                <p>Acompanhe os atendimentos da sua equipe.</p>
+              </div>
+              <div class="orders-heading-actions">
+                <button class="button button-primary quote-view-new-button" id="new-quote-from-list" type="button" hidden>
+                  <span class="plus-icon" aria-hidden="true">+</span> Novo orçamento
+                </button>
+              </div>
+            </div>
+            <div class="orders-toolbar">
+              <div class="filter-tabs" role="group" aria-label="Filtrar ordens de serviço">
+                <button class="filter-tab is-selected" type="button" data-filter="todas">Todas <span id="count-all">0</span></button>
+                <button class="filter-tab" type="button" data-filter="andamento">Em andamento</button>
+                <button class="filter-tab" type="button" data-filter="agendada">Agendadas</button>
+                <button class="filter-tab" type="button" data-filter="orcamento">Orçamentos</button>
+              </div>
+              <label class="search-box">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
+                <input id="order-search" type="search" placeholder="Buscar ordem..." aria-label="Buscar ordem de serviço" />
+              </label>
+            </div>
+            <div class="table-wrap">
+              <table class="orders-table">
+                <thead><tr><th>CLIENTE / SERVIÇO</th><th>DATA</th><th>VALOR</th><th>STATUS</th><th><span class="sr-only">Ações</span></th></tr></thead>
+                <tbody id="orders-table"></tbody>
+              </table>
+              <div class="empty-state" id="empty-state" hidden>
+                <span class="empty-icon">⌕</span>
+                <strong>Nenhuma ordem encontrada</strong>
+                <p>Tente outro termo ou ajuste o filtro.</p>
+              </div>
+            </div>
+            <div class="table-footer"><span id="table-summary">Mostrando 0 ordens</span><span class="demo-footnote">Exemplos ilustrativos</span></div>
+          </div>
+        </section>
 
         <section class="page-content app-page module-page" data-page="clientes" hidden>
           <div class="page-heading">
@@ -251,6 +371,68 @@
             <div class="table-footer"><span id="catalog-summary">0 itens</span><span class="demo-footnote">Valores demonstrativos · estoque em etapa futura</span></div>
           </section>
         </section>
+        <section class="page-content app-page module-page finance-page" data-page="financeiro" hidden>
+          <div class="page-heading">
+            <div><p class="date-line">CONTROLE DE CAIXA</p><h1>Financeiro</h1><p class="heading-copy">Acompanhe o dinheiro recebido e as despesas da empresa.</p></div>
+            <button class="button button-primary" id="new-finance-transaction" type="button"><span class="plus-icon" aria-hidden="true">+</span> Nova movimentação</button>
+          </div>
+          <section class="finance-company-summaries" aria-label="Resumo mensal separado por empresa">
+            <article class="finance-company-summary" data-company-summary="cenoura_tech_solutions">
+              <div class="finance-company-summary-heading"><span class="finance-company-symbol">CT</span><div><h2>Cenoura Tech Solutions</h2><p>Caixa do período</p></div></div>
+              <strong class="finance-company-balance" id="finance-cenoura-balance">R$ 0,00</strong>
+              <div class="finance-company-totals"><span>Receitas <strong id="finance-cenoura-income">R$ 0,00</strong></span><span>Despesas <strong id="finance-cenoura-expenses">R$ 0,00</strong></span></div>
+            </article>
+            <article class="finance-company-summary" data-company-summary="acegua_security">
+              <div class="finance-company-summary-heading"><span class="finance-company-symbol finance-company-symbol-acegua">AS</span><div><h2>Acegua Security</h2><p>Caixa do período</p></div></div>
+              <strong class="finance-company-balance" id="finance-acegua-balance">R$ 0,00</strong>
+              <div class="finance-company-totals"><span>Receitas <strong id="finance-acegua-income">R$ 0,00</strong></span><span>Despesas <strong id="finance-acegua-expenses">R$ 0,00</strong></span></div>
+            </article>
+          </section>
+          <section class="finance-note" role="note">Registre receitas somente quando o pagamento for recebido. Concluir uma ordem de serviço não lança receita automaticamente.</section>
+          <section class="panel directory-panel">
+            <div class="panel-heading finance-panel-heading">
+              <div><h2>Movimentações</h2><p id="finance-transaction-count">0 lançamentos no período</p></div>
+              <div class="finance-filters">
+                <label class="form-field">Mês<input id="finance-month" type="month" aria-label="Filtrar por mês" /></label>
+                <label class="form-field">Tipo<select id="finance-kind-filter" aria-label="Filtrar por tipo"><option value="todos">Todos</option><option value="receita">Receitas</option><option value="despesa">Despesas</option></select></label>
+                <label class="form-field">Empresa<select id="finance-company-filter" aria-label="Filtrar por empresa"><option value="todas">Todas</option><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label>
+              </div>
+            </div>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table" id="finance-table-element">
+                <thead><tr><th>DATA</th><th>TIPO</th><th>EMPRESA</th><th>DESCRIÇÃO / CATEGORIA</th><th>ORDEM</th><th>VALOR</th><th><span class="sr-only">Ações</span></th></tr></thead>
+                <tbody id="finance-table"></tbody>
+              </table>
+              <div class="empty-state" id="finance-empty" hidden><span class="empty-icon">◷</span><strong>Nenhuma movimentação neste período</strong><p>Registre uma receita recebida ou uma despesa para começar.</p></div>
+            </div>
+            <div class="table-footer"><span>Valores registrados manualmente</span><span class="demo-footnote">Fluxo de caixa · sem lançamentos automáticos</span></div>
+          </section>
+        </section>
+        <section class="page-content app-page module-page team-page" data-page="equipe" hidden>
+          <div class="page-heading">
+            <div><p class="date-line">ACESSO E ORGANIZAÇÃO</p><h1>Equipe</h1><p class="heading-copy">Gerencie os usuários, cargos e permissões da Acegua Security.</p></div>
+            <button class="button button-primary" id="new-team-user-button" type="button" hidden><span class="plus-icon" aria-hidden="true">+</span> Novo usuário</button>
+            <button class="button button-primary" id="new-role-button" type="button" hidden><span class="plus-icon" aria-hidden="true">+</span> Novo cargo</button>
+          </div>
+          <div class="team-tabs" role="tablist" aria-label="Gerenciamento da equipe">
+            <button class="team-tab is-selected" id="team-users-tab" type="button" role="tab" aria-selected="true" aria-controls="team-users-panel" data-team-tab="users">Usuários</button>
+            <button class="team-tab" id="team-roles-tab" type="button" role="tab" aria-selected="false" aria-controls="team-roles-panel" data-team-tab="roles">Cargos e permissões</button>
+          </div>
+          <section class="panel team-panel" id="team-users-panel" role="tabpanel" aria-labelledby="team-users-tab">
+            <div class="panel-heading"><div><h2>Usuários cadastrados</h2><p>Atribua o cargo e as empresas autorizadas para cada pessoa.</p></div><span class="team-count" id="team-user-count">0 usuários</span></div>
+            <div class="team-table-wrap">
+              <table class="team-table">
+                <thead><tr><th>USUÁRIO</th><th>CARGO</th><th>EMPRESAS</th><th>EXCEÇÃO OS</th><th><span class="sr-only">Ações</span></th></tr></thead>
+                <tbody id="team-users-table"></tbody>
+              </table>
+              <div class="empty-state" id="team-users-empty" hidden><span class="empty-icon">♙</span><strong>Nenhum usuário cadastrado</strong><p>Crie o primeiro usuário da equipe.</p></div>
+            </div>
+          </section>
+          <section class="team-panel" id="team-roles-panel" role="tabpanel" aria-labelledby="team-roles-tab" hidden>
+            <div class="roles-grid" id="team-roles-grid"></div>
+            <div class="empty-state team-roles-empty" id="team-roles-empty" hidden><span class="empty-icon">♧</span><strong>Nenhum cargo criado</strong><p>Crie cargos para organizar as permissões da equipe.</p></div>
+          </section>
+        </section>
         <div class="toast" id="toast" role="status" aria-live="polite"></div>
       </main>
     </div>
@@ -267,11 +449,60 @@
             <label class="form-field form-full">Serviço a realizar<input name="service" type="text" list="service-options" placeholder="Ex.: Instalação de câmeras" required maxlength="90" /><datalist id="service-options"></datalist></label>
             <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
             <label class="form-field">Valor estimado<input name="value" type="number" min="0" step="0.01" placeholder="0,00" required /></label>
+            <label class="form-field form-full">Empresa responsável<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security" selected>Acegua Security</option></select></label>
             <label class="form-field form-full">Status inicial
               <select name="status"><option value="agendada">Agendada</option><option value="andamento">Em andamento</option><option value="orcamento">Orçamento pendente</option></select>
             </label>
           </div>
           <div class="form-actions"><button class="button button-secondary" id="cancel-modal" type="button">Cancelar</button><button class="button button-primary" type="submit">Salvar ordem de serviço</button></div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="quote-modal" hidden>
+      <section class="modal quote-modal" role="dialog" aria-modal="true" aria-labelledby="quote-modal-title">
+        <div class="modal-heading">
+          <div><span class="modal-kicker">PROPOSTA COMERCIAL</span><h2 id="quote-modal-title">Novo orçamento</h2><p>Monte os itens, quantidades e valores da proposta.</p></div>
+          <button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button>
+        </div>
+        <form id="quote-form">
+          <input name="quoteId" type="hidden" />
+          <div class="form-grid">
+            <label class="form-field form-full">Cliente<input name="client" type="text" list="client-options" placeholder="Selecione ou informe o cliente" required maxlength="70" /></label>
+            <label class="form-field">Data prevista do serviço<input name="date" type="date" required /></label>
+            <label class="form-field">Empresa responsável<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security" selected>Acegua Security</option></select></label>
+            <label class="form-field">Validade do orçamento (dias)<input name="validityDays" type="number" min="1" max="365" step="1" value="15" required /></label>
+            <div class="form-full quote-item-section">
+              <div class="quote-item-heading"><div><h3>Itens do orçamento</h3><p>Desmarque “Mostrar no PDF” para agrupar o valor em “Outros”.</p></div><button class="button button-secondary" id="add-quote-item" type="button">+ Adicionar item</button></div>
+              <datalist id="quote-catalog-options"></datalist>
+              <div class="quote-items" id="quote-items"></div>
+            </div>
+            <label class="form-field">Desconto total (R$)<input name="discount" type="number" min="0" step="0.01" value="0" required /></label>
+            <label class="form-field form-full">Observações / condições<textarea name="notes" rows="3" maxlength="1200" placeholder="Prazo, forma de pagamento ou condições específicas."></textarea></label>
+          </div>
+          <div class="quote-total-summary" aria-live="polite">
+            <span>Subtotal <strong id="quote-subtotal">R$ 0,00</strong></span>
+            <span>Desconto <strong id="quote-discount-summary">R$ 0,00</strong></span>
+            <span class="quote-total">Total do orçamento <strong id="quote-total">R$ 0,00</strong></span>
+          </div>
+          <p class="auth-error quote-validation-error" id="quote-validation-error" role="alert" hidden></p>
+          <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar orçamento</button></div>
+        </form>
+      </section>
+    </div>
+
+    <section class="quote-print-view" id="quote-print-view" hidden aria-hidden="true"></section>
+
+    <div class="modal-backdrop" id="team-password-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="team-password-modal-title">
+        <div class="modal-heading"><div><span class="modal-kicker">ACESSO À EQUIPE</span><h2 id="team-password-modal-title">Redefinir senha</h2><p id="team-password-modal-copy">Defina uma senha temporária para esta pessoa.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
+        <form id="team-password-form">
+          <input name="userId" type="hidden" />
+          <div class="form-grid">
+            <label class="form-field form-full">Senha temporária<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /><small class="form-hint">Mínimo de 8 caracteres. A pessoa deverá criar uma nova senha no próximo acesso.</small></label>
+            <label class="form-field form-full">Confirme a senha<input name="passwordConfirmation" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label>
+          </div>
+          <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Redefinir senha</button></div>
         </form>
       </section>
     </div>
@@ -289,6 +520,7 @@
             <label class="form-field form-full">Serviço<input name="service" type="text" required maxlength="90" /></label>
             <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
             <label class="form-field">Valor estimado<input name="value" type="number" min="0" step="0.01" required /></label>
+            <label class="form-field form-full">Empresa responsável<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label>
             <label class="form-field form-full">Status
               <select name="status"><option value="agendada">Agendada</option><option value="andamento">Em andamento</option><option value="orcamento">Orçamento pendente</option><option value="concluida">Concluída</option></select>
             </label>
@@ -302,10 +534,37 @@
               <div class="order-photo-heading"><div><h3 id="exit-photos-title">Fotos de saída</h3><p>Mostre o resultado após a conclusão do serviço.</p></div><label class="photo-upload-button">Adicionar fotos<input id="exit-photo-input" type="file" accept="image/png,image/jpeg,image/webp" capture="environment" multiple /></label></div>
               <div class="order-photo-grid" id="exit-photo-grid" hidden></div>
             </section>
+            <section class="completion-override-history form-full" id="completion-override-history" hidden aria-labelledby="completion-override-history-title">
+              <h3 id="completion-override-history-title">Histórico de exceções</h3>
+              <div id="completion-override-list"></div>
+            </section>
           </div>
           <div class="order-details-actions">
             <span class="order-save-note">Relato obrigatório para concluir · fotos opcionais (até 6 por etapa)</span>
-            <div class="form-actions"><button class="button button-secondary" id="cancel-order-details" type="button">Fechar</button><button class="button button-secondary" type="submit">Salvar alterações</button><button class="button button-primary" id="complete-order-button" type="button">Concluir ordem</button></div>
+            <div class="form-actions"><button class="button button-secondary" id="cancel-order-details" type="button">Fechar</button><button class="button button-secondary" id="save-order-details-button" type="submit">Salvar alterações</button><button class="button button-secondary" id="complete-order-override-button" type="button" hidden>Concluir com exceção</button><button class="button button-primary" id="complete-order-button" type="button">Concluir ordem</button></div>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="completion-override-modal" hidden>
+      <section class="modal completion-override-modal" role="dialog" aria-modal="true" aria-labelledby="completion-override-title">
+        <div class="modal-heading">
+          <div><span class="modal-kicker">PERMISSÃO ESPECIAL DE ORDEM</span><h2 id="completion-override-title">Concluir com exceção</h2><p>A conclusão ficará registrada no histórico da ordem.</p></div>
+          <button class="modal-close" type="button" data-close-completion-override aria-label="Fechar">×</button>
+        </div>
+        <form id="completion-override-form">
+          <input name="orderId" type="hidden" />
+          <div class="completion-override-warning" role="note">
+            Esta ação permite concluir sem os relatos de chegada e execução e sem fotos de chegada ou saída. O banco registrará o responsável autorizado, a data, a justificativa e quais itens estavam ausentes.
+          </div>
+          <label class="form-field completion-override-reason">Justificativa obrigatória
+            <textarea name="reason" rows="4" minlength="10" maxlength="500" required placeholder="Explique por que esta ordem precisa ser concluída sem os registros habituais."></textarea>
+            <small class="form-hint">Mínimo de 10 caracteres. Este registro não pode ser editado pelos usuários.</small>
+          </label>
+          <div class="form-actions">
+            <button class="button button-secondary" type="button" data-close-completion-override>Cancelar</button>
+            <button class="button button-primary" type="submit">Confirmar exceção</button>
           </div>
         </form>
       </section>
@@ -344,6 +603,94 @@
           </div>
           <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar item</button></div>
         </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="finance-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="finance-modal-title">
+        <div class="modal-heading"><div><span class="modal-kicker">CONTROLE DE CAIXA</span><h2 id="finance-modal-title">Nova movimentação</h2><p>Registre um valor efetivamente recebido ou uma despesa.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
+        <form id="finance-form">
+          <input name="id" type="hidden" />
+          <div class="form-grid">
+            <label class="form-field">Tipo<select name="kind" required><option value="receita">Receita recebida</option><option value="despesa">Despesa</option></select></label>
+            <label class="form-field">Data<input name="date" type="date" required /></label>
+            <label class="form-field form-full">Descrição<input name="description" type="text" placeholder="Ex.: Instalação de câmeras" required maxlength="120" /></label>
+            <label class="form-field">Categoria<input name="category" type="text" placeholder="Ex.: Serviço ou material" required maxlength="60" /></label>
+            <label class="form-field">Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" placeholder="0,00" required /></label>
+            <label class="form-field form-full">Empresa<select name="company" id="finance-company-select" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security" selected>Acegua Security</option></select><small class="form-hint">Ao vincular uma ordem, a empresa dela será usada automaticamente.</small></label>
+            <label class="form-field form-full" id="finance-order-field">Ordem de serviço vinculada (opcional)<select name="serviceOrderId" id="finance-order-select"><option value="">Não vincular</option></select></label>
+          </div>
+          <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar movimentação</button></div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="team-user-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="team-user-modal-title">
+        <div class="modal-heading"><div><span class="modal-kicker">ACESSO À EQUIPE</span><h2 id="team-user-modal-title">Novo usuário</h2><p id="team-user-modal-copy">Crie o acesso e atribua um cargo para esta pessoa.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
+        <form id="team-user-form">
+          <input name="userId" type="hidden" />
+          <div class="form-grid">
+            <label class="form-field form-full">Nome completo<input name="fullName" type="text" autocomplete="name" required minlength="2" maxlength="90" /></label>
+            <label class="form-field form-full">Nome de usuário<input name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,30}[A-Za-z0-9]" title="Use de 3 a 32 caracteres, começando e terminando com letra ou número. São aceitos ponto, hífen e sublinhado." /><small class="form-hint">Use este nome para entrar; não é necessário informar um e-mail.</small></label>
+            <label class="form-field form-full" id="temporary-password-field">Senha inicial temporária<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /><small class="form-hint">Mínimo de 8 caracteres. A pessoa deverá criar uma senha pessoal no primeiro acesso.</small></label>
+            <label class="form-field form-full">Cargo<select name="roleId" required></select></label>
+            <div class="form-field form-full" id="team-user-companies-field">
+              <span>Empresas autorizadas</span>
+              <div class="permission-options" id="team-user-company-options">
+                <label class="permission-option"><input type="checkbox" name="companies" value="cenoura_tech_solutions" /><span>Cenoura Tech Solutions</span></label>
+                <label class="permission-option"><input type="checkbox" name="companies" value="acegua_security" /><span>Acegua Security</span></label>
+              </div>
+              <small class="form-hint" id="team-user-companies-hint">Selecione uma ou ambas as empresas. Essa escolha limita ordens, orçamentos e movimentações.</small>
+            </div>
+            <div class="form-field form-full" id="team-user-exception-field">
+              <span>Acesso individual à conclusão com exceção</span>
+              <label class="permission-option"><input id="team-user-exception-access" type="checkbox" name="canCompleteWithException" /><span>Permitir exceção para esta pessoa, além das permissões do cargo</span></label>
+              <small class="form-hint" id="team-user-exception-hint">A pessoa também precisa ter permissão para concluir ordens.</small>
+            </div>
+          </div>
+          <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Criar usuário</button></div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="role-modal" hidden>
+      <section class="modal role-modal" role="dialog" aria-modal="true" aria-labelledby="role-modal-title">
+        <div class="modal-heading"><div><span class="modal-kicker">CARGOS E PERMISSÕES</span><h2 id="role-modal-title">Novo cargo</h2><p>Marque somente as ações necessárias para esta função.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
+        <form id="role-form">
+          <input name="roleId" type="hidden" />
+          <div class="form-grid">
+            <label class="form-field form-full">Nome do cargo<input name="name" type="text" placeholder="Ex.: Técnico de campo" required minlength="2" maxlength="60" /></label>
+            <label class="form-field form-full">Descrição (opcional)<input name="description" type="text" placeholder="Responsabilidades principais deste cargo" maxlength="160" /></label>
+          </div>
+          <div class="permission-groups" id="role-permissions"></div>
+          <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar cargo</button></div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="pwa-install-help-modal" hidden>
+      <section class="modal pwa-install-modal" role="dialog" aria-modal="true" aria-labelledby="pwa-install-help-title">
+        <div class="modal-heading">
+          <div>
+            <span class="modal-kicker">APP ACEGUA SECURITY</span>
+            <h2 id="pwa-install-help-title">Instalar no celular</h2>
+            <p>Adicione o sistema à tela inicial para abrir em modo de aplicativo.</p>
+          </div>
+          <button class="modal-close" type="button" data-pwa-help-close aria-label="Fechar">×</button>
+        </div>
+        <div class="pwa-install-instructions">
+          <div>
+            <h3>Android</h3>
+            <p>No Chrome, abra o menu <strong>⋮</strong> e escolha <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</p>
+          </div>
+          <div>
+            <h3>iPhone ou iPad</h3>
+            <p>No Safari, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</p>
+          </div>
+        </div>
+        <p class="pwa-install-note">A instalação exige que o sistema esteja publicado em HTTPS (ou aberto em localhost). O app precisa de internet para acessar os dados e o Supabase; o cache offline guarda apenas os arquivos da interface.</p>
+        <div class="form-actions"><button class="button button-primary" type="button" data-pwa-help-close>Entendi</button></div>
       </section>
     </div>
   </body>
