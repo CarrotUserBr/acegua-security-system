@@ -125,6 +125,9 @@ const elements = {
   homeClientsCount: document.querySelector("#home-clients-count"),
   homeCatalogCount: document.querySelector("#home-catalog-count"),
   homeStatsEmpty: document.querySelector("#home-stats-empty"),
+  homeOverdueCount: document.querySelector("#home-overdue-count"),
+  homeTodayCount: document.querySelector("#home-today-count"),
+  homePendingCount: document.querySelector("#home-pending-count"),
   schedule: document.querySelector("#schedule-list"),
   agendaGrid: document.querySelector("#agenda-grid"),
   agendaMonthLabel: document.querySelector("#agenda-month-label"),
@@ -730,9 +733,15 @@ function renderOrders() {
 
 function renderStats() {
   const count = (status) => orders.filter((order) => order.status === status).length;
+  const today = daysFromToday(0);
+  const activeOrders = orders.filter((order) => order.status !== "concluida" && order.status !== "orcamento");
   document.querySelector("#stat-progress").textContent = count("andamento");
   document.querySelector("#stat-scheduled").textContent = count("agendada");
   document.querySelector("#stat-quotes").textContent = count("orcamento");
+  elements.homeOverdueCount.textContent = activeOrders.filter((order) => order.date < today).length;
+  elements.homeTodayCount.textContent = activeOrders.filter((order) => order.date === today).length;
+  elements.homePendingCount.textContent = count("orcamento");
+  document.querySelector("#stat-quotes").closest(".stat-card").classList.toggle("has-pending", count("orcamento") > 0);
   document.querySelector("#stat-completed").textContent = count("concluida");
   document.querySelector("#stat-clients").textContent = clients.length;
   document.querySelector("#stat-catalog").textContent = catalogItems.length;
@@ -753,23 +762,34 @@ function renderStats() {
 
 function renderSchedule() {
   const today = daysFromToday(0);
-  const upcoming = orders
-    .filter((order) => order.date >= today && order.status !== "concluida" && order.status !== "orcamento")
-    .sort((first, second) => first.date.localeCompare(second.date))
-    .slice(0, 4);
+  const activeOrders = orders
+    .filter((order) => order.status !== "concluida" && order.status !== "orcamento")
+    .sort((first, second) => first.date.localeCompare(second.date));
+  const overdue = activeOrders.filter((order) => order.date < today);
+  const todayOrders = activeOrders.filter((order) => order.date === today);
+  const upcoming = activeOrders.filter((order) => order.date > today);
+  const priorities = [
+    overdue[0],
+    ...todayOrders.slice(0, 2),
+    overdue[1],
+    ...upcoming,
+  ].filter(Boolean).slice(0, 4);
 
-  if (upcoming.length === 0) {
-    elements.schedule.innerHTML = '<div class="schedule-empty">Nenhum atendimento futuro cadastrado.<br>As próximas ordens aparecerão aqui.</div>';
+  if (priorities.length === 0) {
+    elements.schedule.innerHTML = '<div class="schedule-empty">Nenhum atendimento pendente ou previsto.<br>As próximas ordens aparecerão aqui.</div>';
     return;
   }
 
-  elements.schedule.innerHTML = upcoming.map((order) => {
+  elements.schedule.innerHTML = priorities.map((order) => {
     const date = new Date(`${order.date}T12:00:00`);
     const offset = Math.round((date - new Date(`${today}T12:00:00`)) / 86400000);
-    const dayLabel = offset === 0 ? "Hoje" : offset === 1 ? "Amanhã" : new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(date).replace(".", "");
-    return `<article class="schedule-item">
-      <span class="schedule-date"><strong>${date.getDate().toString().padStart(2, "0")}</strong><small>${escapeHtml(dayLabel)}</small></span>
-      <span class="schedule-copy"><strong>${escapeHtml(order.service)}</strong><span>${escapeHtml(order.client)} · ${escapeHtml(order.id)}</span></span>
+    const isOverdue = order.date < today;
+    const isToday = order.date === today;
+    const dayLabel = isOverdue ? "Atrasada" : isToday ? "Hoje" : offset === 1 ? "Amanhã" : new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(date).replace(".", "");
+    const priorityLabel = isOverdue ? "Atrasada" : isToday ? "Hoje" : "";
+    return `<article class="schedule-item${isOverdue ? " is-overdue" : isToday ? " is-today" : ""}">
+      <span class="schedule-date${isOverdue ? " is-overdue" : isToday ? " is-today" : ""}"><strong>${date.getDate().toString().padStart(2, "0")}</strong><small>${escapeHtml(dayLabel)}</small></span>
+      <span class="schedule-copy">${priorityLabel ? `<span class="schedule-priority${isOverdue ? " is-overdue" : " is-today"}">${escapeHtml(priorityLabel)}</span>` : ""}<strong>${escapeHtml(order.service)}</strong><span>${escapeHtml(order.client)} · ${escapeHtml(order.id)}</span></span>
     </article>`;
   }).join("");
 }
@@ -1559,6 +1579,7 @@ function applyPermissionsToInterface() {
   });
   const dashboardShortcuts = Array.from(document.querySelectorAll("[data-dashboard-permission]"));
   document.querySelector("#home-shortcuts-panel").hidden = !dashboardShortcuts.some((shortcut) => !shortcut.hidden);
+  document.querySelector("#dashboard-attention").hidden = !hasPermission("orders.view");
   document.querySelector("#new-client-button").hidden = !hasPermission("clients.create");
   document.querySelector("#new-catalog-item-button").hidden = !hasPermission("catalog.create");
   elements.newFinanceButton.hidden = !hasPermission("finance.create");

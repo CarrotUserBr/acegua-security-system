@@ -204,17 +204,38 @@
           </section>
           <p class="stats-empty" id="home-stats-empty" role="status" hidden></p>
 
+          <section class="dashboard-attention" id="dashboard-attention" aria-label="Prioridades operacionais">
+            <button class="attention-card attention-overdue" type="button" data-dashboard-page="ordens" data-dashboard-permission="orders.view">
+              <span class="attention-icon" aria-hidden="true">!</span>
+              <span class="attention-copy"><small>Requer atenção</small><strong>Ordens atrasadas</strong></span>
+              <strong class="attention-count" id="home-overdue-count">0</strong>
+              <span class="attention-link">Ver ordens <span aria-hidden="true">→</span></span>
+            </button>
+            <button class="attention-card attention-today" type="button" data-dashboard-page="agenda" data-dashboard-permission="orders.view">
+              <span class="attention-icon" aria-hidden="true">◷</span>
+              <span class="attention-copy"><small>Prioridade do dia</small><strong>Atendimentos hoje</strong></span>
+              <strong class="attention-count" id="home-today-count">0</strong>
+              <span class="attention-link">Ver agenda <span aria-hidden="true">→</span></span>
+            </button>
+            <button class="attention-card attention-pending" type="button" data-dashboard-page="orcamentos" data-dashboard-permission="orders.view">
+              <span class="attention-icon" aria-hidden="true">…</span>
+              <span class="attention-copy"><small>Aguardando aprovação</small><strong>Orçamentos pendentes</strong></span>
+              <strong class="attention-count" id="home-pending-count">0</strong>
+              <span class="attention-link">Ver pendências <span aria-hidden="true">→</span></span>
+            </button>
+          </section>
+
           <section class="dashboard-grid dashboard-home-grid">
             <aside class="panel schedule-panel">
               <div class="panel-heading">
-                <div><h2>Próximos atendimentos</h2><p>Serviços agendados e em andamento.</p></div>
+                <div><h2>Agenda prioritária</h2><p>Ordens atrasadas, atendimentos de hoje e próximos serviços.</p></div>
                 <div class="schedule-heading-actions">
                   <a class="panel-link" href="#agenda" data-dashboard-page="agenda" data-dashboard-permission="orders.view">Ver agenda <span aria-hidden="true">→</span></a>
                   <span class="calendar-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg></span>
                 </div>
               </div>
               <div class="schedule-list" id="schedule-list"></div>
-              <div class="schedule-note"><span class="note-check" aria-hidden="true">✓</span><span>Uma agenda organizada ajuda sua equipe a chegar preparada.</span></div>
+              <div class="schedule-note"><span class="note-check" aria-hidden="true">✓</span><span>Ordens atrasadas e atendimentos de hoje aparecem primeiro; os indicadores mostram o total.</span></div>
             </aside>
 
             <section class="panel home-shortcuts-panel" id="home-shortcuts-panel">
