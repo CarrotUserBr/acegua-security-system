@@ -197,6 +197,7 @@ const elements = {
   financeForm: document.querySelector("#finance-form"),
   financeOrderField: document.querySelector("#finance-order-field"),
   financeOrderSelect: document.querySelector("#finance-order-select"),
+  financeClientSelect: document.querySelector("#finance-client-select"),
   financeCompanySelect: document.querySelector("#finance-company-select"),
   financeCompanyFilter: document.querySelector("#finance-company-filter"),
   teamUserModal: document.querySelector("#team-user-modal"),
@@ -335,6 +336,7 @@ function collectionToCloud(key, record) {
       company: normalizeCompany(record.company),
       transaction_date: record.date,
       service_order_id: record.serviceOrderId || null,
+      ...(hasPermission("clients.view") ? { client_id: record.clientId || null } : {}),
     };
   }
   return {
@@ -352,6 +354,7 @@ function orderToCloud(order) {
   return {
     id: order.id,
     client: order.client,
+    client_id: order.clientId || null,
     service: order.service,
     date: order.date,
     value: order.value,
@@ -373,6 +376,7 @@ function orderFromCloud(record) {
   return {
     id: record.id,
     client: record.client,
+    clientId: record.client_id || null,
     service: record.service,
     date: record.date,
     value: Number(record.value),
@@ -421,6 +425,9 @@ function collectionFromCloud(key, record) {
       company: record.company || "",
       date: record.transaction_date,
       serviceOrderId: record.service_order_id || "",
+      ...(Object.prototype.hasOwnProperty.call(record, "client_id")
+        ? { clientId: record.client_id || null }
+        : {}),
     };
   }
   return {
@@ -584,11 +591,18 @@ function financeTransactionCompany(transaction) {
 }
 
 function normalizeFinanceTransaction(transaction) {
-  return { ...transaction, company: financeTransactionCompany(transaction) };
+  const linkedOrder = orders.find((order) => order.id === transaction.serviceOrderId);
+  return {
+    ...transaction,
+    clientId: Object.prototype.hasOwnProperty.call(transaction, "clientId")
+      ? transaction.clientId
+      : (linkedOrder && linkedOrder.clientId) || null,
+    company: financeTransactionCompany(transaction),
+  };
 }
 
 function normalizeServiceOrder(order) {
-  return { ...order, company: normalizeCompany(order.company) };
+  return { ...order, clientId: order.clientId || null, company: normalizeCompany(order.company) };
 }
 
 function formatDate(value) {
@@ -900,7 +914,7 @@ function openOrderDetails(order) {
   const form = elements.orderDetailsForm;
   form.reset();
   form.elements.id.value = order.id;
-  form.elements.client.value = order.client;
+  prepareClientFields(form, order);
   form.elements.service.value = order.service;
   form.elements.date.value = order.date;
   form.elements.value.value = order.value;
@@ -914,7 +928,7 @@ function openOrderDetails(order) {
   };
   const canEdit = hasPermission("orders.edit");
   const canComplete = hasPermission("orders.complete");
-  ["client", "service", "date", "value", "company", "status", "arrivalNotes"].forEach((field) => {
+  ["client", "clientSelector", "service", "date", "value", "company", "status", "arrivalNotes"].forEach((field) => {
     form.elements[field].disabled = !canEdit;
   });
   form.elements.status.querySelector('option[value="concluida"]').hidden = !canComplete;
@@ -1047,7 +1061,7 @@ async function saveOrderDetails(markComplete = false, overrideReason = "") {
 
   const workPerformed = String(formData.get("workPerformed")).trim();
   const status = markComplete ? "concluida" : String(formData.get("status"));
-  if (status === "concluida" && !workPerformed && !isOverride) {
+  if (status === "concluida" && currentOrder.status !== "concluida" && !workPerformed && !isOverride) {
     announce("Descreva o serviço executado antes de concluir a ordem.");
     form.elements.workPerformed.focus();
     return false;
@@ -1056,6 +1070,7 @@ async function saveOrderDetails(markComplete = false, overrideReason = "") {
   const updatedOrder = {
     ...currentOrder,
     client: hasPermission("orders.edit") ? String(formData.get("client")).trim() : currentOrder.client,
+    clientId: hasPermission("orders.edit") ? clientIdFromForm(form, currentOrder.clientId) : currentOrder.clientId || null,
     service: hasPermission("orders.edit") ? String(formData.get("service")).trim() : currentOrder.service,
     date: hasPermission("orders.edit") ? String(formData.get("date")) : currentOrder.date,
     value: hasPermission("orders.edit") ? Number(formData.get("value")) : currentOrder.value,
@@ -1101,6 +1116,56 @@ async function saveOrderDetails(markComplete = false, overrideReason = "") {
   return true;
 }
 
+function renderClientSelectors() {
+  const canViewClients = hasPermission("clients.view");
+  const nameCounts = new Map();
+  clients.forEach((client) => {
+    const key = client.name.toLocaleLowerCase("pt-BR");
+    nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
+  });
+
+  document.querySelectorAll("[data-client-link-field]").forEach((field) => {
+    field.hidden = !canViewClients;
+  });
+  document.querySelectorAll("[data-client-selector]").forEach((select) => {
+    const selectedId = select.value;
+    select.replaceChildren(new Option("Não vincular um cadastro", ""));
+    if (canViewClients) {
+      clients.forEach((client) => {
+        const option = new Option(
+          nameCounts.get(client.name.toLocaleLowerCase("pt-BR")) > 1
+            ? `${client.name} — ${client.id}`
+            : client.name,
+          client.id,
+        );
+        select.add(option);
+      });
+    }
+    select.value = canViewClients && clients.some((client) => client.id === selectedId) ? selectedId : "";
+  });
+}
+
+function prepareClientFields(form, order = null) {
+  const savedClientId = order && order.clientId ? order.clientId : "";
+  const canViewClients = hasPermission("clients.view");
+  const linkedClient = canViewClients ? clients.find((client) => client.id === savedClientId) : null;
+  const clientId = canViewClients ? (linkedClient ? linkedClient.id : "") : savedClientId;
+  const clientName = linkedClient ? linkedClient.name : order ? order.client : "";
+  form.elements.client.value = clientName;
+  form.elements.clientId.value = clientId;
+  form.elements.client.dataset.linkedClientName = clientId ? clientName : "";
+  form.elements.clientSelector.value = clientId;
+}
+
+function clientIdFromForm(form, existingClientId = null) {
+  if (!hasPermission("clients.view")) {
+    const submittedClientId = form.elements.clientId.value || null;
+    return submittedClientId === (existingClientId || null) ? submittedClientId : null;
+  }
+  const selectedId = form.elements.clientSelector.value;
+  return clients.some((client) => client.id === selectedId) ? selectedId : null;
+}
+
 function renderClients() {
   const query = elements.clientSearch.value.trim().toLocaleLowerCase("pt-BR");
   const visibleClients = clients.filter((client) => `${client.name} ${client.phone} ${client.email} ${client.address}`.toLocaleLowerCase("pt-BR").includes(query));
@@ -1127,6 +1192,7 @@ function renderClients() {
   document.querySelector("#client-business-total").textContent = clients.filter((client) => client.kind === "pj").length;
   elements.homeClientsCount.textContent = clients.length;
   document.querySelector("#client-options").innerHTML = clients.map((client) => `<option value="${escapeHtml(client.name)}"></option>`).join("");
+  renderClientSelectors();
   renderStats();
 }
 
@@ -1247,8 +1313,19 @@ function updateFinanceCompanyFromOrder() {
   if (selectedOrder) {
     elements.financeCompanySelect.value = normalizeCompany(selectedOrder.company);
     elements.financeCompanySelect.disabled = true;
+    const shouldUseOrderClient = selectedOrder.clientId
+      && (!transaction || transaction.serviceOrderId !== selectedOrder.id);
+    if (shouldUseOrderClient) {
+      if (hasPermission("clients.view") && clients.some((client) => client.id === selectedOrder.clientId)) {
+        elements.financeClientSelect.value = selectedOrder.clientId;
+      }
+      elements.financeClientSelect.disabled = true;
+    } else {
+      elements.financeClientSelect.disabled = false;
+    }
     return;
   }
+  elements.financeClientSelect.disabled = false;
   elements.financeCompanySelect.disabled = Boolean(
     transaction && transaction.serviceOrderId && !hasPermission("orders.view"),
   );
@@ -1265,6 +1342,14 @@ function openFinanceModal(transaction = null) {
   form.elements.category.value = transaction ? transaction.category : "";
   form.elements.amount.value = transaction ? Number(transaction.amount).toFixed(2) : "";
   elements.financeCompanySelect.value = transaction ? financeTransactionCompany(transaction) : defaultCompany();
+  const linkedOrder = transaction
+    ? orders.find((order) => order.id === transaction.serviceOrderId)
+    : null;
+  const selectedClientId = transaction ? transaction.clientId || "" : "";
+  elements.financeClientSelect.value = hasPermission("clients.view")
+    && clients.some((client) => client.id === selectedClientId)
+    ? selectedClientId
+    : "";
   renderFinanceOrderOptions(transaction ? transaction.serviceOrderId : "");
   updateFinanceCompanyFromOrder();
   document.querySelector("#finance-modal-title").textContent = transaction ? "Editar movimentação" : "Nova movimentação";
@@ -1620,6 +1705,9 @@ async function loadCloudData(user) {
       .filter(([, allowed]) => allowed === true)
       .map(([permission]) => permission),
   );
+  const financialTransactionColumns = hasPermission("clients.view")
+    ? "*"
+    : "id,kind,description,category,amount,company,transaction_date,service_order_id";
   cloudMode = true;
   syncCompanySelectors();
   if (!["dashboard.view", "orders.view", "clients.view", "catalog.view", "finance.view", "team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission)) {
@@ -1637,7 +1725,7 @@ async function loadCloudData(user) {
       ? supabaseClient.from("catalog_items").select("*").order("name", { ascending: true })
       : Promise.resolve({ data: [], error: null }),
     hasPermission("finance.view")
-      ? supabaseClient.from("financial_transactions").select("*").order("transaction_date", { ascending: false })
+      ? supabaseClient.from("financial_transactions").select(financialTransactionColumns).order("transaction_date", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
     hasPermission("orders.view")
       ? supabaseClient.from("service_order_completion_overrides").select("service_order_id,actor_name,reason,skipped_requirements,created_at").order("created_at", { ascending: false })
@@ -1835,6 +1923,7 @@ function initializePwa() {
 }
 
 function openModal() {
+  prepareClientFields(elements.form);
   elements.form.elements.company.value = defaultCompany();
   elements.modal.hidden = false;
   document.body.style.overflow = "hidden";
@@ -1854,7 +1943,7 @@ function openQuoteModal(order = null) {
   const form = elements.quoteForm;
   form.reset();
   form.elements.quoteId.value = order ? order.id : "";
-  form.elements.client.value = order ? order.client : "";
+  prepareClientFields(form, order);
   form.elements.date.value = order ? order.date : daysFromToday(0);
   form.elements.company.value = order ? normalizeCompany(order.company) : defaultCompany();
   form.elements.validityDays.value = order ? Number(order.quoteValidityDays) || 15 : 15;
@@ -1882,7 +1971,12 @@ function printQuote(order) {
   const visibleItems = items.filter((item) => item.visible);
   const hiddenItems = items.filter((item) => !item.visible);
   const hiddenTotalCents = hiddenItems.reduce((sum, item) => sum + quoteLineAmountCents(item), 0);
-  const client = clients.find((record) => record.name.trim().toLocaleLowerCase("pt-BR") === String(order.client).trim().toLocaleLowerCase("pt-BR"));
+  const exactNameMatches = order.clientId
+    ? []
+    : clients.filter((record) => record.name === order.client);
+  const client = order.clientId
+    ? clients.find((record) => record.id === order.clientId)
+    : exactNameMatches.length === 1 ? exactNameMatches[0] : null;
   const clientDetails = client
     ? [client.phone && `Telefone: ${client.phone}`, client.email && `E-mail: ${client.email}`, client.address]
       .filter(Boolean)
@@ -2035,6 +2129,26 @@ document.addEventListener("keydown", (event) => {
   if (!elements.roleModal.hidden) closeEntityModal(elements.roleModal, elements.roleForm);
 });
 
+[elements.form, elements.quoteForm, elements.orderDetailsForm].forEach((form) => {
+  const clientInput = form.elements.client;
+  const clientSelector = form.elements.clientSelector;
+
+  clientSelector.addEventListener("change", () => {
+    const client = clients.find((record) => record.id === clientSelector.value);
+    form.elements.clientId.value = client ? client.id : "";
+    clientInput.dataset.linkedClientName = client ? client.name : "";
+    if (client) clientInput.value = client.name;
+  });
+
+  clientInput.addEventListener("input", () => {
+    if (!hasPermission("clients.view")) return;
+    if (clientInput.value === clientInput.dataset.linkedClientName) return;
+    form.elements.clientId.value = "";
+    clientSelector.value = "";
+    clientInput.dataset.linkedClientName = "";
+  });
+});
+
 elements.form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!hasPermission("orders.create")) {
@@ -2047,6 +2161,7 @@ elements.form.addEventListener("submit", async (event) => {
   const newOrder = {
     id: nextRecordId(orders, "AS-"),
     client: String(formData.get("client")).trim(),
+    clientId: clientIdFromForm(elements.form),
     service: String(formData.get("service")).trim(),
     date,
     value: Number(formData.get("value")),
@@ -2157,6 +2272,7 @@ elements.quoteForm.addEventListener("submit", async (event) => {
     ...(existingOrder || {}),
     id: quoteId || nextRecordId(orders, "AS-"),
     client,
+    clientId: clientIdFromForm(form, existingOrder && existingOrder.clientId),
     service: serviceSummary.slice(0, 90),
     date,
     company,
@@ -2506,7 +2622,23 @@ async function importRecordsToCloud(importedData) {
   if (![importedOrdersData, importedClients, importedCatalog, importedTransactions].every(Array.isArray)) {
     throw new Error("O arquivo não contém listas válidas de ordens, clientes, catálogo e movimentações financeiras.");
   }
-  const importedOrders = importedOrdersData.map(normalizeServiceOrder);
+  const importedClientIds = new Set(importedClients.map((client) => client.id));
+  const importedOrders = importedOrdersData
+    .map(normalizeServiceOrder)
+    .map((order) => order.clientId && importedClientIds.has(order.clientId)
+      ? order
+      : { ...order, clientId: null });
+  const containsClientLinks = importedOrders.some((order) => order.clientId)
+    || importedTransactions.some((record) => {
+      const linkedOrder = importedOrders.find((order) => order.id === record.serviceOrderId);
+      return Boolean(
+        (linkedOrder && linkedOrder.clientId)
+        || (record.clientId && importedClientIds.has(record.clientId)),
+      );
+    });
+  if (containsClientLinks && !hasPermission("clients.view")) {
+    throw new Error("A importação de vínculos com clientes exige a permissão clients.view.");
+  }
   if (orders.length + clients.length + catalogItems.length + financialTransactions.length > 0) {
     throw new Error("A importação só está disponível quando o banco da equipe está vazio.");
   }
@@ -2515,18 +2647,33 @@ async function importRecordsToCloud(importedData) {
   if (total === 0) throw new Error("O arquivo não contém cadastros para importar.");
   if (!window.confirm(`Importar ${importedOrders.length} ordens, ${importedClients.length} clientes, ${importedCatalog.length} itens e ${importedTransactions.length} movimentações financeiras para o banco da equipe?`)) return;
 
-  const requests = [];
-  if (importedOrders.length) requests.push(supabaseClient.from("service_orders").insert(importedOrders.map(orderToCloud)));
-  if (importedClients.length) requests.push(supabaseClient.from("clients").insert(importedClients.map((record) => collectionToCloud(CLIENT_STORAGE_KEY, record))));
-  if (importedCatalog.length) requests.push(supabaseClient.from("catalog_items").insert(importedCatalog.map((record) => collectionToCloud(CATALOG_STORAGE_KEY, record))));
-  if (importedTransactions.length) requests.push(supabaseClient.from("financial_transactions").insert(importedTransactions.map((record) => {
-    const linkedOrder = importedOrders.find((order) => order.id === record.serviceOrderId);
-    const company = linkedOrder ? linkedOrder.company : normalizeCompany(record.company);
-    return collectionToCloud(FINANCE_STORAGE_KEY, { ...record, company });
-  })));
-  const results = await Promise.all(requests);
-  const failedResult = results.find((result) => result.error);
-  if (failedResult) throw failedResult.error;
+  if (importedClients.length) {
+    const { error } = await supabaseClient.from("clients").insert(importedClients.map((record) => collectionToCloud(CLIENT_STORAGE_KEY, record)));
+    if (error) throw error;
+  }
+  if (importedOrders.length) {
+    const { error } = await supabaseClient.from("service_orders").insert(importedOrders.map(orderToCloud));
+    if (error) throw error;
+  }
+  if (importedCatalog.length) {
+    const { error } = await supabaseClient.from("catalog_items").insert(importedCatalog.map((record) => collectionToCloud(CATALOG_STORAGE_KEY, record)));
+    if (error) throw error;
+  }
+  if (importedTransactions.length) {
+    const { error } = await supabaseClient.from("financial_transactions").insert(importedTransactions.map((record) => {
+      const linkedOrder = importedOrders.find((order) => order.id === record.serviceOrderId);
+      const orderClientId = linkedOrder && importedClientIds.has(linkedOrder.clientId)
+        ? linkedOrder.clientId
+        : null;
+      const importedClientId = record.clientId && importedClientIds.has(record.clientId)
+        ? record.clientId
+        : null;
+      const clientId = orderClientId || importedClientId;
+      const company = linkedOrder ? linkedOrder.company : normalizeCompany(record.company);
+      return collectionToCloud(FINANCE_STORAGE_KEY, { ...record, clientId, company });
+    }));
+    if (error) throw error;
+  }
   await loadCloudData(currentAuthUser);
   announce("Dados importados para o banco da equipe.");
 }
@@ -3278,6 +3425,13 @@ elements.financeForm.addEventListener("submit", async (event) => {
     : serviceOrderId && existingTransaction && !hasPermission("orders.view")
       ? normalizeCompany(existingTransaction.company)
       : String(formData.get("company") || "");
+  const selectedClientId = hasPermission("clients.view")
+    ? clients.some((client) => client.id === elements.financeClientSelect.value)
+      ? elements.financeClientSelect.value
+      : ""
+    : existingTransaction && existingTransaction.clientId || "";
+  const shouldUseOrderClient = linkedOrder && linkedOrder.clientId
+    && (!existingTransaction || existingTransaction.serviceOrderId !== serviceOrderId);
   const transaction = {
     id: existingId || nextRecordId(financialTransactions, "FIN-"),
     kind: String(formData.get("kind") || ""),
@@ -3287,6 +3441,7 @@ elements.financeForm.addEventListener("submit", async (event) => {
     company,
     date,
     serviceOrderId,
+    clientId: shouldUseOrderClient ? linkedOrder.clientId : selectedClientId || null,
   };
   if (!["receita", "despesa"].includes(transaction.kind)
     || !transaction.description
@@ -3358,12 +3513,63 @@ elements.clientTable.addEventListener("click", async (event) => {
     const client = clients.find((record) => record.id === deleteButton.dataset.deleteClient);
     if (!client || !window.confirm(`Excluir o cadastro de ${client.name}?`)) return;
     const previousClients = clients;
-    clients = clients.filter((record) => record.id !== client.id);
+    const previousOrders = orders;
+    const previousTransactions = financialTransactions;
+    const nextClients = clients.filter((record) => record.id !== client.id);
+    const nextOrders = orders.map((order) => order.clientId === client.id
+      ? { ...order, clientId: null }
+      : order);
+    const nextTransactions = financialTransactions.map((transaction) => transaction.clientId === client.id
+      ? { ...transaction, clientId: null }
+      : transaction);
+    const hasLinkedOrders = nextOrders.some((order, index) => order !== orders[index]);
+    const hasLinkedTransactions = nextTransactions.some((transaction, index) => transaction !== financialTransactions[index]);
+
+    if (!cloudMode) {
+      if (hasLinkedOrders) {
+        orders = nextOrders;
+        if (!await saveOrders(null)) {
+          orders = previousOrders;
+          return;
+        }
+      }
+      if (hasLinkedTransactions) {
+        financialTransactions = nextTransactions;
+        if (!await saveCollection(FINANCE_STORAGE_KEY, financialTransactions, "as movimentações financeiras")) {
+          financialTransactions = previousTransactions;
+          if (hasLinkedOrders) {
+            orders = previousOrders;
+            if (!await saveOrders(null)) announce("Não foi possível restaurar os vínculos das ordens no armazenamento local.");
+          }
+          return;
+        }
+      }
+    }
+
+    clients = nextClients;
     if (!await saveCollection(CLIENT_STORAGE_KEY, clients, "o cadastro de clientes", { deletedId: client.id })) {
       clients = previousClients;
+      orders = previousOrders;
+      financialTransactions = previousTransactions;
+      if (!cloudMode) {
+        let rollbackFailed = false;
+        if (hasLinkedOrders && !await saveOrders(null)) rollbackFailed = true;
+        if (hasLinkedTransactions
+          && !await saveCollection(FINANCE_STORAGE_KEY, financialTransactions, "as movimentações financeiras")) {
+          rollbackFailed = true;
+        }
+        if (rollbackFailed) {
+          announce("O cliente foi mantido, mas não foi possível restaurar todos os vínculos no armazenamento local.");
+        }
+      }
       return;
     }
+    if (cloudMode) {
+      orders = nextOrders;
+      financialTransactions = nextTransactions;
+    }
     renderClients();
+    renderFinance();
     announce("Cadastro do cliente excluído.");
   }
 });

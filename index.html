@@ -228,7 +228,7 @@
           <section class="dashboard-grid dashboard-home-grid">
             <aside class="panel schedule-panel">
               <div class="panel-heading">
-                <div><h2>Agenda prioritária</h2><p>Ordens atrasadas, atendimentos de hoje e próximos serviços.</p></div>
+                <div><h2>Próximos atendimentos</h2><p>Ordens em atraso e serviços previstos para hoje e os próximos dias.</p></div>
                 <div class="schedule-heading-actions">
                   <a class="panel-link" href="#agenda" data-dashboard-page="agenda" data-dashboard-permission="orders.view">Ver agenda <span aria-hidden="true">→</span></a>
                   <span class="calendar-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg></span>
@@ -466,7 +466,9 @@
         </div>
         <form id="order-form">
           <div class="form-grid">
-            <label class="form-field form-full">Nome do cliente<input name="client" type="text" list="client-options" placeholder="Ex.: Maria Silva" required maxlength="70" /><datalist id="client-options"></datalist></label>
+            <label class="form-field form-full" data-client-link-field hidden>Vincular cliente cadastrado<select name="clientSelector" data-client-selector><option value="">Não vincular um cadastro</option></select></label>
+            <input name="clientId" type="hidden" />
+            <label class="form-field form-full">Nome do cliente<input name="client" type="text" list="client-options" placeholder="Ex.: Maria Silva" required maxlength="90" /><datalist id="client-options"></datalist></label>
             <label class="form-field form-full">Serviço a realizar<input name="service" type="text" list="service-options" placeholder="Ex.: Instalação de câmeras" required maxlength="90" /><datalist id="service-options"></datalist></label>
             <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
             <label class="form-field">Valor estimado<input name="value" type="number" min="0" step="0.01" placeholder="0,00" required /></label>
@@ -489,7 +491,9 @@
         <form id="quote-form">
           <input name="quoteId" type="hidden" />
           <div class="form-grid">
-            <label class="form-field form-full">Cliente<input name="client" type="text" list="client-options" placeholder="Selecione ou informe o cliente" required maxlength="70" /></label>
+            <label class="form-field form-full" data-client-link-field hidden>Vincular cliente cadastrado<select name="clientSelector" data-client-selector><option value="">Não vincular um cadastro</option></select></label>
+            <input name="clientId" type="hidden" />
+            <label class="form-field form-full">Cliente<input name="client" type="text" list="client-options" placeholder="Selecione ou informe o cliente" required maxlength="90" /></label>
             <label class="form-field">Data prevista do serviço<input name="date" type="date" required /></label>
             <label class="form-field">Empresa responsável<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security" selected>Acegua Security</option></select></label>
             <label class="form-field">Validade do orçamento (dias)<input name="validityDays" type="number" min="1" max="365" step="1" value="15" required /></label>
@@ -537,7 +541,9 @@
         <form id="order-details-form">
           <input name="id" type="hidden" />
           <div class="form-grid">
-            <label class="form-field form-full">Cliente<input name="client" type="text" required maxlength="70" /></label>
+            <label class="form-field form-full" data-client-link-field hidden>Vincular cliente cadastrado<select name="clientSelector" data-client-selector><option value="">Não vincular um cadastro</option></select></label>
+            <input name="clientId" type="hidden" />
+            <label class="form-field form-full">Cliente<input name="client" type="text" required maxlength="90" /></label>
             <label class="form-field form-full">Serviço<input name="service" type="text" required maxlength="90" /></label>
             <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
             <label class="form-field">Valor estimado<input name="value" type="number" min="0" step="0.01" required /></label>
@@ -640,6 +646,7 @@
             <label class="form-field">Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" placeholder="0,00" required /></label>
             <label class="form-field form-full">Empresa<select name="company" id="finance-company-select" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security" selected>Acegua Security</option></select><small class="form-hint">Ao vincular uma ordem, a empresa dela será usada automaticamente.</small></label>
             <label class="form-field form-full" id="finance-order-field">Ordem de serviço vinculada (opcional)<select name="serviceOrderId" id="finance-order-select"><option value="">Não vincular</option></select></label>
+            <label class="form-field form-full" data-client-link-field hidden>Cliente vinculado (opcional)<select name="clientId" id="finance-client-select" data-client-selector><option value="">Não vincular</option></select></label>
           </div>
           <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar movimentação</button></div>
         </form>

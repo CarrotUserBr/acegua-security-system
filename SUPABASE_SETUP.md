@@ -63,6 +63,14 @@ alter table public.service_orders
 
 Essa atualização pode ser aplicada mais de uma vez. Sem ela, o salvamento de orçamentos no banco será rejeitado.
 
+## Vincular clientes a ordens e orçamentos
+
+Em um projeto Supabase já existente, execute [`supabase/migrations/20261201200600_add_service_orders_client_id.sql`](./supabase/migrations/20261201200600_add_service_orders_client_id.sql) no **SQL Editor** antes de publicar a versão atualizada do aplicativo. A migração idempotente adiciona `service_orders.client_id` como chave estrangeira anulável para `clients.id`, cria um índice e associa registros antigos somente quando o nome do cliente corresponde exatamente a um único cadastro. Nomes sem correspondência ou repetidos permanecem sem vínculo; o texto original é preservado. O banco também exige `clients.view` para criar ou alterar um vínculo, preservando vínculos existentes nas demais edições permitidas. Novas instalações recebem essas regras ao executar [`supabase/schema.sql`](./supabase/schema.sql).
+
+## Vincular movimentações financeiras a clientes
+
+Depois de aplicar a migração de clientes às ordens, execute [`supabase/migrations/20261201202900_add_financial_transactions_client_id.sql`](./supabase/migrations/20261201202900_add_financial_transactions_client_id.sql) no **SQL Editor** de projetos existentes, antes de publicar esta versão. Ela adiciona `financial_transactions.client_id` como chave estrangeira anulável para `clients.id`, preenche vínculos antigos somente pelo `service_order_id` correspondente e pela relação já existente `service_orders.client_id`, e mantém intactos os lançamentos e vínculos com ordens. Não há associação por nome. A exclusão de um cliente apenas limpa o vínculo financeiro (`ON DELETE SET NULL`), sem excluir movimentações. A seleção manual exige `clients.view`; as permissões e políticas RLS financeiras existentes permanecem inalteradas. Novas instalações recebem a estrutura ao executar [`supabase/schema.sql`](./supabase/schema.sql).
+
 ## Ativar o fluxo de caixa
 
 Em um projeto Supabase já conectado, execute novamente o conteúdo completo de [`supabase/schema.sql`](./supabase/schema.sql) no **SQL Editor**. O script atualiza as permissões e políticas, cria a tabela de movimentações financeiras, acrescenta a empresa responsável às ordens e aos lançamentos, adiciona as empresas autorizadas ao perfil dos usuários, renomeia o cargo protegido para **Developer** e restaura nele todas as permissões do sistema. A atualização é idempotente e preserva os registros existentes; usuários atuais recebem acesso às duas empresas como valor inicial.
