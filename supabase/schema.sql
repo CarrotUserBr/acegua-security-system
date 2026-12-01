@@ -90,10 +90,14 @@ create table if not exists public.roles (
   name text not null unique,
   description text not null default '',
   permissions jsonb not null default '{}'::jsonb check (jsonb_typeof(permissions) = 'object'),
+  hierarchy integer not null default 1 check (hierarchy between 0 and 1000),
   is_system boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.roles
+  add column if not exists hierarchy integer not null default 1 check (hierarchy between 0 and 1000);
 
 create table if not exists public.user_profiles (
   user_id uuid primary key references auth.users (id) on delete cascade,
@@ -198,7 +202,7 @@ drop trigger if exists roles_set_updated_at on public.roles;
 create trigger roles_set_updated_at before update on public.roles
 for each row execute function public.set_updated_at();
 
-insert into public.roles (id, name, description, permissions, is_system)
+insert into public.roles (id, name, description, permissions, hierarchy, is_system)
 values (
   '00000000-0000-4000-8000-000000000001',
   'Developer',
@@ -226,12 +230,14 @@ values (
     "users.manage": true,
     "roles.manage": true
   }'::jsonb,
+  1000,
   true
 )
 on conflict (id) do update
 set name = excluded.name,
     description = excluded.description,
     permissions = excluded.permissions,
+    hierarchy = excluded.hierarchy,
     is_system = excluded.is_system;
 
 create or replace function public.role_permissions_valid(candidate jsonb)
@@ -249,7 +255,7 @@ as $$
         'clients.view', 'clients.create', 'clients.edit', 'clients.delete',
         'catalog.view', 'catalog.create', 'catalog.edit', 'catalog.delete',
         'finance.view', 'finance.create', 'finance.edit', 'finance.delete',
-        'team.view', 'users.manage', 'roles.manage'
+        'team.view', 'users.manage', 'users.delete', 'roles.manage', 'roles.delete'
       ] = '{}'::jsonb
       and exists (
         select 1 from jsonb_each(candidate) permission
@@ -297,6 +303,14 @@ $$;
 alter table public.roles drop constraint if exists roles_permissions_valid_check;
 alter table public.roles add constraint roles_permissions_valid_check
 check (public.role_permissions_valid(permissions));
+
+update public.roles
+set permissions = permissions || '{"users.delete": true, "roles.delete": true}'::jsonb
+where id = '00000000-0000-4000-8000-000000000001'::uuid
+  and (
+    (permissions -> 'users.delete') is distinct from 'true'::jsonb
+    or (permissions -> 'roles.delete') is distinct from 'true'::jsonb
+  );
 
 update public.roles
 set permissions = permissions || '{"orders.complete_with_exception": true}'::jsonb
@@ -814,7 +828,9 @@ for select to authenticated using (
       id in (select up.role_id from public.user_profiles up where up.user_id = auth.uid())
       or public.has_permission('team.view')
       or public.has_permission('users.manage')
+      or public.has_permission('users.delete')
       or public.has_permission('roles.manage')
+      or public.has_permission('roles.delete')
     )
   )
 );
@@ -836,6 +852,11 @@ for update to authenticated using (
 with check (
   not is_system and public.permissions_are_subset(permissions)
 );
+drop policy if exists "Permitted team members can delete non-system roles" on public.roles;
+create policy "Permitted team members can delete non-system roles" on public.roles
+for delete to authenticated using (
+  not is_system and public.has_permission('roles.delete')
+);
 
 drop policy if exists "Team members can view permitted profiles" on public.user_profiles;
 create policy "Team members can view permitted profiles" on public.user_profiles
@@ -844,6 +865,7 @@ for select to authenticated using (
     user_id = auth.uid()
     or public.has_permission('team.view')
     or public.has_permission('users.manage')
+    or public.has_permission('users.delete')
   )
   and (
     role_id <> '00000000-0000-4000-8000-000000000001'::uuid
@@ -866,7 +888,7 @@ with check (
 revoke all on public.roles, public.user_profiles from anon, authenticated;
 revoke all on public.financial_transactions from anon;
 revoke all on public.service_order_completion_overrides from public, anon, authenticated;
-grant select, insert, update on public.roles to authenticated;
+grant select, insert, update, delete on public.roles to authenticated;
 grant select, update on public.user_profiles to authenticated;
 grant select on public.roles, public.user_profiles to service_role;
 grant select, insert, update, delete on public.clients, public.catalog_items, public.service_orders to authenticated;

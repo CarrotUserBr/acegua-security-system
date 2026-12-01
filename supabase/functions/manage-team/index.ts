@@ -94,7 +94,7 @@ Deno.serve(async (request) => {
     return respond({ success: true });
   }
 
-  if (payload.action !== "create-user" && payload.action !== "reset-user-password") {
+  if (payload.action !== "create-user" && payload.action !== "reset-user-password" && payload.action !== "delete-user") {
     return respond({ error: "Ação não reconhecida." }, 400);
   }
   if (caller.app_metadata?.must_change_password === true) {
@@ -130,8 +130,49 @@ Deno.serve(async (request) => {
       ? { "orders.complete_with_exception": true }
       : {}),
   };
-  if (!isDeveloper && !hasPermission(ownPermissions, "users.manage")) {
-    return respond({ error: "Você não tem permissão para gerenciar usuários." }, 403);
+  const isDeletingUser = payload.action === "delete-user";
+  if (!isDeveloper && !hasPermission(ownPermissions, isDeletingUser ? "users.delete" : "users.manage")) {
+    return respond({ error: isDeletingUser ? "Você não tem permissão para excluir usuários." : "Você não tem permissão para gerenciar usuários." }, 403);
+  }
+
+  if (isDeletingUser) {
+    const userId = typeof payload.userId === "string" ? payload.userId : "";
+    if (!userId) return respond({ error: "Selecione um usuário válido." }, 400);
+    if (userId === caller.id) return respond({ error: "Você não pode excluir sua própria conta por esta tela." }, 403);
+
+    const { data: targetProfile, error: targetProfileError } = await adminClient
+      .from("user_profiles")
+      .select("user_id,role_id")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (targetProfileError) {
+      console.error("Falha ao consultar o perfil do usuário selecionado para exclusão.", targetProfileError);
+      return respond({ error: "Não foi possível validar o usuário selecionado." }, 500);
+    }
+    if (!targetProfile) return respond({ error: "O usuário selecionado não foi encontrado." }, 404);
+    if (targetProfile.role_id === developerRoleId) {
+      return respond({ error: "O usuário Developer está protegido e não pode ser excluído por esta tela." }, 403);
+    }
+
+    const { data: targetRole, error: targetRoleError } = await adminClient
+      .from("roles")
+      .select("is_system")
+      .eq("id", targetProfile.role_id)
+      .single();
+    if (targetRoleError) {
+      console.error("Falha ao consultar o cargo do usuário selecionado para exclusão.", targetRoleError);
+      return respond({ error: "Não foi possível validar o cargo do usuário selecionado." }, 500);
+    }
+    if (targetRole.is_system) {
+      return respond({ error: "Usuários com cargos protegidos não podem ser excluídos por esta tela." }, 403);
+    }
+
+    const { error: deleteError } = await adminClient.auth.admin.deleteUser(userId);
+    if (deleteError) {
+      console.error("Falha ao excluir usuário da equipe.", deleteError);
+      return respond({ error: "Não foi possível excluir o usuário selecionado." }, 400);
+    }
+    return respond({ success: true });
   }
 
   if (payload.action === "reset-user-password") {

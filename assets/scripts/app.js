@@ -44,7 +44,9 @@ const permissionGroups = [
   { title: "Equipe", permissions: [
     ["team.view", "Acessar a área da equipe"],
     ["users.manage", "Criar usuários e atribuir cargos"],
+    ["users.delete", "Excluir usuários"],
     ["roles.manage", "Criar cargos e definir permissões"],
+    ["roles.delete", "Excluir cargos"],
   ] },
 ];
 
@@ -1473,9 +1475,9 @@ function hasImportableLocalData() {
 }
 
 async function loadTeamData() {
-  const canViewUsers = hasPermission("team.view") || hasPermission("users.manage");
+  const canViewUsers = ["team.view", "users.manage", "users.delete"].some(hasPermission);
   const [rolesResult, usersResult] = await Promise.all([
-    supabaseClient.from("roles").select("id,name,description,permissions,is_system").order("name", { ascending: true }),
+    supabaseClient.from("roles").select("id,name,description,permissions,is_system,hierarchy").order("hierarchy", { ascending: false }).order("name", { ascending: true }),
     canViewUsers
       ? supabaseClient.from("user_profiles").select("user_id,full_name,email,role_id,companies,can_complete_orders_with_exception,roles(name,permissions,is_system)").order("full_name", { ascending: true })
       : Promise.resolve({ data: [], error: null }),
@@ -1501,7 +1503,7 @@ function applyPermissionsToInterface() {
   document.querySelectorAll(".nav-link[data-page]").forEach((link) => {
     const permission = pagePermissions[link.dataset.page];
     if (link.dataset.page === "equipe") {
-      link.hidden = !["team.view", "users.manage", "roles.manage"].some(hasPermission);
+      link.hidden = !["team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission);
     } else {
       link.hidden = !hasPermission(permission);
     }
@@ -1572,8 +1574,8 @@ function applyPermissionsToInterface() {
   document.querySelector(".schedule-panel").hidden = !hasPermission("orders.view");
   const importAllowed = ["orders.create", "clients.create", "catalog.create", "finance.create"].every(hasPermission);
   elements.importLocalData.hidden = !importAllowed || orders.length + clients.length + catalogItems.length + financialTransactions.length > 0;
-  document.querySelector("#team-users-tab").hidden = !hasPermission("team.view") && !hasPermission("users.manage");
-  document.querySelector("#team-roles-tab").hidden = !hasPermission("team.view") && !hasPermission("roles.manage");
+  document.querySelector("#team-users-tab").hidden = !["team.view", "users.manage", "users.delete"].some(hasPermission);
+  document.querySelector("#team-roles-tab").hidden = !["team.view", "roles.manage", "roles.delete"].some(hasPermission);
 }
 
 async function loadCloudData(user) {
@@ -1599,7 +1601,7 @@ async function loadCloudData(user) {
   );
   cloudMode = true;
   syncCompanySelectors();
-  if (!["dashboard.view", "orders.view", "clients.view", "catalog.view", "finance.view", "team.view", "users.manage", "roles.manage"].some(hasPermission)) {
+  if (!["dashboard.view", "orders.view", "clients.view", "catalog.view", "finance.view", "team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission)) {
     throw new Error("Seu cargo ainda não tem acesso a nenhuma área do sistema.");
   }
 
@@ -1630,7 +1632,7 @@ async function loadCloudData(user) {
   financialTransactions = financeResult.data
     .map((record) => collectionFromCloud(FINANCE_STORAGE_KEY, record))
     .map(normalizeFinanceTransaction);
-  if (["team.view", "users.manage", "roles.manage"].some(hasPermission)) await loadTeamData();
+  if (["team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission)) await loadTeamData();
   applyPermissionsToInterface();
   elements.appShell.hidden = false;
   elements.authScreen.hidden = true;
@@ -2552,7 +2554,7 @@ function navigateToPage(page, activeLink) {
     orcamentos: hasPermission("orders.view"),
     clientes: hasPermission("clients.view"),
     catalogo: hasPermission("catalog.view"),
-    equipe: ["team.view", "users.manage", "roles.manage"].some(hasPermission),
+    equipe: ["team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission),
     financeiro: hasPermission("finance.view"),
   };
   if (!allowed[page]) {
@@ -2609,8 +2611,8 @@ function navigateToPage(page, activeLink) {
   if (page === "clientes") renderClients();
   if (page === "catalogo") renderCatalog();
   if (page === "equipe") {
-    if (activeTeamTab === "users" && !hasPermission("team.view") && !hasPermission("users.manage")) activeTeamTab = "roles";
-    if (activeTeamTab === "roles" && !hasPermission("team.view") && !hasPermission("roles.manage")) activeTeamTab = "users";
+    if (activeTeamTab === "users" && !["team.view", "users.manage", "users.delete"].some(hasPermission)) activeTeamTab = "roles";
+    if (activeTeamTab === "roles" && !["team.view", "roles.manage", "roles.delete"].some(hasPermission)) activeTeamTab = "users";
     updateTeamTabs();
     renderTeam();
   }
@@ -2625,6 +2627,8 @@ function updateTeamTabs() {
   const usersTab = document.querySelector("#team-users-tab");
   const rolesTab = document.querySelector("#team-roles-tab");
   const isUsersTab = activeTeamTab === "users";
+  usersTab.hidden = !["team.view", "users.manage", "users.delete"].some(hasPermission);
+  rolesTab.hidden = !["team.view", "roles.manage", "roles.delete"].some(hasPermission);
   usersTab.classList.toggle("is-selected", isUsersTab);
   rolesTab.classList.toggle("is-selected", !isUsersTab);
   usersTab.setAttribute("aria-selected", String(isUsersTab));
@@ -2716,9 +2720,11 @@ function syncRolePermissionDependencies() {
 }
 
 function renderTeam() {
-  const canViewUsers = hasPermission("team.view") || hasPermission("users.manage");
+  const canViewUsers = ["team.view", "users.manage", "users.delete"].some(hasPermission);
   const canManageUsers = hasPermission("users.manage");
   const canManageRoles = hasPermission("roles.manage");
+  const canDeleteUsers = hasPermission("users.delete");
+  const canDeleteRoles = hasPermission("roles.delete");
   const canSeeDeveloper = isDeveloper();
   const userRows = canViewUsers
     ? teamUsers.filter((user) => canSeeDeveloper || user.role_id !== DEVELOPER_ROLE_ID)
@@ -2728,6 +2734,8 @@ function renderTeam() {
     const role = Array.isArray(user.roles) ? user.roles[0] : user.roles;
     const canEdit = canManageUsers && user.user_id !== (currentAuthUser && currentAuthUser.id);
     const canResetPassword = canEdit && role && !role.is_system && canAssignRole(role);
+    const canDelete = canDeleteUsers && user.user_id !== (currentAuthUser && currentAuthUser.id)
+      && role && !role.is_system && user.role_id !== DEVELOPER_ROLE_ID;
     const userCompanies = role && role.id === DEVELOPER_ROLE_ID
       ? "Todas as empresas"
       : (user.companies || []).map((company) => companyLabels[company]).filter(Boolean).join(", ") || "Nenhuma";
@@ -2744,6 +2752,7 @@ function renderTeam() {
     const userActions = [
       canEdit ? `<button class="row-action-text" type="button" data-edit-team-user="${escapeHtml(user.user_id)}">Alterar acesso</button>` : "",
       canResetPassword ? `<button class="row-action-text" type="button" data-reset-team-user="${escapeHtml(user.user_id)}">Redefinir senha</button>` : "",
+      canDelete ? `<button class="row-action-text" type="button" data-delete-team-user="${escapeHtml(user.user_id)}">Excluir usuário</button>` : "",
     ].filter(Boolean).join("");
     return `<tr>
       <td data-label="Usuário"><div class="team-user-cell"><span class="client-avatar">${escapeHtml(initials(user.full_name || loginLabel))}</span><span class="team-user-info"><strong>${escapeHtml(user.full_name)}</strong><small>${escapeHtml(loginLabel)}</small></span></div></td>
@@ -2760,12 +2769,16 @@ function renderTeam() {
     const enabledPermissions = Object.values(role.permissions || {}).filter((allowed) => allowed === true).length;
     const assignedUsers = canViewUsers ? teamUsers.filter((user) => user.role_id === role.id).length : null;
     const canEdit = canManageRoles && !role.is_system && role.id !== (currentProfile && currentProfile.role_id) && canAssignRole(role);
+    const canDelete = canDeleteRoles && !role.is_system && role.id !== (currentProfile && currentProfile.role_id);
     return `<article class="role-card">
-      <div class="role-card-heading"><span class="role-icon" aria-hidden="true">♧</span>${role.is_system ? '<span class="system-role-badge">PROTEGIDO</span>' : ""}</div>
+      <div class="role-card-heading"><span class="role-icon" aria-hidden="true">♧</span><span class="role-hierarchy-badge">Nível ${escapeHtml(role.hierarchy)}</span>${role.is_system ? '<span class="system-role-badge">PROTEGIDO</span>' : ""}</div>
       <h3>${escapeHtml(role.name)}</h3>
       <p>${escapeHtml(role.description || "Sem descrição para este cargo.")}</p>
       <div class="role-card-meta"><span>${enabledPermissions} ${enabledPermissions === 1 ? "permissão" : "permissões"}</span>${assignedUsers === null ? "" : `<span>${assignedUsers} ${assignedUsers === 1 ? "usuário" : "usuários"}</span>`}</div>
-      ${canEdit ? `<button class="button button-secondary role-edit-button" type="button" data-edit-role="${escapeHtml(role.id)}">Editar permissões</button>` : ""}
+      <div class="role-card-actions">
+        ${canEdit ? `<button class="button button-secondary role-edit-button" type="button" data-edit-role="${escapeHtml(role.id)}">Editar cargo</button>` : ""}
+        ${canDelete ? `<button class="row-action-text" type="button" data-delete-role="${escapeHtml(role.id)}">Excluir cargo</button>` : ""}
+      </div>
     </article>`;
   }).join("");
   elements.teamRolesEmpty.hidden = visibleRoles.length > 0;
@@ -2845,6 +2858,7 @@ function openRoleModal(role = null) {
   form.elements.roleId.value = role ? role.id : "";
   form.elements.name.value = role ? role.name : "";
   form.elements.description.value = role ? role.description : "";
+  form.elements.hierarchy.value = role ? role.hierarchy : "1";
   elements.rolePermissions.innerHTML = permissionGroups.map((group) => `
     <fieldset class="permission-group">
       <legend>${escapeHtml(group.title)}</legend>
@@ -2878,6 +2892,31 @@ elements.teamUserForm.elements.roleId.addEventListener("change", () => {
   syncTeamUserExceptionOption();
 });
 elements.teamUsersTable.addEventListener("click", (event) => {
+  const deleteButton = event.target.closest("[data-delete-team-user]");
+  if (deleteButton) {
+    if (!hasPermission("users.delete")) return;
+    const user = teamUsers.find((record) => record.user_id === deleteButton.dataset.deleteTeamUser);
+    const role = user && (Array.isArray(user.roles) ? user.roles[0] : user.roles);
+    if (!user || !role || role.is_system || user.user_id === (currentAuthUser && currentAuthUser.id)) return;
+    if (!window.confirm(`Excluir o usuário "${user.full_name}"? Esta ação não pode ser desfeita.`)) return;
+    void (async () => {
+      deleteButton.disabled = true;
+      try {
+        const { data, error } = await supabaseClient.functions.invoke("manage-team", {
+          body: { action: "delete-user", userId: user.user_id },
+        });
+        if (error) throw new Error(await getFunctionErrorMessage(error, data));
+        await loadTeamData();
+        announce("Usuário excluído.");
+      } catch (error) {
+        console.error("Não foi possível excluir o usuário da equipe.", error);
+        announce(error.message || "Não foi possível excluir o usuário.");
+      } finally {
+        deleteButton.disabled = false;
+      }
+    })();
+    return;
+  }
   if (!hasPermission("users.manage")) return;
   const resetButton = event.target.closest("[data-reset-team-user]");
   if (resetButton) {
@@ -2891,6 +2930,31 @@ elements.teamUsersTable.addEventListener("click", (event) => {
   if (user && user.user_id !== (currentAuthUser && currentAuthUser.id)) openTeamUserModal(user);
 });
 elements.teamRolesGrid.addEventListener("click", (event) => {
+  const deleteButton = event.target.closest("[data-delete-role]");
+  if (deleteButton) {
+    if (!hasPermission("roles.delete")) return;
+    const role = teamRoles.find((record) => record.id === deleteButton.dataset.deleteRole);
+    if (!role || role.is_system || role.id === (currentProfile && currentProfile.role_id)) return;
+    if (!window.confirm(`Excluir o cargo "${role.name}"? Esta ação não pode ser desfeita. Usuários vinculados precisam ser transferidos antes.`)) return;
+    void (async () => {
+      deleteButton.disabled = true;
+      try {
+        const { error } = await supabaseClient.from("roles").delete().eq("id", role.id);
+        if (error) {
+          if (error.code === "23503") throw new Error("Não é possível excluir este cargo enquanto houver usuários vinculados. Atribua outro cargo a essas pessoas e tente novamente.");
+          throw error;
+        }
+        await loadTeamData();
+        announce("Cargo excluído.");
+      } catch (error) {
+        console.error("Não foi possível excluir o cargo.", error);
+        announce(error.message || "Não foi possível excluir o cargo.");
+      } finally {
+        deleteButton.disabled = false;
+      }
+    })();
+    return;
+  }
   const button = event.target.closest("[data-edit-role]");
   if (!button || !hasPermission("roles.manage")) return;
   const role = teamRoles.find((record) => record.id === button.dataset.editRole);
@@ -2973,10 +3037,15 @@ elements.roleForm.addEventListener("submit", async (event) => {
   const roleData = {
     name: String(formData.get("name")).trim(),
     description: String(formData.get("description")).trim(),
+    hierarchy: Number(formData.get("hierarchy")),
     permissions,
   };
   if (!roleData.name) {
     announce("Informe um nome para o cargo.");
+    return;
+  }
+  if (!Number.isInteger(roleData.hierarchy) || roleData.hierarchy < 0 || roleData.hierarchy > 999) {
+    announce("Informe um nível de hierarquia entre 0 e 999.");
     return;
   }
   if (!Object.values(permissions).some((allowed) => allowed)) {
@@ -3007,9 +3076,15 @@ elements.roleForm.addEventListener("submit", async (event) => {
   submitButton.disabled = true;
   try {
     const result = roleId
-      ? await supabaseClient.from("roles").update(roleData).eq("id", roleId)
-      : await supabaseClient.from("roles").insert(roleData);
+      ? await supabaseClient.from("roles").update(roleData).eq("id", roleId).select("id,hierarchy").maybeSingle()
+      : await supabaseClient.from("roles").insert(roleData).select("id,hierarchy").single();
     if (result.error) throw result.error;
+    if (!result.data) {
+      throw new Error("O banco não atualizou o cargo. Confira se você tem a permissão necessária e se o schema do Supabase está atualizado.");
+    }
+    if (Number(result.data.hierarchy) !== roleData.hierarchy) {
+      throw new Error(`O banco manteve o nível ${result.data.hierarchy} em vez do nível solicitado (${roleData.hierarchy}).`);
+    }
     closeEntityModal(elements.roleModal, form);
     await loadTeamData();
     announce(roleId ? "Cargo atualizado." : "Cargo criado.");

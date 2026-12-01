@@ -79,7 +79,9 @@ Para concluir uma ordem existente sem os relatos de chegada/execução ou sem fo
 
 Em **Equipe → Cargos e permissões**, a permissão **Concluir ordens com exceção** pode ser liberada para um cargo (junto com **Concluir ordens**). Na edição de acesso de um usuário, alguém que já tenha essa permissão também pode concedê-la individualmente a uma pessoa cujo cargo permita concluir ordens. O Developer mantém acesso automático. A exceção não se aplica à criação de ordens já concluídas.
 
-Para habilitar essas opções em um projeto já conectado, execute novamente o conteúdo completo de [`supabase/schema.sql`](./supabase/schema.sql) no **SQL Editor** e publique novamente a Edge Function `manage-team` para atualizar a criação de usuários. O banco valida as concessões individuais e por cargo, além de registrar cada uso da exceção.
+Os cargos têm um nível hierárquico numérico: níveis maiores aparecem primeiro e podem ser alterados ao editar o cargo. A hierarquia organiza os cargos, sem conceder permissões automaticamente. **Excluir usuários** e **Excluir cargos** são permissões separadas; ambas pedem confirmação. Usuários não podem excluir a própria conta nem contas Developer. Um cargo só pode ser excluído depois que seus usuários forem transferidos para outro cargo.
+
+Para habilitar essas opções em um projeto já conectado, execute novamente o conteúdo completo de [`supabase/schema.sql`](./supabase/schema.sql) no **SQL Editor** e publique novamente a Edge Function `manage-team` para atualizar a gestão de usuários. O banco valida as concessões individuais e por cargo, além de registrar cada uso da exceção.
 
 ## Ativar usuários, cargos e permissões
 

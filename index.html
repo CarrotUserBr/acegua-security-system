@@ -662,6 +662,7 @@
           <div class="form-grid">
             <label class="form-field form-full">Nome do cargo<input name="name" type="text" placeholder="Ex.: Técnico de campo" required minlength="2" maxlength="60" /></label>
             <label class="form-field form-full">Descrição (opcional)<input name="description" type="text" placeholder="Responsabilidades principais deste cargo" maxlength="160" /></label>
+            <label class="form-field">Nível hierárquico<input name="hierarchy" type="number" min="0" max="999" step="1" value="1" required /><small class="form-hint">Níveis maiores aparecem acima na hierarquia.</small></label>
           </div>
           <div class="permission-groups" id="role-permissions"></div>
           <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar cargo</button></div>
