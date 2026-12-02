@@ -1,4 +1,4 @@
-const CACHE_NAME = "acegua-shell-v7";
+const CACHE_NAME = "acegua-shell-v8";
 const APP_SHELL_PATHS = [
   "./index.html",
   "./manifest.webmanifest",

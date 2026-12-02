@@ -348,6 +348,7 @@
         </section>
 
         <section class="page-content app-page module-page" data-page="clientes" hidden>
+          <div id="clients-directory-view">
           <div class="page-heading">
             <div><p class="date-line">RELACIONAMENTO</p><h1>Clientes</h1><p class="heading-copy">Mantenha os contatos e dados dos seus clientes organizados.</p></div>
             <button class="button button-primary" id="new-client-button" type="button"><span class="plus-icon" aria-hidden="true">+</span> Novo cliente</button>
@@ -363,6 +364,53 @@
               <div class="empty-state" id="clients-empty" hidden><span class="empty-icon">⌕</span><strong>Nenhum cliente encontrado</strong><p>Cadastre um novo cliente ou tente outra busca.</p></div>
             </div>
             <div class="table-footer"><span id="clients-summary">0 clientes</span><span class="demo-footnote">Cadastros demonstrativos</span></div>
+          </section>
+          </div>
+          <section id="client-profile-view" class="client-profile-view" hidden>
+            <div class="page-heading client-profile-heading">
+              <div><p class="date-line">FICHA DO CLIENTE</p><h1 id="client-profile-name"></h1><p class="heading-copy" id="client-profile-id"></p></div>
+              <div class="client-profile-actions">
+                <button class="button button-secondary" id="client-profile-back" type="button">Voltar aos clientes</button>
+                <button class="button button-secondary" id="client-profile-edit" type="button" hidden>Editar cadastro</button>
+                <button class="button button-secondary" id="client-profile-new-quote" type="button" hidden>Novo orçamento</button>
+                <button class="button button-primary" id="client-profile-new-order" type="button" hidden>Nova ordem</button>
+              </div>
+            </div>
+            <section class="panel client-profile-contact-panel">
+              <div class="panel-heading"><div><h2>Dados cadastrais</h2><p>Informações de contato do cadastro selecionado.</p></div></div>
+              <dl class="client-profile-contact-grid">
+                <div><dt>Tipo de pessoa</dt><dd id="client-profile-kind"></dd></div>
+                <div><dt>Telefone</dt><dd id="client-profile-phone"></dd></div>
+                <div><dt>E-mail</dt><dd id="client-profile-email"></dd></div>
+                <div><dt>Endereço</dt><dd id="client-profile-address"></dd></div>
+              </dl>
+            </section>
+            <section class="module-stats client-profile-order-summary" id="client-profile-order-summary" aria-label="Resumo de ordens e orçamentos" hidden>
+              <article class="module-stat"><span class="module-stat-icon blue-icon">▤</span><span><small>Orçamentos vinculados</small><strong id="client-profile-quote-count">0</strong></span></article>
+              <article class="module-stat"><span class="module-stat-icon red-icon">▣</span><span><small>Ordens de serviço vinculadas</small><strong id="client-profile-order-count">0</strong></span></article>
+            </section>
+            <section class="client-profile-finance-summary module-stats" id="client-profile-finance-summary" aria-label="Resumo financeiro do cliente" hidden>
+              <article class="module-stat"><span class="module-stat-icon blue-icon">↗</span><span><small>Receitas vinculadas</small><strong id="client-profile-income">R$ 0,00</strong></span></article>
+              <article class="module-stat"><span class="module-stat-icon amber-icon">↘</span><span><small>Despesas vinculadas</small><strong id="client-profile-expenses">R$ 0,00</strong></span></article>
+              <article class="module-stat"><span class="module-stat-icon red-icon">∑</span><span><small>Saldo vinculado</small><strong id="client-profile-balance">R$ 0,00</strong></span></article>
+            </section>
+            <div class="client-profile-history-grid">
+              <section class="panel client-profile-history" id="client-profile-quotes-section" hidden>
+                <div class="panel-heading"><div><h2>Orçamentos</h2><p>Propostas associadas pelo ID do cliente.</p></div></div>
+                <ul class="client-profile-record-list" id="client-profile-quotes-list"></ul>
+                <p class="client-profile-empty module-muted" id="client-profile-quotes-empty" hidden>Nenhum orçamento vinculado.</p>
+              </section>
+              <section class="panel client-profile-history" id="client-profile-orders-section" hidden>
+                <div class="panel-heading"><div><h2>Ordens de serviço</h2><p>Atendimentos associados pelo ID do cliente.</p></div></div>
+                <ul class="client-profile-record-list" id="client-profile-orders-list"></ul>
+                <p class="client-profile-empty module-muted" id="client-profile-orders-empty" hidden>Nenhuma ordem de serviço vinculada.</p>
+              </section>
+              <section class="panel client-profile-history client-profile-finance-history" id="client-profile-finance-section" hidden>
+                <div class="panel-heading"><div><h2>Movimentações financeiras</h2><p>Lançamentos associados pelo ID do cliente.</p></div></div>
+                <ul class="client-profile-record-list" id="client-profile-finance-list"></ul>
+                <p class="client-profile-empty module-muted" id="client-profile-finance-empty" hidden>Nenhuma movimentação financeira vinculada.</p>
+              </section>
+            </div>
           </section>
         </section>
 

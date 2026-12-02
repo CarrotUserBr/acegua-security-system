@@ -171,6 +171,33 @@ const elements = {
   clientTable: document.querySelector("#clients-table"),
   clientSearch: document.querySelector("#client-search"),
   clientsEmpty: document.querySelector("#clients-empty"),
+  clientsDirectoryView: document.querySelector("#clients-directory-view"),
+  clientProfileView: document.querySelector("#client-profile-view"),
+  clientProfileName: document.querySelector("#client-profile-name"),
+  clientProfileId: document.querySelector("#client-profile-id"),
+  clientProfileKind: document.querySelector("#client-profile-kind"),
+  clientProfilePhone: document.querySelector("#client-profile-phone"),
+  clientProfileEmail: document.querySelector("#client-profile-email"),
+  clientProfileAddress: document.querySelector("#client-profile-address"),
+  clientProfileEdit: document.querySelector("#client-profile-edit"),
+  clientProfileNewQuote: document.querySelector("#client-profile-new-quote"),
+  clientProfileNewOrder: document.querySelector("#client-profile-new-order"),
+  clientProfileOrderSummary: document.querySelector("#client-profile-order-summary"),
+  clientProfileQuoteCount: document.querySelector("#client-profile-quote-count"),
+  clientProfileOrderCount: document.querySelector("#client-profile-order-count"),
+  clientProfileQuotesSection: document.querySelector("#client-profile-quotes-section"),
+  clientProfileQuotesList: document.querySelector("#client-profile-quotes-list"),
+  clientProfileQuotesEmpty: document.querySelector("#client-profile-quotes-empty"),
+  clientProfileOrdersSection: document.querySelector("#client-profile-orders-section"),
+  clientProfileOrdersList: document.querySelector("#client-profile-orders-list"),
+  clientProfileOrdersEmpty: document.querySelector("#client-profile-orders-empty"),
+  clientProfileFinanceSummary: document.querySelector("#client-profile-finance-summary"),
+  clientProfileFinanceSection: document.querySelector("#client-profile-finance-section"),
+  clientProfileFinanceList: document.querySelector("#client-profile-finance-list"),
+  clientProfileFinanceEmpty: document.querySelector("#client-profile-finance-empty"),
+  clientProfileIncome: document.querySelector("#client-profile-income"),
+  clientProfileExpenses: document.querySelector("#client-profile-expenses"),
+  clientProfileBalance: document.querySelector("#client-profile-balance"),
   catalogModal: document.querySelector("#catalog-modal"),
   catalogForm: document.querySelector("#catalog-form"),
   catalogGrid: document.querySelector("#catalog-grid"),
@@ -225,10 +252,13 @@ let agendaSelectedDate = daysFromToday(0);
 let orders = [];
 let completionOverrides = [];
 let clients = [];
+let activeClientProfileId = null;
 let catalogItems = [];
 let financialTransactions = [];
 let orderPhotoDraft = { arrival: [], exit: [] };
 let selectedCatalogImage = "";
+let quoteModalReadOnly = false;
+let financeModalReadOnly = false;
 let supabaseClient = null;
 let cloudMode = false;
 let currentAuthUser = null;
@@ -1145,6 +1175,82 @@ function renderClientSelectors() {
   });
 }
 
+function getDefaultPage() {
+  return hasPermission("dashboard.view") ? "inicio"
+    : hasPermission("orders.view") ? "ordens"
+      : hasPermission("clients.view") ? "clientes"
+        : hasPermission("catalog.view") ? "catalogo"
+          : hasPermission("finance.view") ? "financeiro" : "equipe";
+}
+
+function replaceLocationHash(hash) {
+  const url = new URL(window.location.href);
+  url.hash = hash ? `#${hash}` : "";
+  window.history.replaceState(null, "", url);
+}
+
+function openClientProfile(clientId) {
+  if (!hasPermission("clients.view")) {
+    announce("Seu cargo não permite acessar a ficha de clientes.");
+    return;
+  }
+  const client = clients.find((record) => record.id === clientId);
+  if (!client) {
+    announce("O cliente solicitado não está disponível.");
+    return;
+  }
+  const hash = `#cliente/${encodeURIComponent(client.id)}`;
+  if (window.location.hash === hash) {
+    navigateToPage("clientes", document.querySelector('.nav-link[data-page="clientes"]'), client.id);
+  } else {
+    window.location.hash = hash;
+  }
+}
+
+function routeClientProfileHash() {
+  const match = /^#cliente\/(.+)$/.exec(window.location.hash);
+  if (!match) return false;
+  if (!hasPermission("clients.view")) {
+    announce("Seu cargo não permite acessar a ficha de clientes.");
+    const defaultPage = getDefaultPage();
+    replaceLocationHash(defaultPage);
+    navigateToPage(defaultPage, document.querySelector(`.nav-link[data-page="${defaultPage}"]`));
+    return true;
+  }
+
+  let clientId;
+  try {
+    clientId = decodeURIComponent(match[1]);
+  } catch {
+    announce("O endereço da ficha do cliente é inválido.");
+    replaceLocationHash("clientes");
+    navigateToPage("clientes", document.querySelector('.nav-link[data-page="clientes"]'));
+    return true;
+  }
+
+  if (!clients.some((client) => client.id === clientId)) {
+    announce("O cliente solicitado não está disponível.");
+    replaceLocationHash("clientes");
+    navigateToPage("clientes", document.querySelector('.nav-link[data-page="clientes"]'));
+    return true;
+  }
+
+  navigateToPage("clientes", document.querySelector('.nav-link[data-page="clientes"]'), clientId);
+  return true;
+}
+
+function handleClientProfileHashChange() {
+  if (elements.appShell.hidden || routeClientProfileHash() || !activeClientProfileId) return;
+  const requestedPage = window.location.hash.slice(1);
+  const knownPages = ["inicio", "ordens", "agenda", "orcamentos", "clientes", "catalogo", "equipe", "financeiro"];
+  const page = knownPages.includes(requestedPage) ? requestedPage : "clientes";
+  const link = document.querySelector(`.nav-link[data-page="${page}"]`);
+  if (!navigateToPage(page, link)) {
+    replaceLocationHash("clientes");
+    navigateToPage("clientes", document.querySelector('.nav-link[data-page="clientes"]'));
+  }
+}
+
 function prepareClientFields(form, order = null) {
   const savedClientId = order && order.clientId ? order.clientId : "";
   const canViewClients = hasPermission("clients.view");
@@ -1176,7 +1282,7 @@ function renderClients() {
       hasPermission("clients.delete") ? `<button class="row-action-text" type="button" data-delete-client="${escapeHtml(client.id)}">Excluir</button>` : "",
     ].filter(Boolean).join("");
     return `<tr>
-    <td data-label="Cliente"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(client.name))}</span><span class="client-info"><strong>${escapeHtml(client.name)}</strong><small>${escapeHtml(client.id)}</small></span></div></td>
+    <td data-label="Cliente"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(client.name))}</span><span class="client-info"><strong><a class="client-profile-link" href="#cliente/${encodeURIComponent(client.id)}" data-client-profile="${escapeHtml(client.id)}">${escapeHtml(client.name)}</a></strong><small>${escapeHtml(client.id)}</small></span></div></td>
     <td data-label="Tipo"><span class="client-type ${client.kind === "pj" ? "type-pj" : "type-pf"}">${client.kind === "pj" ? "Pessoa jurídica" : "Pessoa física"}</span></td>
     <td data-label="Telefone">${client.phone ? escapeHtml(client.phone) : '<span class="module-muted">Não informado</span>'}</td>
     <td data-label="E-mail">${client.email ? escapeHtml(client.email) : '<span class="module-muted">Não informado</span>'}</td>
@@ -1194,6 +1300,122 @@ function renderClients() {
   document.querySelector("#client-options").innerHTML = clients.map((client) => `<option value="${escapeHtml(client.name)}"></option>`).join("");
   renderClientSelectors();
   renderStats();
+  if (activeClientProfileId) renderClientProfile(activeClientProfileId);
+}
+
+function renderClientProfile(clientId) {
+  if (!hasPermission("clients.view")) {
+    clearClientProfileData();
+    return false;
+  }
+  const client = clients.find((record) => record.id === clientId);
+  if (!client) {
+    activeClientProfileId = null;
+    elements.clientsDirectoryView.hidden = false;
+    elements.clientProfileView.hidden = true;
+    clearClientProfileData();
+    return false;
+  }
+
+  elements.clientProfileName.textContent = client.name;
+  elements.clientProfileId.textContent = client.id;
+  elements.clientProfileKind.textContent = client.kind === "pj" ? "Pessoa jurídica" : "Pessoa física";
+  elements.clientProfilePhone.textContent = client.phone || "Não informado";
+  elements.clientProfileEmail.textContent = client.email || "Não informado";
+  elements.clientProfileAddress.textContent = client.address || "Não informado";
+  elements.clientProfileEdit.hidden = !hasPermission("clients.edit");
+  elements.clientProfileNewQuote.hidden = !hasPermission("orders.create");
+  elements.clientProfileNewOrder.hidden = !hasPermission("orders.create");
+
+  const canViewOrders = hasPermission("orders.view");
+  const linkedOrders = canViewOrders
+    ? orders.filter((order) => order.clientId === client.id)
+    : [];
+  const quotes = linkedOrders
+    .filter((order) => order.status === "orcamento")
+    .sort((left, right) => String(right.date || "").localeCompare(String(left.date || "")));
+  const serviceOrders = linkedOrders
+    .filter((order) => order.status !== "orcamento")
+    .sort((left, right) => String(right.date || "").localeCompare(String(left.date || "")));
+
+  elements.clientProfileOrderSummary.hidden = !canViewOrders;
+  elements.clientProfileQuotesSection.hidden = !canViewOrders;
+  elements.clientProfileOrdersSection.hidden = !canViewOrders;
+  elements.clientProfileQuoteCount.textContent = String(quotes.length);
+  elements.clientProfileOrderCount.textContent = String(serviceOrders.length);
+  elements.clientProfileQuotesList.innerHTML = quotes.map((order) => {
+    const editAction = hasPermission("orders.edit")
+      ? `<button class="row-action-text" type="button" data-client-edit-quote="${escapeHtml(order.id)}">Editar</button>`
+      : "";
+    return `<li class="client-profile-record">
+      <button class="client-profile-record-main" type="button" data-client-open-quote="${escapeHtml(order.id)}" aria-label="Abrir orçamento ${escapeHtml(order.id)}">
+        <span><strong>${escapeHtml(order.service || "Orçamento")}</strong><small>${escapeHtml(order.id)} · ${escapeHtml(formatDate(order.date))}</small></span>
+        <strong>${formatCurrency(Number(order.value) || 0)}</strong>
+      </button>
+      ${editAction ? `<div class="module-row-actions">${editAction}</div>` : ""}
+    </li>`;
+  }).join("");
+  elements.clientProfileOrdersList.innerHTML = serviceOrders.map((order) => `<li class="client-profile-record">
+    <button class="client-profile-record-main" type="button" data-client-open-order="${escapeHtml(order.id)}" aria-label="Abrir ordem de serviço ${escapeHtml(order.id)}">
+      <span><strong>${escapeHtml(order.service || "Ordem de serviço")}</strong><small>${escapeHtml(order.id)} · ${escapeHtml(formatDate(order.date))} · ${escapeHtml(statusLabels[order.status] || "Atendimento")}</small></span>
+      <strong>${formatCurrency(Number(order.value) || 0)}</strong>
+    </button>
+  </li>`).join("");
+  elements.clientProfileQuotesEmpty.hidden = quotes.length > 0;
+  elements.clientProfileOrdersEmpty.hidden = serviceOrders.length > 0;
+
+  const canViewFinance = hasPermission("finance.view");
+  const linkedTransactions = canViewFinance
+    ? financialTransactions
+      .filter((transaction) => transaction.clientId === client.id)
+      .sort((left, right) => String(right.date || "").localeCompare(String(left.date || "")))
+    : [];
+  const income = linkedTransactions
+    .filter((transaction) => transaction.kind === "receita")
+    .reduce((total, transaction) => total + (Number(transaction.amount) || 0), 0);
+  const expenses = linkedTransactions
+    .filter((transaction) => transaction.kind === "despesa")
+    .reduce((total, transaction) => total + (Number(transaction.amount) || 0), 0);
+
+  elements.clientProfileFinanceSummary.hidden = !canViewFinance;
+  elements.clientProfileFinanceSection.hidden = !canViewFinance;
+  elements.clientProfileIncome.textContent = formatCurrency(income);
+  elements.clientProfileExpenses.textContent = formatCurrency(expenses);
+  elements.clientProfileBalance.textContent = formatCurrency(income - expenses);
+  elements.clientProfileFinanceList.innerHTML = linkedTransactions.map((transaction) => {
+    const editAction = hasPermission("finance.edit")
+      ? `<button class="row-action-text" type="button" data-client-edit-finance="${escapeHtml(transaction.id)}">Editar</button>`
+      : "";
+    return `<li class="client-profile-record">
+      <button class="client-profile-record-main" type="button" data-client-open-finance="${escapeHtml(transaction.id)}" aria-label="Abrir movimentação ${escapeHtml(transaction.id)}">
+        <span><strong>${escapeHtml(transaction.description || "Movimentação")}</strong><small>${escapeHtml(transaction.id)} · ${escapeHtml(formatDate(transaction.date))} · ${transaction.kind === "despesa" ? "Despesa" : "Receita"}</small></span>
+        <strong>${formatCurrency(Number(transaction.amount) || 0)}</strong>
+      </button>
+      ${editAction ? `<div class="module-row-actions">${editAction}</div>` : ""}
+    </li>`;
+  }).join("");
+  elements.clientProfileFinanceEmpty.hidden = linkedTransactions.length > 0;
+  return true;
+}
+
+function clearClientProfileData() {
+  elements.clientProfileName.textContent = "";
+  elements.clientProfileId.textContent = "";
+  elements.clientProfileKind.textContent = "";
+  elements.clientProfilePhone.textContent = "";
+  elements.clientProfileEmail.textContent = "";
+  elements.clientProfileAddress.textContent = "";
+  elements.clientProfileQuoteCount.textContent = "0";
+  elements.clientProfileOrderCount.textContent = "0";
+  elements.clientProfileIncome.textContent = "";
+  elements.clientProfileExpenses.textContent = "";
+  elements.clientProfileBalance.textContent = "";
+  elements.clientProfileQuotesList.replaceChildren();
+  elements.clientProfileOrdersList.replaceChildren();
+  elements.clientProfileFinanceList.replaceChildren();
+  elements.clientProfileQuotesEmpty.hidden = true;
+  elements.clientProfileOrdersEmpty.hidden = true;
+  elements.clientProfileFinanceEmpty.hidden = true;
 }
 
 function renderCatalog() {
@@ -1331,9 +1553,14 @@ function updateFinanceCompanyFromOrder() {
   );
 }
 
-function openFinanceModal(transaction = null) {
-  if (transaction ? !hasPermission("finance.edit") : !hasPermission("finance.create")) return;
+function openFinanceModal(transaction = null, readOnly = false) {
+  if (transaction
+    ? !hasPermission(readOnly ? "finance.view" : "finance.edit")
+    : !hasPermission("finance.create")) return;
   const form = elements.financeForm;
+  financeModalReadOnly = readOnly;
+  form.querySelectorAll("input, select, textarea, button:not([data-close-modal])")
+    .forEach((control) => { control.disabled = false; });
   form.reset();
   form.elements.id.value = transaction ? transaction.id : "";
   form.elements.kind.value = transaction ? transaction.kind : "receita";
@@ -1352,11 +1579,27 @@ function openFinanceModal(transaction = null) {
     : "";
   renderFinanceOrderOptions(transaction ? transaction.serviceOrderId : "");
   updateFinanceCompanyFromOrder();
-  document.querySelector("#finance-modal-title").textContent = transaction ? "Editar movimentação" : "Nova movimentação";
-  form.querySelector('button[type="submit"]').textContent = transaction ? "Salvar alterações" : "Salvar movimentação";
+  document.querySelector("#finance-modal-title").textContent = transaction
+    ? readOnly ? `Movimentação ${transaction.id}` : "Editar movimentação"
+    : "Nova movimentação";
+  document.querySelector("#finance-modal .modal-heading p").textContent = readOnly
+    ? "Consulte os detalhes desta movimentação financeira."
+    : "Registre um valor efetivamente recebido ou uma despesa.";
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.textContent = transaction ? "Salvar alterações" : "Salvar movimentação";
+  submitButton.hidden = readOnly;
+  if (readOnly) {
+    form.querySelectorAll("input, select, textarea, button:not([data-close-modal])")
+      .forEach((control) => { control.disabled = true; });
+  }
   elements.financeModal.hidden = false;
   document.body.style.overflow = "hidden";
-  form.elements.kind.focus();
+  if (readOnly) {
+    const closeButton = elements.financeModal.querySelector("[data-close-modal]");
+    if (closeButton) closeButton.focus();
+  } else {
+    form.elements.kind.focus();
+  }
 }
 
 function catalogIcon(item) {
@@ -1766,11 +2009,8 @@ async function enterCloud(user) {
     renderAccountProfile(user, currentProfile);
     showAuthError("");
     elements.authRetry.hidden = true;
-    const defaultPage = hasPermission("dashboard.view") ? "inicio"
-      : hasPermission("orders.view") ? "ordens"
-        : hasPermission("clients.view") ? "clientes"
-          : hasPermission("catalog.view") ? "catalogo"
-            : hasPermission("finance.view") ? "financeiro" : "equipe";
+    if (routeClientProfileHash()) return;
+    const defaultPage = getDefaultPage();
     navigateToPage(defaultPage, document.querySelector(`.nav-link[data-page="${defaultPage}"]`));
   } catch (error) {
     console.error("Não foi possível carregar os dados do Supabase.", error);
@@ -1806,6 +2046,7 @@ async function initializeApp() {
     renderClients();
     renderCatalog();
     renderFinance();
+    routeClientProfileHash();
     return;
   }
 
@@ -1922,8 +2163,12 @@ function initializePwa() {
   }
 }
 
-function openModal() {
+function openModal(client = null) {
   prepareClientFields(elements.form);
+  if (client && clients.some((record) => record.id === client.id)) {
+    elements.form.elements.clientSelector.value = client.id;
+    elements.form.elements.clientSelector.dispatchEvent(new Event("change"));
+  }
   elements.form.elements.company.value = defaultCompany();
   elements.modal.hidden = false;
   document.body.style.overflow = "hidden";
@@ -1936,14 +2181,21 @@ function closeModal() {
   elements.form.reset();
 }
 
-function openQuoteModal(order = null) {
-  if (order && (order.status !== "orcamento" || !hasPermission("orders.edit"))) return;
+function openQuoteModal(order = null, client = null, readOnly = false) {
+  if (order && (order.status !== "orcamento" || !hasPermission(readOnly ? "orders.view" : "orders.edit"))) return;
   if (!order && !hasPermission("orders.create")) return;
 
   const form = elements.quoteForm;
+  quoteModalReadOnly = readOnly;
+  form.querySelectorAll("input, select, textarea, button:not([data-close-modal])")
+    .forEach((control) => { control.disabled = false; });
   form.reset();
   form.elements.quoteId.value = order ? order.id : "";
   prepareClientFields(form, order);
+  if (client && clients.some((record) => record.id === client.id)) {
+    form.elements.clientSelector.value = client.id;
+    form.elements.clientSelector.dispatchEvent(new Event("change"));
+  }
   form.elements.date.value = order ? order.date : daysFromToday(0);
   form.elements.company.value = order ? normalizeCompany(order.company) : defaultCompany();
   form.elements.validityDays.value = order ? Number(order.quoteValidityDays) || 15 : 15;
@@ -1955,13 +2207,29 @@ function openQuoteModal(order = null) {
     .join("");
   (order ? getQuoteItems(order) : [{ description: "", quantity: 1, unitPrice: 0, visible: true }])
     .forEach(addQuoteItemRow);
-  document.querySelector("#quote-modal-title").textContent = order ? `Editar orçamento ${order.id}` : "Novo orçamento";
-  form.querySelector('button[type="submit"]').textContent = order ? "Salvar alterações" : "Salvar orçamento";
+  document.querySelector("#quote-modal-title").textContent = order
+    ? readOnly ? `Orçamento ${order.id}` : `Editar orçamento ${order.id}`
+    : "Novo orçamento";
+  document.querySelector("#quote-modal .modal-heading p").textContent = readOnly
+    ? "Consulte os itens, valores e condições deste orçamento."
+    : "Monte os itens, quantidades e valores da proposta.";
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.textContent = order ? "Salvar alterações" : "Salvar orçamento";
+  submitButton.hidden = readOnly;
+  if (readOnly) {
+    form.querySelectorAll("input, select, textarea, button:not([data-close-modal])")
+      .forEach((control) => { control.disabled = true; });
+  }
   elements.quoteValidationError.hidden = true;
   elements.quoteModal.hidden = false;
   document.body.style.overflow = "hidden";
   refreshQuoteFormSummary();
-  form.elements.client.focus();
+  if (readOnly) {
+    const closeButton = elements.quoteModal.querySelector("[data-close-modal]");
+    if (closeButton) closeButton.focus();
+  } else {
+    form.elements.client.focus();
+  }
 }
 
 function printQuote(order) {
@@ -2072,14 +2340,72 @@ document.querySelectorAll(".filter-tab").forEach((button) => {
 });
 
 elements.search.addEventListener("input", renderOrders);
-document.querySelector("#new-order-button").addEventListener("click", openModal);
-elements.newOrderFromList.addEventListener("click", openModal);
+document.querySelector("#new-order-button").addEventListener("click", () => openModal());
+elements.newOrderFromList.addEventListener("click", () => openModal());
 elements.agendaNewOrder.addEventListener("click", () => {
   openModal();
   elements.form.elements.date.value = agendaSelectedDate;
 });
 elements.newQuoteButton.addEventListener("click", () => openQuoteModal());
 elements.newQuoteFromList.addEventListener("click", () => openQuoteModal());
+document.querySelector("#client-profile-back").addEventListener("click", () => {
+  if (window.location.hash === "#clientes") {
+    navigateToPage("clientes", document.querySelector('.nav-link[data-page="clientes"]'));
+  } else {
+    window.location.hash = "#clientes";
+  }
+});
+elements.clientProfileEdit.addEventListener("click", () => {
+  if (!hasPermission("clients.edit")) return;
+  const client = clients.find((record) => record.id === activeClientProfileId);
+  if (client) openEntityModal(elements.clientModal, elements.clientForm, "cliente", client, "cliente");
+});
+elements.clientProfileNewQuote.addEventListener("click", () => {
+  if (!hasPermission("orders.create")) return;
+  const client = clients.find((record) => record.id === activeClientProfileId);
+  if (client) openQuoteModal(null, client);
+});
+elements.clientProfileNewOrder.addEventListener("click", () => {
+  if (!hasPermission("orders.create")) return;
+  const client = clients.find((record) => record.id === activeClientProfileId);
+  if (client) openModal(client);
+});
+elements.clientProfileView.addEventListener("click", (event) => {
+  const quoteEditButton = event.target.closest("[data-client-edit-quote]");
+  const financeEditButton = event.target.closest("[data-client-edit-finance]");
+  const quoteButton = event.target.closest("[data-client-open-quote]");
+  const orderButton = event.target.closest("[data-client-open-order]");
+  const financeButton = event.target.closest("[data-client-open-finance]");
+  if (quoteEditButton) {
+    if (!hasPermission("orders.edit")) return;
+    const order = orders.find((record) => record.id === quoteEditButton.dataset.clientEditQuote);
+    if (order) openQuoteModal(order);
+    return;
+  }
+  if (financeEditButton) {
+    if (!hasPermission("finance.edit")) return;
+    const transaction = financialTransactions.find((record) => record.id === financeEditButton.dataset.clientEditFinance);
+    if (transaction) openFinanceModal(transaction);
+    return;
+  }
+  if (quoteButton) {
+    if (!hasPermission("orders.view")) return;
+    const order = orders.find((record) => record.id === quoteButton.dataset.clientOpenQuote);
+    if (order) openQuoteModal(order, null, true);
+    return;
+  }
+  if (orderButton) {
+    if (!hasPermission("orders.view")) return;
+    const order = orders.find((record) => record.id === orderButton.dataset.clientOpenOrder);
+    if (order) openOrderDetails(order);
+    return;
+  }
+  if (financeButton) {
+    if (!hasPermission("finance.view")) return;
+    const transaction = financialTransactions.find((record) => record.id === financeButton.dataset.clientOpenFinance);
+    if (transaction) openFinanceModal(transaction, true);
+  }
+});
 elements.agendaPrevMonth.addEventListener("click", () => changeAgendaMonth(-1));
 elements.agendaNextMonth.addEventListener("click", () => changeAgendaMonth(1));
 elements.agendaToday.addEventListener("click", () => {
@@ -2214,6 +2540,10 @@ elements.quoteItems.addEventListener("click", (event) => {
 elements.quoteForm.elements.discount.addEventListener("input", refreshQuoteFormSummary);
 elements.quoteForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (quoteModalReadOnly) {
+    announce("Este orçamento está aberto somente para consulta.");
+    return;
+  }
   const form = elements.quoteForm;
   const formData = new FormData(form);
   const quoteId = String(formData.get("quoteId") || "");
@@ -2714,7 +3044,7 @@ elements.localDataFile.addEventListener("change", async () => {
   }
 });
 
-function navigateToPage(page, activeLink) {
+function navigateToPage(page, activeLink, clientId = null) {
   const allowed = {
     inicio: hasPermission("dashboard.view"),
     ordens: hasPermission("orders.view"),
@@ -2727,8 +3057,16 @@ function navigateToPage(page, activeLink) {
   };
   if (!allowed[page]) {
     announce("Seu cargo não permite acessar esta área.");
-    return;
+    return false;
   }
+  if (page === "clientes" && clientId && !clients.some((client) => client.id === clientId)) {
+    announce("O cliente solicitado não está disponível.");
+    return false;
+  }
+  activeClientProfileId = page === "clientes" ? clientId : null;
+  elements.clientsDirectoryView.hidden = page === "clientes" && Boolean(clientId);
+  elements.clientProfileView.hidden = page !== "clientes" || !clientId;
+  if (!activeClientProfileId) clearClientProfileData();
   const isQuotePage = page === "orcamentos";
   if (isQuotePage) activeFilter = "orcamento";
   else if (page === "inicio" || page === "ordens") activeFilter = "todas";
@@ -2789,6 +3127,7 @@ function navigateToPage(page, activeLink) {
   } else {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
+  return true;
 }
 
 function updateTeamTabs() {
@@ -3267,6 +3606,7 @@ elements.roleForm.addEventListener("submit", async (event) => {
 document.querySelectorAll(".nav-link[data-page]").forEach((link) => {
   link.addEventListener("click", () => navigateToPage(link.dataset.page, link));
 });
+window.addEventListener("hashchange", handleClientProfileHashChange);
 
 document.querySelectorAll(".is-disabled").forEach((link) => {
   link.addEventListener("click", (event) => event.preventDefault());
@@ -3402,6 +3742,10 @@ elements.catalogForm.addEventListener("submit", async (event) => {
 
 elements.financeForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (financeModalReadOnly) {
+    announce("Esta movimentação está aberta somente para consulta.");
+    return;
+  }
   const formData = new FormData(elements.financeForm);
   const existingId = String(formData.get("id") || "");
   const existingTransaction = financialTransactions.find((transaction) => transaction.id === existingId);
@@ -3500,8 +3844,14 @@ elements.financeTable.addEventListener("click", async (event) => {
 });
 
 elements.clientTable.addEventListener("click", async (event) => {
+  const profileLink = event.target.closest("[data-client-profile]");
   const editButton = event.target.closest("[data-edit-client]");
   const deleteButton = event.target.closest("[data-delete-client]");
+  if (profileLink) {
+    event.preventDefault();
+    openClientProfile(profileLink.dataset.clientProfile);
+    return;
+  }
   if (editButton) {
     if (!hasPermission("clients.edit")) return;
     const client = clients.find((record) => record.id === editButton.dataset.editClient);
