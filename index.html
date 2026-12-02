@@ -416,28 +416,36 @@
 
         <section class="page-content app-page module-page" data-page="catalogo" hidden>
           <div class="page-heading">
-            <div><p class="date-line">SERVIÇOS E PRODUTOS</p><h1>Catálogo</h1><p class="heading-copy">Organize o que sua empresa oferece e agilize os próximos orçamentos.</p></div>
+            <div><p class="date-line">PRODUTOS, MATERIAIS E SERVIÇOS</p><h1>Catálogo</h1><p class="heading-copy">Organize os itens de cada empresa e agilize os próximos orçamentos.</p></div>
             <button class="button button-primary" id="new-catalog-item-button" type="button"><span class="plus-icon" aria-hidden="true">+</span> Novo item</button>
           </div>
           <section class="module-stats" aria-label="Resumo do catálogo">
             <article class="module-stat"><span class="module-stat-icon red-icon">⌘</span><span><small>Itens no catálogo</small><strong id="catalog-total">0</strong></span></article>
             <article class="module-stat"><span class="module-stat-icon blue-icon">⚙</span><span><small>Serviços</small><strong id="catalog-service-total">0</strong></span></article>
             <article class="module-stat"><span class="module-stat-icon amber-icon">▤</span><span><small>Produtos</small><strong id="catalog-product-total">0</strong></span></article>
+            <article class="module-stat"><span class="module-stat-icon green-icon">▦</span><span><small>Materiais</small><strong id="catalog-material-total">0</strong></span></article>
           </section>
           <section class="panel directory-panel">
             <div class="catalog-toolbar">
               <div class="filter-tabs" role="group" aria-label="Filtrar itens do catálogo">
                 <button class="filter-tab is-selected" type="button" data-catalog-filter="todos">Todos</button>
                 <button class="filter-tab" type="button" data-catalog-filter="servico">Serviços</button>
-                <button class="filter-tab" type="button" data-catalog-filter="produto">Produtos</button>
+                <button class="filter-tab" type="button" data-catalog-filter="produto">Produtos e equipamentos</button>
+                <button class="filter-tab" type="button" data-catalog-filter="material">Materiais</button>
               </div>
+              <div class="filter-tabs catalog-status-tabs" role="group" aria-label="Filtrar situação dos itens">
+                <button class="filter-tab is-selected" type="button" data-catalog-status="ativos">Ativos</button>
+                <button class="filter-tab" type="button" data-catalog-status="inativos">Inativos</button>
+                <button class="filter-tab" type="button" data-catalog-status="todos">Todas situações</button>
+              </div>
+              <label class="catalog-company-filter">Empresa<select id="catalog-company-filter" aria-label="Filtrar catálogo por empresa"></select></label>
               <label class="search-box module-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="catalog-search" type="search" placeholder="Buscar no catálogo..." aria-label="Buscar no catálogo" /></label>
             </div>
             <div class="catalog-items-wrap">
               <div class="catalog-grid" id="catalog-grid"></div>
-              <div class="empty-state" id="catalog-empty" hidden><span class="empty-icon">⌕</span><strong>Nenhum item encontrado</strong><p>Cadastre um serviço ou produto ou tente outra busca.</p></div>
+              <div class="empty-state" id="catalog-empty" hidden><span class="empty-icon">⌕</span><strong>Nenhum item encontrado</strong><p>Ajuste os filtros ou cadastre um item para esta empresa.</p></div>
             </div>
-            <div class="table-footer"><span id="catalog-summary">0 itens</span><span class="demo-footnote">Valores demonstrativos · estoque em etapa futura</span></div>
+            <div class="table-footer"><span id="catalog-summary">0 itens</span><span class="demo-footnote">O estoque não é movimentado nesta etapa.</span></div>
           </section>
         </section>
         <section class="page-content app-page module-page finance-page" data-page="financeiro" hidden>
@@ -543,11 +551,15 @@
           <button class="modal-close" id="close-modal" type="button" aria-label="Fechar">×</button>
         </div>
         <form id="order-form">
+          <input name="sourceQuoteId" type="hidden" />
+          <p class="form-hint form-full" id="order-source-quote-note" hidden></p>
           <div class="form-grid">
             <label class="form-field form-full" data-client-link-field hidden>Vincular cliente cadastrado<select name="clientSelector" data-client-selector><option value="">Não vincular um cadastro</option></select></label>
             <input name="clientId" type="hidden" />
             <label class="form-field form-full">Nome do cliente<input name="client" type="text" list="client-options" placeholder="Ex.: Maria Silva" required maxlength="90" /><datalist id="client-options"></datalist></label>
             <label class="form-field form-full">Serviço a realizar<input name="service" type="text" list="service-options" placeholder="Ex.: Instalação de câmeras" required maxlength="90" /><datalist id="service-options"></datalist></label>
+            <label class="form-field form-full">Endereço de atendimento<input name="serviceAddress" type="text" placeholder="Rua, número, bairro e cidade" maxlength="150" /></label>
+            <label class="form-field form-full">Técnico responsável<input name="assignedTechnician" type="text" maxlength="120" /></label>
             <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
             <label class="form-field">Valor estimado<input name="value" type="number" min="0" step="0.01" placeholder="0,00" required /></label>
             <label class="form-field form-full">Empresa responsável<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security" selected>Acegua Security</option></select></label>
@@ -613,7 +625,7 @@
     <div class="modal-backdrop" id="order-details-modal" hidden>
       <section class="modal order-details-modal" role="dialog" aria-modal="true" aria-labelledby="order-details-title">
         <div class="modal-heading">
-          <div><span class="modal-kicker" id="order-details-kicker">ATENDIMENTO</span><h2 id="order-details-title">Ordem de serviço</h2><p>Atualize os dados, registre o atendimento e documente cada etapa.</p><div id="order-details-client-link" class="modal-client-profile-link"></div></div>
+          <div><span class="modal-kicker" id="order-details-kicker">ATENDIMENTO</span><h2 id="order-details-title">Ordem de serviço</h2><p>Atualize os dados, registre o atendimento e documente cada etapa.</p><div id="order-details-client-link" class="modal-client-profile-link"></div><div id="order-details-origin-quote" class="modal-client-profile-link" hidden><button class="row-action-text" type="button" id="order-source-quote-button"></button></div></div>
           <button class="modal-close" id="close-order-details" type="button" aria-label="Fechar">×</button>
         </div>
         <form id="order-details-form">
@@ -623,12 +635,25 @@
             <input name="clientId" type="hidden" />
             <label class="form-field form-full">Cliente<input name="client" type="text" required maxlength="90" /></label>
             <label class="form-field form-full">Serviço<input name="service" type="text" required maxlength="90" /></label>
+            <label class="form-field form-full">Endereço de atendimento<input name="serviceAddress" type="text" maxlength="150" /></label>
+            <label class="form-field form-full">Técnico responsável<input name="assignedTechnician" type="text" maxlength="120" /></label>
             <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
             <label class="form-field">Valor estimado<input name="value" type="number" min="0" step="0.01" required /></label>
             <label class="form-field form-full">Empresa responsável<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label>
             <label class="form-field form-full">Status
               <select name="status"><option value="agendada">Agendada</option><option value="andamento">Em andamento</option><option value="orcamento">Orçamento pendente</option><option value="concluida">Concluída</option></select>
             </label>
+            <section class="order-items-section form-full" aria-labelledby="order-items-title">
+              <div class="order-item-heading"><div><h3 id="order-items-title">Itens da ordem</h3><p>O andamento dos itens não encerra a OS automaticamente.</p></div></div>
+              <div id="order-items-summary" class="order-items-summary"></div>
+              <div id="order-item-add-panel" class="order-item-add-panel" hidden>
+                <label class="form-field">Item ativo do catálogo<select id="order-item-catalog-select"><option value="">Selecione um item</option></select></label>
+                <label class="form-field">Quantidade prevista<input id="order-item-planned-quantity" type="number" min="0.001" step="0.001" value="1" /></label>
+                <label class="form-field order-item-add-notes">Observação inicial<input id="order-item-notes" type="text" maxlength="1000" /></label>
+                <button class="button button-secondary" id="add-order-item-button" type="button">Adicionar item</button>
+              </div>
+              <div id="order-items-list" class="order-items-list"></div>
+            </section>
             <label class="form-field form-full">Condição encontrada na chegada<textarea name="arrivalNotes" rows="3" maxlength="1200" placeholder="Registre o problema relatado, o que foi encontrado e as condições do local."></textarea></label>
             <label class="form-field form-full">O que foi necessário / serviço executado<textarea name="workPerformed" rows="4" maxlength="1600" placeholder="Descreva os ajustes, materiais e serviços realizados. Necessário para concluir a ordem."></textarea></label>
             <section class="order-photo-section form-full" aria-labelledby="arrival-photos-title">
@@ -720,14 +745,20 @@
 
     <div class="modal-backdrop" id="catalog-modal" hidden>
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="catalog-modal-title">
-        <div class="modal-heading"><div><span class="modal-kicker">CATÁLOGO DA EMPRESA</span><h2 id="catalog-modal-title">Novo item</h2><p>Cadastre um serviço ou produto para usar nos próximos orçamentos.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
+        <div class="modal-heading"><div><span class="modal-kicker">CATÁLOGO DA EMPRESA</span><h2 id="catalog-modal-title">Novo item</h2><p>Cadastre produtos, materiais e serviços para esta empresa.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
         <form id="catalog-form">
           <input name="id" type="hidden" />
           <div class="form-grid">
             <label class="form-field form-full">Nome do item<input name="name" type="text" placeholder="Ex.: Instalação de câmeras" required maxlength="90" /></label>
-            <label class="form-field">Tipo<select name="kind"><option value="servico">Serviço</option><option value="produto">Produto</option></select></label>
+            <label class="form-field">Tipo<select name="kind" required><option value="servico">Serviço</option><option value="produto">Produto ou equipamento</option><option value="material">Material de instalação</option></select></label>
             <label class="form-field">Categoria<input name="category" type="text" placeholder="Ex.: CFTV" required maxlength="50" /></label>
-            <label class="form-field form-full">Preço base (R$)<input name="price" type="number" min="0" step="0.01" placeholder="0,00" required /></label>
+            <label class="form-field">Empresa<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label>
+            <label class="form-field">Unidade de comercialização<input name="unit" type="text" list="catalog-unit-options" placeholder="un, m, kg, hora..." required maxlength="30" /><datalist id="catalog-unit-options"><option value="un">Unidade</option><option value="m">Metro</option><option value="cm">Centímetro</option><option value="kg">Quilograma</option><option value="g">Grama</option><option value="L">Litro</option><option value="ml">Mililitro</option><option value="h">Hora</option><option value="diária">Diária</option><option value="pacote">Pacote</option><option value="caixa">Caixa</option><option value="par">Par</option><option value="rolo">Rolo</option></datalist></label>
+            <label class="form-field">Custo por unidade (R$)<input name="costPrice" type="number" min="0" step="0.01" placeholder="0,00" required /></label>
+            <label class="form-field">Preço de venda por unidade (R$)<input name="price" type="number" min="0" step="0.01" placeholder="0,00" required /></label>
+            <label class="form-field">Código ou referência<input name="reference" type="text" placeholder="Opcional" maxlength="80" /></label>
+            <label class="form-field">Situação<select name="isActive" required><option value="true">Ativo</option><option value="false">Inativo</option></select></label>
+            <label class="form-field catalog-stock-field">Controla estoque?<select name="tracksStock" required><option value="false">Não</option><option value="true">Sim</option></select></label>
             <label class="form-field form-full">Descrição (opcional)<input name="description" type="text" placeholder="Detalhes para identificar este item" maxlength="160" /></label>
             <label class="form-field form-full file-upload-field">Miniatura (PNG, JPG ou WebP)<input id="catalog-image-input" name="image" type="file" accept="image/png,image/jpeg,image/webp" /><small>Opcional · a imagem será ajustada para o catálogo.</small></label>
             <div class="catalog-image-preview form-full" id="catalog-image-preview" hidden><img id="catalog-image-preview-img" alt="Prévia da miniatura selecionada" /><span>Prévia da miniatura</span><button class="row-action-text" id="remove-catalog-image" type="button">Remover imagem</button></div>

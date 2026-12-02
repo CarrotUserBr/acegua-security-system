@@ -12,14 +12,50 @@ create table if not exists public.clients (
 create table if not exists public.catalog_items (
   id text primary key,
   name text not null,
-  kind text not null check (kind in ('servico', 'produto')),
+  kind text not null check (kind in ('servico', 'produto', 'material')),
   category text not null,
   price numeric(12, 2) not null default 0 check (price >= 0),
+  company text not null default 'acegua_security' check (company in ('cenoura_tech_solutions', 'acegua_security')),
+  unit text not null default 'un' check (length(btrim(unit)) between 1 and 30),
+  cost_price numeric(12, 2) not null default 0 check (cost_price >= 0),
+  reference text not null default '' check (length(reference) <= 80),
+  is_active boolean not null default true,
+  tracks_stock boolean not null default false,
   description text not null default '',
   image text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.catalog_items
+  add column if not exists company text not null default 'acegua_security',
+  add column if not exists unit text not null default 'un',
+  add column if not exists cost_price numeric(12, 2) not null default 0,
+  add column if not exists reference text not null default '',
+  add column if not exists is_active boolean not null default true,
+  add column if not exists tracks_stock boolean not null default false;
+
+alter table public.catalog_items
+  drop constraint if exists catalog_items_kind_check,
+  drop constraint if exists catalog_items_company_check,
+  drop constraint if exists catalog_items_unit_check,
+  drop constraint if exists catalog_items_cost_price_check,
+  drop constraint if exists catalog_items_reference_check,
+  drop constraint if exists catalog_items_stock_type_check;
+
+alter table public.catalog_items
+  add constraint catalog_items_kind_check
+    check (kind in ('servico', 'produto', 'material')),
+  add constraint catalog_items_company_check
+    check (company in ('cenoura_tech_solutions', 'acegua_security')),
+  add constraint catalog_items_unit_check
+    check (length(btrim(unit)) between 1 and 30),
+  add constraint catalog_items_cost_price_check
+    check (cost_price >= 0),
+  add constraint catalog_items_reference_check
+    check (length(reference) <= 80),
+  add constraint catalog_items_stock_type_check
+    check (kind <> 'servico' or not tracks_stock);
 
 create table if not exists public.service_orders (
   id text primary key,
@@ -34,6 +70,9 @@ create table if not exists public.service_orders (
   quote_discount numeric(12, 2) not null default 0 check (quote_discount >= 0),
   quote_validity_days integer not null default 15 check (quote_validity_days between 1 and 365),
   quote_notes text not null default '',
+  source_quote_id text references public.service_orders (id) on delete restrict,
+  service_address text not null default '',
+  assigned_technician text not null default '',
   arrival_notes text not null default '',
   work_performed text not null default '',
   arrival_photos jsonb not null default '[]'::jsonb check (jsonb_typeof(arrival_photos) = 'array'),
@@ -43,12 +82,53 @@ create table if not exists public.service_orders (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.service_order_items (
+  id text primary key,
+  service_order_id text not null references public.service_orders (id) on delete restrict,
+  catalog_item_id text references public.catalog_items (id) on delete set null,
+  source_quote_line_id text,
+  name text not null,
+  description text not null default '',
+  kind text not null check (kind in ('servico', 'produto', 'material')),
+  unit text not null check (length(btrim(unit)) between 1 and 30),
+  planned_quantity numeric(12, 3) not null check (planned_quantity > 0),
+  executed_quantity numeric(12, 3) not null default 0 check (executed_quantity >= 0),
+  status text not null default 'pending'
+    check (status in ('pending', 'in_progress', 'completed', 'not_executed')),
+  notes text not null default '' check (length(notes) <= 1000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (status <> 'completed' or executed_quantity > 0),
+  check (status <> 'not_executed' or executed_quantity = 0)
+);
+
+create unique index if not exists service_order_items_source_quote_line_uidx
+  on public.service_order_items (service_order_id, source_quote_line_id)
+  where source_quote_line_id is not null;
+create index if not exists service_order_items_order_idx
+  on public.service_order_items (service_order_id, created_at);
+
+create table if not exists public.service_order_item_financials (
+  service_order_item_id text primary key
+    references public.service_order_items (id) on delete cascade,
+  cost_unit_price numeric(12, 2) default 0 check (cost_unit_price >= 0),
+  sale_unit_price numeric(12, 2) not null default 0 check (sale_unit_price >= 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.service_order_item_financials
+  alter column cost_unit_price drop not null;
+
 alter table public.service_orders
   add column if not exists client_id text,
   add column if not exists quote_items jsonb not null default '[]'::jsonb check (jsonb_typeof(quote_items) = 'array'),
   add column if not exists quote_discount numeric(12, 2) not null default 0 check (quote_discount >= 0),
   add column if not exists quote_validity_days integer not null default 15 check (quote_validity_days between 1 and 365),
   add column if not exists quote_notes text not null default '',
+  add column if not exists source_quote_id text,
+  add column if not exists service_address text not null default '',
+  add column if not exists assigned_technician text not null default '',
   add column if not exists company text not null default 'acegua_security' check (company in ('cenoura_tech_solutions', 'acegua_security')),
   add column if not exists completion_override_reason text not null default '' check (length(completion_override_reason) <= 500);
 
@@ -68,6 +148,55 @@ begin
   end if;
 end
 $$;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'service_orders_source_quote_id_fkey'
+      and conrelid = 'public.service_orders'::regclass
+  ) then
+    alter table public.service_orders
+      add constraint service_orders_source_quote_id_fkey
+      foreign key (source_quote_id) references public.service_orders (id) on delete restrict;
+  end if;
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'service_orders_source_quote_not_self_check'
+      and conrelid = 'public.service_orders'::regclass
+  ) then
+    alter table public.service_orders
+      add constraint service_orders_source_quote_not_self_check
+      check (source_quote_id is null or source_quote_id <> id);
+  end if;
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'service_orders_service_address_length_check'
+      and conrelid = 'public.service_orders'::regclass
+  ) then
+    alter table public.service_orders
+      add constraint service_orders_service_address_length_check
+      check (length(service_address) <= 150);
+  end if;
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'service_orders_assigned_technician_length_check'
+      and conrelid = 'public.service_orders'::regclass
+  ) then
+    alter table public.service_orders
+      add constraint service_orders_assigned_technician_length_check
+      check (length(assigned_technician) <= 120);
+  end if;
+end
+$$;
+
+create unique index if not exists service_orders_source_quote_uidx
+  on public.service_orders (source_quote_id)
+  where source_quote_id is not null;
 
 do $$
 declare
@@ -93,6 +222,11 @@ begin
   set client_id = unique_client_names.client_id
   from unique_client_names
   where service_order.client_id is null
+    and not exists (
+      select 1
+      from public.service_orders as converted_order
+      where converted_order.source_quote_id = service_order.id
+    )
     and service_order.client collate "C" = unique_client_names.exact_name;
 
   if permission_guard_state = 'O' then
@@ -211,6 +345,7 @@ create index if not exists service_order_completion_overrides_order_idx on publi
 create index if not exists financial_transactions_date_idx on public.financial_transactions (transaction_date desc);
 create index if not exists financial_transactions_order_idx on public.financial_transactions (service_order_id);
 create index if not exists financial_transactions_client_id_idx on public.financial_transactions (client_id);
+create index if not exists catalog_items_company_active_idx on public.catalog_items (company, is_active, kind);
 create unique index if not exists user_profiles_email_lower_idx on public.user_profiles (lower(email));
 
 create or replace function public.set_updated_at()
@@ -223,6 +358,67 @@ begin
 end;
 $$;
 
+create or replace function public.set_service_order_item_updated_at()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+create or replace function public.guard_catalog_item_update()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public, auth
+as $$
+begin
+  if not public.has_permission('finance.view') then
+    if tg_op = 'INSERT' and new.cost_price <> 0 then
+      raise exception using errcode = '42501', message = 'Permission denied: finance.view is required to set item cost.';
+    elsif tg_op = 'UPDATE' and new.cost_price is distinct from old.cost_price then
+      raise exception using errcode = '42501', message = 'Permission denied: finance.view is required to change item cost.';
+    end if;
+  end if;
+
+  if tg_op = 'INSERT' then
+    return new;
+  end if;
+
+  if public.has_permission('catalog.edit') then
+    return new;
+  end if;
+
+  if public.has_permission('catalog.delete')
+    and old.is_active
+    and not new.is_active
+    and (new.id, new.name, new.kind, new.category, new.price, new.description, new.image,
+         new.company, new.unit, new.cost_price, new.reference, new.tracks_stock)
+      is not distinct from
+        (old.id, old.name, old.kind, old.category, old.price, old.description, old.image,
+         old.company, old.unit, old.cost_price, old.reference, old.tracks_stock)
+    and new.created_at is not distinct from old.created_at then
+    return new;
+  end if;
+
+  raise exception using errcode = '42501', message = 'Permission denied: catalog edit';
+end;
+$$;
+
+create or replace function public.prevent_catalog_item_delete()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  raise exception using errcode = '23514', message = 'Catalog items must be deactivated instead of deleted.';
+end;
+$$;
+
 drop trigger if exists clients_set_updated_at on public.clients;
 create trigger clients_set_updated_at before update on public.clients
 for each row execute function public.set_updated_at();
@@ -230,6 +426,22 @@ for each row execute function public.set_updated_at();
 drop trigger if exists catalog_items_set_updated_at on public.catalog_items;
 create trigger catalog_items_set_updated_at before update on public.catalog_items
 for each row execute function public.set_updated_at();
+
+drop trigger if exists catalog_items_permission_guard on public.catalog_items;
+create trigger catalog_items_permission_guard before insert or update on public.catalog_items
+for each row execute function public.guard_catalog_item_update();
+
+drop trigger if exists catalog_items_prevent_delete on public.catalog_items;
+create trigger catalog_items_prevent_delete before delete on public.catalog_items
+for each row execute function public.prevent_catalog_item_delete();
+
+drop trigger if exists service_order_items_set_updated_at on public.service_order_items;
+create trigger service_order_items_set_updated_at before update on public.service_order_items
+for each row execute function public.set_service_order_item_updated_at();
+
+drop trigger if exists service_order_item_financials_set_updated_at on public.service_order_item_financials;
+create trigger service_order_item_financials_set_updated_at before update on public.service_order_item_financials
+for each row execute function public.set_service_order_item_updated_at();
 
 drop trigger if exists service_orders_set_updated_at on public.service_orders;
 create trigger service_orders_set_updated_at before update on public.service_orders
@@ -518,6 +730,364 @@ as $$
         or company_name = any(up.companies)
       )
   );
+$$;
+
+create or replace function public.list_catalog_items()
+returns table (
+  id text, name text, kind text, category text, price numeric, company text,
+  unit text, cost_price numeric, reference text, is_active boolean,
+  tracks_stock boolean, description text, image text,
+  created_at timestamptz, updated_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public, auth, pg_temp
+as $$
+begin
+  if auth.uid() is null or not public.has_permission('catalog.view') then
+    raise exception using errcode = '42501', message = 'Permission denied: catalog.view';
+  end if;
+
+  return query
+  select item.id, item.name, item.kind, item.category, item.price, item.company,
+         item.unit,
+         case when public.has_permission('finance.view') then item.cost_price else null end,
+         item.reference, item.is_active, item.tracks_stock, item.description,
+         item.image, item.created_at, item.updated_at
+  from public.catalog_items item
+  where public.has_company_access(item.company)
+  order by item.name;
+end;
+$$;
+
+create or replace function public.list_service_order_items()
+returns table (
+  id text, service_order_id text, catalog_item_id text, source_quote_line_id text,
+  name text, description text, kind text, unit text, planned_quantity numeric,
+  executed_quantity numeric, status text, notes text, cost_unit_price numeric,
+  sale_unit_price numeric, created_at timestamptz, updated_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public, auth, pg_temp
+as $$
+begin
+  if auth.uid() is null or not public.has_permission('orders.view') then
+    raise exception using errcode = '42501', message = 'Permission denied: orders.view';
+  end if;
+
+  return query
+  select item.id, item.service_order_id, item.catalog_item_id, item.source_quote_line_id,
+         item.name, item.description, item.kind, item.unit, item.planned_quantity,
+         item.executed_quantity, item.status, item.notes,
+         case when public.has_permission('finance.view') then financial.cost_unit_price else null end,
+         case when public.has_permission('finance.view') then financial.sale_unit_price else null end,
+         item.created_at, item.updated_at
+  from public.service_order_items item
+  join public.service_orders service_order on service_order.id = item.service_order_id
+  left join public.service_order_item_financials financial
+    on financial.service_order_item_id = item.id
+  where public.has_company_access(service_order.company)
+  order by item.created_at, item.id;
+end;
+$$;
+
+create or replace function public.add_service_order_item(
+  p_id text, p_service_order_id text, p_catalog_item_id text,
+  p_planned_quantity numeric, p_notes text default ''
+)
+returns text
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_order public.service_orders%rowtype;
+  v_catalog_item public.catalog_items%rowtype;
+  v_existing public.service_order_items%rowtype;
+begin
+  if auth.uid() is null
+    or not public.has_permission('orders.view')
+    or not public.has_permission('orders.edit') then
+    raise exception using errcode = '42501', message = 'Permission denied: orders.edit';
+  end if;
+  if p_id is null or length(btrim(p_id)) = 0
+    or p_planned_quantity is null or p_planned_quantity <= 0
+    or p_planned_quantity > 999999999.999 or p_planned_quantity <> round(p_planned_quantity, 3)
+    or length(coalesce(p_notes, '')) > 1000 then
+    raise exception 'Invalid service order item.';
+  end if;
+
+  select * into v_order from public.service_orders
+  where id = p_service_order_id for update;
+  if not found or not public.has_company_access(v_order.company) then
+    raise exception using errcode = '42501', message = 'Service order is not available.';
+  end if;
+  if v_order.status = 'concluida' then
+    raise exception 'Items cannot be added to a completed service order.';
+  end if;
+  if v_order.source_quote_id is null and jsonb_array_length(v_order.quote_items) > 0 then
+    raise exception 'Items cannot be added to a quote record.';
+  end if;
+
+  select * into v_existing from public.service_order_items where id = p_id;
+  if found then
+    if v_existing.service_order_id <> p_service_order_id
+      or v_existing.catalog_item_id <> p_catalog_item_id then
+      raise exception 'The item request ID has already been used.';
+    end if;
+    return p_id;
+  end if;
+  if not public.has_permission('catalog.view') then
+    raise exception using errcode = '42501', message = 'Permission denied: catalog.view';
+  end if;
+
+  select * into v_catalog_item from public.catalog_items
+  where id = p_catalog_item_id and company = v_order.company and is_active;
+  if not found then
+    raise exception 'The selected active catalog item is not available for this company.';
+  end if;
+
+  insert into public.service_order_items (
+    id, service_order_id, catalog_item_id, name, description, kind, unit,
+    planned_quantity, status, notes
+  ) values (
+    p_id, p_service_order_id, v_catalog_item.id, v_catalog_item.name,
+    v_catalog_item.description, v_catalog_item.kind, v_catalog_item.unit,
+    p_planned_quantity, 'pending', coalesce(p_notes, '')
+  );
+  insert into public.service_order_item_financials (
+    service_order_item_id, cost_unit_price, sale_unit_price
+  ) values (p_id, v_catalog_item.cost_price, v_catalog_item.price);
+  return p_id;
+end;
+$$;
+
+create or replace function public.update_service_order_item(
+  p_id text, p_executed_quantity numeric, p_status text, p_notes text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_order public.service_orders%rowtype;
+  v_item public.service_order_items%rowtype;
+begin
+  if auth.uid() is null
+    or not public.has_permission('orders.view')
+    or not public.has_permission('orders.edit') then
+    raise exception using errcode = '42501', message = 'Permission denied: orders.edit';
+  end if;
+  if p_executed_quantity is null or p_executed_quantity < 0
+    or p_executed_quantity > 999999999.999 or p_executed_quantity <> round(p_executed_quantity, 3)
+    or p_status is null or p_status not in ('pending', 'in_progress', 'completed', 'not_executed')
+    or length(coalesce(p_notes, '')) > 1000 then
+    raise exception 'Invalid service order item progress.';
+  end if;
+  if p_status = 'completed' and p_executed_quantity <= 0 then
+    raise exception 'A completed item must have a positive executed quantity.';
+  end if;
+  if p_status in ('pending', 'not_executed') and p_executed_quantity <> 0 then
+    raise exception 'Pending or unexecuted items must have zero executed quantity.';
+  end if;
+
+  select * into v_item from public.service_order_items where id = p_id for update;
+  if not found then raise exception 'Service order item was not found.'; end if;
+  select * into v_order from public.service_orders where id = v_item.service_order_id;
+  if not found or not public.has_company_access(v_order.company) then
+    raise exception using errcode = '42501', message = 'Service order is not available.';
+  end if;
+  if v_order.status = 'concluida' then
+    raise exception 'Items cannot be changed after the service order is completed.';
+  end if;
+
+  update public.service_order_items
+  set executed_quantity = p_executed_quantity,
+      status = p_status,
+      notes = coalesce(p_notes, '')
+  where id = p_id;
+end;
+$$;
+
+create or replace function public.restore_service_order_item_snapshot(
+  p_id text,
+  p_service_order_id text,
+  p_catalog_item_id text,
+  p_source_quote_line_id text,
+  p_name text,
+  p_description text,
+  p_kind text,
+  p_unit text,
+  p_planned_quantity numeric,
+  p_executed_quantity numeric,
+  p_status text,
+  p_notes text,
+  p_cost_unit_price numeric,
+  p_sale_unit_price numeric
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_order public.service_orders%rowtype;
+  v_catalog_item public.catalog_items%rowtype;
+  v_existing public.service_order_items%rowtype;
+  v_inserted_id text;
+begin
+  if auth.uid() is null
+    or not public.has_permission('orders.view')
+    or not public.has_permission('orders.edit') then
+    raise exception using errcode = '42501', message = 'Permission denied: orders.edit';
+  end if;
+  if p_id is null or length(btrim(p_id)) = 0
+    or p_name is null or length(btrim(p_name)) = 0
+    or p_kind is null or p_kind not in ('servico', 'produto', 'material')
+    or p_unit is null or length(btrim(p_unit)) not between 1 and 30
+    or p_planned_quantity is null or p_planned_quantity <= 0
+    or p_planned_quantity > 999999999.999 or p_planned_quantity <> round(p_planned_quantity, 3)
+    or p_executed_quantity is null or p_executed_quantity < 0
+    or p_executed_quantity > 999999999.999 or p_executed_quantity <> round(p_executed_quantity, 3)
+    or p_status is null or p_status not in ('pending', 'in_progress', 'completed', 'not_executed')
+    or length(coalesce(p_notes, '')) > 1000
+    or p_sale_unit_price is null or p_sale_unit_price < 0
+    or p_sale_unit_price > 9999999999.99 or p_sale_unit_price <> round(p_sale_unit_price, 2)
+    or (p_cost_unit_price is not null and (
+      p_cost_unit_price < 0 or p_cost_unit_price > 9999999999.99
+      or p_cost_unit_price <> round(p_cost_unit_price, 2)
+    ))
+    or (p_status = 'completed' and p_executed_quantity <= 0)
+    or (p_status in ('pending', 'not_executed') and p_executed_quantity <> 0) then
+    raise exception 'Invalid service order item snapshot.';
+  end if;
+
+  select * into v_order from public.service_orders
+  where id = p_service_order_id;
+  if not found or not public.has_company_access(v_order.company) then
+    raise exception using errcode = '42501', message = 'Service order is not available.';
+  end if;
+  if v_order.source_quote_id is null and jsonb_array_length(v_order.quote_items) > 0 then
+    raise exception 'Items cannot be restored to a quote record.';
+  end if;
+
+  select * into v_existing from public.service_order_items where id = p_id;
+  if found then
+    if v_existing.service_order_id <> p_service_order_id then
+      raise exception 'The item snapshot ID already belongs to another order.';
+    end if;
+    return;
+  end if;
+  if p_source_quote_line_id is not null and exists (
+    select 1 from public.service_order_items
+    where service_order_id = p_service_order_id
+      and source_quote_line_id = p_source_quote_line_id
+  ) then
+    return;
+  end if;
+
+  if p_catalog_item_id is not null then
+    select * into v_catalog_item from public.catalog_items
+    where id = p_catalog_item_id and company = v_order.company;
+    if not found then
+      p_catalog_item_id := null;
+    end if;
+  end if;
+
+  insert into public.service_order_items (
+    id, service_order_id, catalog_item_id, source_quote_line_id,
+    name, description, kind, unit, planned_quantity, executed_quantity, status, notes
+  ) values (
+    p_id, p_service_order_id, p_catalog_item_id, p_source_quote_line_id,
+    p_name, coalesce(p_description, ''), p_kind, p_unit,
+    p_planned_quantity, p_executed_quantity, p_status, coalesce(p_notes, '')
+  )
+  on conflict do nothing
+  returning id into v_inserted_id;
+
+  if v_inserted_id is not null then
+    insert into public.service_order_item_financials (
+      service_order_item_id, cost_unit_price, sale_unit_price
+    ) values (
+      v_inserted_id,
+      case when public.has_permission('finance.view') then p_cost_unit_price else null end,
+      p_sale_unit_price
+    );
+  end if;
+end;
+$$;
+
+create or replace function public.materialize_service_order_quote_items()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_quote public.service_orders%rowtype;
+  v_line jsonb;
+  v_index bigint;
+  v_item_id text;
+  v_catalog_id text;
+  v_kind text;
+  v_unit text;
+  v_catalog_item public.catalog_items%rowtype;
+  v_cost numeric(12, 2);
+  v_sale numeric(12, 2);
+  v_quantity numeric(12, 3);
+begin
+  if new.source_quote_id is null then return new; end if;
+  select * into v_quote from public.service_orders where id = new.source_quote_id;
+  if not found then raise exception 'The source quote was not found while creating service order items.'; end if;
+
+  for v_line, v_index in
+    select value, ordinality from jsonb_array_elements(v_quote.quote_items) with ordinality
+  loop
+    v_item_id := 'QUOTE-' || v_quote.id || '-' || v_index::text;
+    v_catalog_id := nullif(v_line ->> 'catalogItemId', '');
+    v_kind := case when v_line ->> 'kind' in ('servico', 'produto', 'material') then v_line ->> 'kind' else 'servico' end;
+    v_unit := case when length(btrim(coalesce(v_line ->> 'unit', ''))) between 1 and 30 then v_line ->> 'unit' else 'un' end;
+    v_cost := 0;
+    v_sale := case when coalesce(v_line ->> 'unitPrice', '') ~ '^[0-9]+([.][0-9]+)?$' then (v_line ->> 'unitPrice')::numeric else 0 end;
+    v_quantity := case when coalesce(v_line ->> 'quantity', '') ~ '^[0-9]+([.][0-9]+)?$' then (v_line ->> 'quantity')::numeric else 1 end;
+    if v_quantity <= 0 then v_quantity := 1; end if;
+
+    if v_catalog_id is not null then
+      select * into v_catalog_item from public.catalog_items where id = v_catalog_id and company = new.company;
+      if not found then
+        v_catalog_id := null;
+      else
+        if coalesce(v_line ->> 'kind', '') not in ('servico', 'produto', 'material') then v_kind := v_catalog_item.kind; end if;
+        if length(btrim(coalesce(v_line ->> 'unit', ''))) not between 1 and 30 then v_unit := v_catalog_item.unit; end if;
+        v_cost := v_catalog_item.cost_price;
+      end if;
+    end if;
+
+    insert into public.service_order_items (
+      id, service_order_id, catalog_item_id, source_quote_line_id, name,
+      description, kind, unit, planned_quantity, executed_quantity, status
+    ) values (
+      v_item_id, new.id, v_catalog_id,
+      coalesce(nullif(v_line ->> 'id', ''), v_quote.id || ':' || v_index::text),
+      coalesce(nullif(v_line ->> 'description', ''), 'Item do orçamento'),
+      coalesce(v_line ->> 'catalogDescription', ''),
+      v_kind, v_unit, v_quantity, 0, 'pending'
+    )
+    on conflict (service_order_id, source_quote_line_id) where source_quote_line_id is not null do nothing;
+
+    if found then
+      insert into public.service_order_item_financials (
+        service_order_item_id, cost_unit_price, sale_unit_price
+      ) values (v_item_id, v_cost, v_sale)
+      on conflict (service_order_item_id) do nothing;
+    end if;
+  end loop;
+  return new;
+end;
 $$;
 
 create or replace function public.permissions_are_subset(candidate jsonb)
@@ -818,6 +1388,91 @@ begin
 end;
 $$;
 
+create or replace function public.guard_service_order_quote_conversion()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_quote public.service_orders%rowtype;
+begin
+  if tg_op = 'INSERT' then
+    if new.source_quote_id is null then
+      return new;
+    end if;
+    if not public.has_permission('orders.view')
+      or not public.has_permission('orders.create')
+      or not public.has_company_access(new.company) then
+      raise exception using errcode = '42501', message = 'Permission denied: quote conversion';
+    end if;
+    if new.client_id is not null and not public.has_permission('clients.view') then
+      raise exception using errcode = '42501', message = 'Permission denied: clients.view is required to preserve the quote client.';
+    end if;
+
+    select * into v_quote
+    from public.service_orders
+    where id = new.source_quote_id
+    for update;
+    if not found
+      or v_quote.status <> 'agendada'
+      or v_quote.source_quote_id is not null
+      or jsonb_array_length(v_quote.quote_items) = 0 then
+      raise exception 'Only an approved quote can be converted into a service order.';
+    end if;
+    if new.status <> 'agendada'
+      or new.client is distinct from v_quote.client
+      or new.client_id is distinct from v_quote.client_id
+      or new.company is distinct from v_quote.company
+      or new.service is distinct from v_quote.service
+      or new.value is distinct from v_quote.value
+      or new.quote_items is distinct from v_quote.quote_items
+      or new.quote_discount is distinct from v_quote.quote_discount
+      or new.quote_validity_days is distinct from v_quote.quote_validity_days
+      or new.quote_notes is distinct from v_quote.quote_notes then
+      raise exception 'The service order must preserve the approved quote data.';
+    end if;
+    return new;
+  end if;
+
+  if tg_op = 'UPDATE' then
+    if old.client_id is not null and new.client_id is null and pg_trigger_depth() > 1 then
+      return new;
+    end if;
+    if old.source_quote_id is distinct from new.source_quote_id then
+      raise exception 'A service order quote link cannot be changed after creation.';
+    end if;
+    if exists (
+      select 1
+      from public.service_orders converted_order
+      where converted_order.source_quote_id = old.id
+    ) then
+      raise exception 'A quote converted to a service order is read-only.';
+    end if;
+    if not public.has_permission('orders.edit')
+      and (new.service_address, new.assigned_technician)
+        is distinct from (old.service_address, old.assigned_technician) then
+      raise exception using errcode = '42501', message = 'Permission denied: order edit';
+    end if;
+    return new;
+  end if;
+
+  if tg_op = 'DELETE' then
+    if old.source_quote_id is not null
+      or exists (
+        select 1
+        from public.service_orders converted_order
+        where converted_order.source_quote_id = old.id
+      ) then
+      raise exception 'A quote conversion and its service order cannot be deleted.';
+    end if;
+    return old;
+  end if;
+
+  return null;
+end;
+$$;
+
 create or replace function public.reject_service_order_override_on_insert()
 returns trigger
 language plpgsql
@@ -883,6 +1538,16 @@ drop trigger if exists service_orders_permission_guard on public.service_orders;
 create trigger service_orders_permission_guard before update on public.service_orders
 for each row execute function public.guard_service_order_update();
 
+drop trigger if exists service_orders_quote_conversion_guard on public.service_orders;
+create trigger service_orders_quote_conversion_guard
+before insert or update or delete on public.service_orders
+for each row execute function public.guard_service_order_quote_conversion();
+
+drop trigger if exists service_orders_materialize_quote_items on public.service_orders;
+create trigger service_orders_materialize_quote_items
+after insert on public.service_orders
+for each row execute function public.materialize_service_order_quote_items();
+
 drop trigger if exists service_orders_client_insert_permission_guard on public.service_orders;
 create trigger service_orders_client_insert_permission_guard before insert on public.service_orders
 for each row execute function public.guard_service_order_client_link();
@@ -897,6 +1562,8 @@ for each row execute function public.record_service_order_completion_override();
 
 alter table public.clients enable row level security;
 alter table public.catalog_items enable row level security;
+alter table public.service_order_items enable row level security;
+alter table public.service_order_item_financials enable row level security;
 alter table public.service_orders enable row level security;
 alter table public.service_order_completion_overrides enable row level security;
 alter table public.financial_transactions enable row level security;
@@ -921,17 +1588,32 @@ for delete to authenticated using (public.has_permission('clients.delete'));
 drop policy if exists "Team members can manage catalog" on public.catalog_items;
 drop policy if exists "Catalog is viewable by permitted team members" on public.catalog_items;
 create policy "Catalog is viewable by permitted team members" on public.catalog_items
-for select to authenticated using (public.has_permission('catalog.view'));
+for select to authenticated using (
+  public.has_permission('catalog.view')
+  and public.has_company_access(company)
+);
 drop policy if exists "Permitted team members can create catalog items" on public.catalog_items;
 create policy "Permitted team members can create catalog items" on public.catalog_items
-for insert to authenticated with check (public.has_permission('catalog.create'));
+for insert to authenticated with check (
+  public.has_permission('catalog.create')
+  and public.has_company_access(company)
+);
 drop policy if exists "Permitted team members can edit catalog items" on public.catalog_items;
 create policy "Permitted team members can edit catalog items" on public.catalog_items
-for update to authenticated using (public.has_permission('catalog.edit'))
-with check (public.has_permission('catalog.edit'));
+for update to authenticated using (
+  (public.has_permission('catalog.edit') or public.has_permission('catalog.delete'))
+  and public.has_company_access(company)
+)
+with check (
+  (public.has_permission('catalog.edit') or public.has_permission('catalog.delete'))
+  and public.has_company_access(company)
+);
 drop policy if exists "Permitted team members can delete catalog items" on public.catalog_items;
 create policy "Permitted team members can delete catalog items" on public.catalog_items
-for delete to authenticated using (public.has_permission('catalog.delete'));
+for delete to authenticated using (
+  public.has_permission('catalog.delete')
+  and public.has_company_access(company)
+);
 
 drop policy if exists "Team members can manage service orders" on public.service_orders;
 drop policy if exists "Orders are viewable by permitted team members" on public.service_orders;
@@ -1070,16 +1752,29 @@ with check (
 revoke all on public.roles, public.user_profiles from anon, authenticated;
 revoke all on public.financial_transactions from anon;
 revoke all on public.service_order_completion_overrides from public, anon, authenticated;
+revoke all on public.service_order_items, public.service_order_item_financials from public, anon, authenticated;
+revoke select on public.catalog_items from public, anon, authenticated;
 grant select, insert, update, delete on public.roles to authenticated;
 grant select, update on public.user_profiles to authenticated;
 grant select on public.roles, public.user_profiles to service_role;
-grant select, insert, update, delete on public.clients, public.catalog_items, public.service_orders to authenticated;
+grant select, insert, update, delete on public.clients, public.service_orders to authenticated;
+grant insert, update, delete on public.catalog_items to authenticated;
 grant select, insert, update, delete on public.financial_transactions to authenticated;
 grant select on public.service_order_completion_overrides to authenticated;
 revoke all on function public.has_permission(text) from public, anon;
 revoke all on function public.is_developer() from public, anon;
 revoke all on function public.has_company_access(text) from public, anon;
 revoke all on function public.guard_service_order_client_link() from public, anon, authenticated;
+revoke all on function public.guard_catalog_item_update() from public, anon, authenticated;
+revoke all on function public.prevent_catalog_item_delete() from public, anon, authenticated;
+revoke all on function public.list_catalog_items() from public, anon;
+revoke all on function public.list_service_order_items() from public, anon;
+revoke all on function public.add_service_order_item(text, text, text, numeric, text) from public, anon;
+revoke all on function public.update_service_order_item(text, numeric, text, text) from public, anon;
+revoke all on function public.restore_service_order_item_snapshot(text, text, text, text, text, text, text, text, numeric, numeric, text, text, numeric, numeric) from public, anon;
+revoke all on function public.materialize_service_order_quote_items() from public, anon, authenticated;
+revoke all on function public.set_service_order_item_updated_at() from public, anon, authenticated;
+revoke all on function public.guard_service_order_quote_conversion() from public, anon, authenticated;
 revoke all on function public.guard_financial_transaction_client_link() from public, anon, authenticated;
 revoke all on function public.reject_service_order_override_on_insert() from public, anon, authenticated;
 revoke all on function public.record_service_order_completion_override() from public, anon, authenticated;
@@ -1093,6 +1788,11 @@ revoke all on function public.create_team_user_profile(uuid, text, text, uuid, t
 grant execute on function public.has_permission(text) to authenticated;
 grant execute on function public.is_developer() to authenticated;
 grant execute on function public.has_company_access(text) to authenticated;
+grant execute on function public.list_catalog_items() to authenticated;
+grant execute on function public.list_service_order_items() to authenticated;
+grant execute on function public.add_service_order_item(text, text, text, numeric, text) to authenticated;
+grant execute on function public.update_service_order_item(text, numeric, text, text) to authenticated;
+grant execute on function public.restore_service_order_item_snapshot(text, text, text, text, text, text, text, text, numeric, numeric, text, text, numeric, numeric) to authenticated;
 grant execute on function public.permissions_are_subset(jsonb) to authenticated;
 grant execute on function public.can_assign_role(uuid) to authenticated;
 grant execute on function public.can_assign_companies(text[], uuid) to authenticated;

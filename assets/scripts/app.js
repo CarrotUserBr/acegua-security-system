@@ -36,7 +36,7 @@ const permissionGroups = [
     ["catalog.view", "Visualizar o catálogo"],
     ["catalog.create", "Cadastrar itens"],
     ["catalog.edit", "Editar itens"],
-    ["catalog.delete", "Excluir itens"],
+    ["catalog.delete", "Inativar itens"],
   ] },
   { title: "Financeiro", permissions: [
     ["finance.view", "Visualizar movimentações financeiras"],
@@ -160,6 +160,8 @@ const elements = {
   orderDetailsModal: document.querySelector("#order-details-modal"),
   orderDetailsForm: document.querySelector("#order-details-form"),
   orderDetailsClientLink: document.querySelector("#order-details-client-link"),
+  orderDetailsOriginQuote: document.querySelector("#order-details-origin-quote"),
+  orderSourceQuoteButton: document.querySelector("#order-source-quote-button"),
   arrivalPhotoInput: document.querySelector("#arrival-photo-input"),
   exitPhotoInput: document.querySelector("#exit-photo-input"),
   arrivalPhotoGrid: document.querySelector("#arrival-photo-grid"),
@@ -167,6 +169,13 @@ const elements = {
   saveOrderDetailsButton: document.querySelector("#save-order-details-button"),
   completeOrderButton: document.querySelector("#complete-order-button"),
   completeOrderOverrideButton: document.querySelector("#complete-order-override-button"),
+  orderItemsList: document.querySelector("#order-items-list"),
+  orderItemsSummary: document.querySelector("#order-items-summary"),
+  orderItemAddPanel: document.querySelector("#order-item-add-panel"),
+  orderItemCatalogSelect: document.querySelector("#order-item-catalog-select"),
+  orderItemPlannedQuantity: document.querySelector("#order-item-planned-quantity"),
+  orderItemNotes: document.querySelector("#order-item-notes"),
+  addOrderItemButton: document.querySelector("#add-order-item-button"),
   completionOverrideModal: document.querySelector("#completion-override-modal"),
   completionOverrideForm: document.querySelector("#completion-override-form"),
   completionOverrideHistory: document.querySelector("#completion-override-history"),
@@ -234,6 +243,7 @@ const elements = {
   catalogForm: document.querySelector("#catalog-form"),
   catalogGrid: document.querySelector("#catalog-grid"),
   catalogSearch: document.querySelector("#catalog-search"),
+  catalogCompanyFilter: document.querySelector("#catalog-company-filter"),
   catalogEmpty: document.querySelector("#catalog-empty"),
   catalogImageInput: document.querySelector("#catalog-image-input"),
   catalogImagePreview: document.querySelector("#catalog-image-preview"),
@@ -280,6 +290,8 @@ const elements = {
 
 let activeFilter = "todas";
 let activeCatalogFilter = "todos";
+let activeCatalogStatus = "ativos";
+let activeCatalogCompany = COMPANY_ACEGUA_SECURITY;
 let agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let agendaSelectedDate = daysFromToday(0);
 let orders = [];
@@ -354,6 +366,12 @@ function syncCompanySelectors() {
     select.value = allowedCompanies.includes(selectedCompany) ? selectedCompany : defaultCompany();
   });
 
+  elements.catalogCompanyFilter.innerHTML = allowedCompanies.map((company) =>
+    `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`
+  ).join("");
+  activeCatalogCompany = allowedCompanies.includes(activeCatalogCompany) ? activeCatalogCompany : defaultCompany();
+  elements.catalogCompanyFilter.value = activeCatalogCompany;
+
   const selectedFilter = elements.financeCompanyFilter.value;
   elements.financeCompanyFilter.innerHTML = '<option value="todas">Todas</option>' + allowedCompanies.map((company) =>
     `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`
@@ -414,6 +432,12 @@ function collectionToCloud(key, record) {
     kind: record.kind,
     category: record.category,
     price: record.price,
+    company: normalizeCompany(record.company),
+    unit: record.unit || "un",
+    ...(hasPermission("finance.view") ? { cost_price: Number(record.costPrice) || 0 } : {}),
+    reference: record.reference || "",
+    is_active: record.isActive !== false,
+    tracks_stock: record.tracksStock === true,
     description: record.description,
     image: record.image || "",
   };
@@ -424,6 +448,7 @@ function orderToCloud(order) {
     id: order.id,
     client: order.client,
     client_id: order.clientId || null,
+    source_quote_id: order.sourceQuoteId || null,
     service: order.service,
     date: order.date,
     value: order.value,
@@ -433,6 +458,8 @@ function orderToCloud(order) {
     quote_discount: Number(order.quoteDiscount) || 0,
     quote_validity_days: Number(order.quoteValidityDays) || 15,
     quote_notes: order.quoteNotes || "",
+    service_address: order.serviceAddress || "",
+    assigned_technician: order.assignedTechnician || "",
     arrival_notes: order.arrivalNotes || "",
     work_performed: order.workPerformed || "",
     arrival_photos: Array.isArray(order.arrivalPhotos) ? order.arrivalPhotos : [],
@@ -446,6 +473,7 @@ function orderFromCloud(record) {
     id: record.id,
     client: record.client,
     clientId: record.client_id || null,
+    sourceQuoteId: record.source_quote_id || null,
     service: record.service,
     date: record.date,
     value: Number(record.value),
@@ -455,11 +483,57 @@ function orderFromCloud(record) {
     quoteDiscount: Number(record.quote_discount) || 0,
     quoteValidityDays: Number(record.quote_validity_days) || 15,
     quoteNotes: record.quote_notes || "",
+    serviceAddress: record.service_address || "",
+    assignedTechnician: record.assigned_technician || "",
     arrivalNotes: record.arrival_notes || "",
     workPerformed: record.work_performed || "",
     arrivalPhotos: Array.isArray(record.arrival_photos) ? record.arrival_photos : [],
     exitPhotos: Array.isArray(record.exit_photos) ? record.exit_photos : [],
     completionOverrideReason: record.completion_override_reason || "",
+    serviceOrderItems: [],
+  };
+}
+
+function serviceOrderItemFromCloud(record) {
+  return {
+    id: record.id,
+    serviceOrderId: record.service_order_id,
+    catalogItemId: record.catalog_item_id || null,
+    sourceQuoteLineId: record.source_quote_line_id || null,
+    name: record.name,
+    description: record.description || "",
+    kind: record.kind,
+    unit: record.unit,
+    plannedQuantity: Number(record.planned_quantity),
+    executedQuantity: Number(record.executed_quantity),
+    status: record.status,
+    notes: record.notes || "",
+    costUnitPrice: record.cost_unit_price === null || record.cost_unit_price === undefined ? null : Number(record.cost_unit_price),
+    saleUnitPrice: record.sale_unit_price === null ? null : Number(record.sale_unit_price),
+    createdAt: record.created_at,
+    updatedAt: record.updated_at,
+  };
+}
+
+function quoteItemToServiceOrderItem(quote, quoteItem, index, serviceOrderId = null, includeCatalogCost = true) {
+  const catalogItem = quoteItem.catalogItemId
+    ? catalogItems.find((item) => item.id === quoteItem.catalogItemId && item.company === quote.company)
+    : null;
+  return {
+    id: `QUOTE-${quote.id}-${index + 1}`,
+    serviceOrderId,
+    catalogItemId: catalogItem ? catalogItem.id : null,
+    sourceQuoteLineId: quoteItem.id || `${quote.id}:${index + 1}`,
+    name: quoteItem.description,
+    description: quoteItem.catalogDescription || (catalogItem && catalogItem.description) || "",
+    kind: quoteItem.kind || (catalogItem && catalogItem.kind) || "servico",
+    unit: quoteItem.unit || (catalogItem && catalogItem.unit) || "un",
+    plannedQuantity: Number(quoteItem.quantity),
+    executedQuantity: 0,
+    status: "pending",
+    notes: "",
+    costUnitPrice: includeCatalogCost && catalogItem ? Number(catalogItem.costPrice) || 0 : null,
+    saleUnitPrice: Number(quoteItem.unitPrice),
   };
 }
 
@@ -561,15 +635,21 @@ function collectionFromCloud(key, record) {
         : {}),
     };
   }
-  return {
+  return normalizeCatalogItem({
     id: record.id,
     name: record.name,
     kind: record.kind,
     category: record.category,
     price: Number(record.price),
+    company: record.company,
+    unit: record.unit || "un",
+    costPrice: Number(record.cost_price) || 0,
+    reference: record.reference || "",
+    isActive: record.is_active !== false,
+    tracksStock: record.tracks_stock === true,
     description: record.description || "",
     image: record.image || "",
-  };
+  });
 }
 
 async function saveCollection(key, records, name, change) {
@@ -614,6 +694,19 @@ function loadOrders() {
   }
 }
 
+function attachLocalQuoteItems() {
+  const quotesById = new Map(orders.filter(isQuoteRecord).map((order) => [order.id, order]));
+  orders = orders.map((order) => {
+    const sourceQuote = order.sourceQuoteId && quotesById.get(order.sourceQuoteId);
+    if (!sourceQuote || order.serviceOrderItems.length) return order;
+    return {
+      ...order,
+      serviceOrderItems: getQuoteItems(sourceQuote).map((item, index) =>
+        quoteItemToServiceOrderItem(sourceQuote, item, index, order.id, false)),
+    };
+  });
+}
+
 async function saveOrders(order, isNew = false) {
   if (cloudMode) {
     try {
@@ -625,7 +718,9 @@ async function saveOrders(order, isNew = false) {
       return true;
     } catch (error) {
       console.error("Não foi possível salvar a ordem de serviço no banco de dados.", error);
-      announce("Não foi possível salvar a ordem no banco de dados.");
+      announce(order.sourceQuoteId
+        ? "Não foi possível gerar a ordem. Verifique se o orçamento já foi convertido e se a migração de conversão está aplicada."
+        : "Não foi possível salvar a ordem no banco de dados.");
       return false;
     }
   }
@@ -646,7 +741,7 @@ async function startServiceOrder(id) {
     return;
   }
   const order = orders.find((item) => item.id === id);
-  if (!order || order.status !== "agendada") return;
+  if (!order || order.status !== "agendada" || isQuoteRecord(order)) return;
 
   const previousOrders = orders;
   const updatedOrder = { ...order, status: "andamento" };
@@ -708,6 +803,19 @@ function normalizeCompany(company) {
     : COMPANY_ACEGUA_SECURITY;
 }
 
+function normalizeCatalogItem(item) {
+  return {
+    ...item,
+    company: normalizeCompany(item.company),
+    unit: String(item.unit || "un"),
+    costPrice: Number(item.costPrice) || 0,
+    price: Number(item.price) || 0,
+    reference: String(item.reference || ""),
+    isActive: typeof item.isActive === "boolean" ? item.isActive : true,
+    tracksStock: item.tracksStock === true,
+  };
+}
+
 function isCompany(company) {
   return Object.prototype.hasOwnProperty.call(companyLabels, company);
 }
@@ -733,7 +841,45 @@ function normalizeFinanceTransaction(transaction) {
 }
 
 function normalizeServiceOrder(order) {
-  return { ...order, clientId: order.clientId || null, company: normalizeCompany(order.company) };
+  return {
+    ...order,
+    clientId: order.clientId || null,
+    sourceQuoteId: order.sourceQuoteId || null,
+    serviceAddress: order.serviceAddress || "",
+    assignedTechnician: order.assignedTechnician || "",
+    serviceOrderItems: Array.isArray(order.serviceOrderItems) ? order.serviceOrderItems : [],
+    company: normalizeCompany(order.company),
+  };
+}
+
+function isQuoteRecord(order) {
+  return Boolean(order
+    && !order.sourceQuoteId
+    && (order.status === "orcamento" || (Array.isArray(order.quoteItems) && order.quoteItems.length > 0)));
+}
+
+function isApprovedQuote(order) {
+  return isQuoteRecord(order) && order.status === "agendada";
+}
+
+function generatedOrderForQuote(quoteId) {
+  return orders.find((order) => order.sourceQuoteId === quoteId) || null;
+}
+
+function isConvertedQuote(order) {
+  return isQuoteRecord(order) && Boolean(generatedOrderForQuote(order.id));
+}
+
+function canConvertQuote(order) {
+  return isApprovedQuote(order)
+    && !generatedOrderForQuote(order.id)
+    && hasPermission("orders.view")
+    && hasPermission("orders.create")
+    && hasCompanyAccess(order.company)
+    && (!order.clientId || (
+      hasPermission("clients.view")
+      && clients.some((client) => client.id === order.clientId)
+    ));
 }
 
 function formatDate(value) {
@@ -757,6 +903,11 @@ function getQuoteItems(order) {
     ? order.quoteItems
       .filter((item) => item && typeof item === "object")
       .map((item) => ({
+        id: String(item.id || ""),
+        catalogItemId: item.catalogItemId || null,
+        catalogDescription: String(item.catalogDescription || ""),
+        kind: item.kind || null,
+        unit: item.unit || null,
         description: String(item.description || "").trim(),
         quantity: Number(item.quantity),
         unitPrice: Number(item.unitPrice),
@@ -788,12 +939,22 @@ function calculateQuoteTotals(items, discount = 0) {
 }
 
 function readQuoteItemsFromForm() {
-  return Array.from(elements.quoteItems.querySelectorAll("[data-quote-item]")).map((row) => ({
-    description: row.querySelector("[data-quote-item-name]").value.trim(),
-    quantity: Number(row.querySelector("[data-quote-item-quantity]").value),
-    unitPrice: Number(row.querySelector("[data-quote-item-price]").value),
-    visible: row.querySelector("[data-quote-item-visible]").checked,
-  }));
+  return Array.from(elements.quoteItems.querySelectorAll("[data-quote-item]")).map((row) => {
+    const catalogItemId = row.querySelector("[data-quote-catalog-id]").value;
+    const catalogItem = catalogItems.find((item) => item.id === catalogItemId
+      && item.company === elements.quoteForm.elements.company.value);
+    return {
+      id: row.dataset.quoteLineId,
+      catalogItemId: catalogItem ? catalogItem.id : null,
+      catalogDescription: catalogItem ? catalogItem.description : "",
+      kind: catalogItem ? catalogItem.kind : null,
+      unit: catalogItem ? catalogItem.unit : null,
+      description: row.querySelector("[data-quote-item-name]").value.trim(),
+      quantity: Number(row.querySelector("[data-quote-item-quantity]").value),
+      unitPrice: Number(row.querySelector("[data-quote-item-price]").value),
+      visible: row.querySelector("[data-quote-item-visible]").checked,
+    };
+  });
 }
 
 function refreshQuoteFormSummary() {
@@ -812,7 +973,11 @@ function addQuoteItemRow(item = {}) {
   const row = document.createElement("div");
   row.className = "quote-item-row";
   row.dataset.quoteItem = "";
+  row.dataset.quoteLineId = item.id || `QL-${createRequestUuid()}`;
   row.innerHTML = `
+    <label class="form-field form-full">Vincular item do catálogo (opcional)
+      <select data-quote-catalog-id>${catalogItemOptionsMarkup(elements.quoteForm.elements.company.value, item.catalogItemId)}</select>
+    </label>
     <label class="form-field quote-item-description">Serviço ou produto
       <input type="text" data-quote-item-name list="quote-catalog-options" value="${escapeHtml(item.description || "")}" maxlength="120" required />
     </label>
@@ -833,9 +998,11 @@ function addQuoteItemRow(item = {}) {
 function getVisibleOrders() {
   const query = elements.search.value.trim().toLocaleLowerCase("pt-BR");
   return orders.filter((order) => {
-    const matchesFilter = activeFilter === "todas"
-      ? order.status !== "orcamento"
-      : order.status === activeFilter;
+    const matchesFilter = activeFilter === "orcamento"
+      ? order.status === "orcamento" || isApprovedQuote(order)
+      : activeFilter === "todas"
+        ? !isQuoteRecord(order)
+        : order.status === activeFilter && !isQuoteRecord(order);
     const searchable = `${order.id} ${order.client} ${order.service} ${companyLabel(order.company)}`.toLocaleLowerCase("pt-BR");
     return matchesFilter && searchable.includes(query);
   });
@@ -844,21 +1011,29 @@ function getVisibleOrders() {
 function renderOrders() {
   const visibleOrders = getVisibleOrders();
   elements.table.innerHTML = visibleOrders.map((order, index) => {
-    const hasQuote = order.status === "orcamento" || (Array.isArray(order.quoteItems) && order.quoteItems.length > 0);
+    const hasQuote = isQuoteRecord(order) || (Array.isArray(order.quoteItems) && order.quoteItems.length > 0);
+    const isQuote = isQuoteRecord(order);
+    const generatedOrder = isQuote ? generatedOrderForQuote(order.id) : null;
     const actions = [
       `<button class="row-action-text order-open-button" type="button" data-open-order="${escapeHtml(order.id)}" aria-label="Abrir ordem ${escapeHtml(order.id)}">Abrir</button>`,
-      order.status === "agendada" && hasPermission("orders.edit")
+      order.status === "agendada" && !isQuote && hasPermission("orders.edit")
         ? `<button class="row-action-text" type="button" data-start-order="${escapeHtml(order.id)}" aria-label="Iniciar serviço da ordem ${escapeHtml(order.id)}">Iniciar serviço</button>`
         : "",
       hasQuote ? `<button class="row-action-text" type="button" data-print-quote="${escapeHtml(order.id)}">PDF</button>` : "",
-      order.status === "orcamento" && hasPermission("orders.edit") ? `<button class="row-action-text" type="button" data-edit-quote="${escapeHtml(order.id)}">Editar orçamento</button>` : "",
-      hasPermission("orders.delete") ? `<button class="row-action-text" type="button" data-delete-order="${escapeHtml(order.id)}" aria-label="Excluir ordem ${escapeHtml(order.id)}">Excluir</button>` : "",
+      order.status === "orcamento" && !generatedOrder && hasPermission("orders.edit") ? `<button class="row-action-text" type="button" data-edit-quote="${escapeHtml(order.id)}">Editar orçamento</button>` : "",
+      isApprovedQuote(order) && generatedOrder
+        ? `<button class="row-action-text" type="button" data-open-order="${escapeHtml(generatedOrder.id)}">OS ${escapeHtml(generatedOrder.id)}</button>`
+        : isApprovedQuote(order) && canConvertQuote(order)
+          ? `<button class="row-action-text" type="button" data-convert-quote="${escapeHtml(order.id)}">Gerar ordem de serviço</button>`
+          : "",
+      !order.sourceQuoteId && !generatedOrder && hasPermission("orders.delete") ? `<button class="row-action-text" type="button" data-delete-order="${escapeHtml(order.id)}" aria-label="Excluir ordem ${escapeHtml(order.id)}">Excluir</button>` : "",
     ].filter(Boolean).join("");
+    const statusLabel = isApprovedQuote(order) ? "Orçamento aprovado" : statusLabels[order.status] || "Indefinido";
     return `<tr>
       <td data-label="Cliente e serviço"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(order.client))}</span><span class="client-info"><strong>${clientProfileLinkMarkup(order.clientId, order.client)}</strong><small>${escapeHtml(order.service)}</small><small class="order-company-label">${escapeHtml(companyLabel(order.company))}</small></span></div></td>
       <td class="order-date" data-label="Data">${escapeHtml(formatDate(order.date))}</td>
       <td class="order-value" data-label="Valor">${escapeHtml(formatCurrency(order.value))}</td>
-      <td data-label="Status"><span class="status-pill ${statusClasses[order.status] || ""}">${escapeHtml(statusLabels[order.status] || "Indefinido")}</span></td>
+      <td data-label="Status"><span class="status-pill ${statusClasses[order.status] || ""}">${escapeHtml(statusLabel)}</span></td>
       <td data-label="Ação"><div class="order-row-actions">${actions}</div></td>
     </tr>`;
   }).join("");
@@ -869,7 +1044,7 @@ function renderOrders() {
     ? visibleOrders.length === 1 ? "orçamento" : "orçamentos"
     : visibleOrders.length === 1 ? "ordem" : "ordens";
   elements.summary.textContent = `Mostrando ${visibleOrders.length} ${recordType}`;
-  elements.countAll.textContent = orders.filter((order) => order.status !== "orcamento").length;
+  elements.countAll.textContent = orders.filter((order) => !isQuoteRecord(order)).length;
   elements.navOpenCount.textContent = orders.filter((order) => order.status === "andamento" || order.status === "agendada").length;
   renderStats();
   renderSchedule();
@@ -877,9 +1052,9 @@ function renderOrders() {
 }
 
 function renderStats() {
-  const count = (status) => orders.filter((order) => order.status === status).length;
+  const count = (status) => orders.filter((order) => order.status === status && !isConvertedQuote(order)).length;
   const today = daysFromToday(0);
-  const activeOrders = orders.filter((order) => order.status !== "concluida" && order.status !== "orcamento");
+  const activeOrders = orders.filter((order) => order.status !== "concluida" && order.status !== "orcamento" && !isConvertedQuote(order));
   document.querySelector("#stat-progress").textContent = count("andamento");
   document.querySelector("#stat-scheduled").textContent = count("agendada");
   document.querySelector("#stat-quotes").textContent = count("orcamento");
@@ -890,7 +1065,7 @@ function renderStats() {
   document.querySelector("#stat-completed").textContent = count("concluida");
   document.querySelector("#stat-clients").textContent = clients.length;
   document.querySelector("#stat-catalog").textContent = catalogItems.length;
-  elements.homeOrdersCount.textContent = orders.filter((order) => order.status !== "orcamento").length;
+  elements.homeOrdersCount.textContent = orders.filter((order) => !isQuoteRecord(order)).length;
   elements.homeQuotesCount.textContent = count("orcamento");
 
   const canViewAnyStats = ["orders.view", "clients.view", "catalog.view"].some(hasPermission);
@@ -908,7 +1083,7 @@ function renderStats() {
 function renderSchedule() {
   const today = daysFromToday(0);
   const activeOrders = orders
-    .filter((order) => order.status !== "concluida" && order.status !== "orcamento")
+    .filter((order) => order.status !== "concluida" && order.status !== "orcamento" && !isConvertedQuote(order))
     .sort((first, second) => first.date.localeCompare(second.date));
   const overdue = activeOrders.filter((order) => order.date < today);
   const todayOrders = activeOrders.filter((order) => order.date === today);
@@ -962,6 +1137,7 @@ function renderAgenda() {
   const gridStart = new Date(year, month, 1 - startOffset);
   const appointments = orders.filter((order) => (
     order.status !== "orcamento"
+    && !isConvertedQuote(order)
     && typeof order.date === "string"
     && /^\d{4}-\d{2}-\d{2}$/.test(order.date)
   ));
@@ -1053,20 +1229,30 @@ function openOrderDetails(order) {
   form.elements.id.value = order.id;
   prepareClientFields(form, order);
   form.elements.service.value = order.service;
+  form.elements.serviceAddress.value = order.serviceAddress || "";
+  form.elements.assignedTechnician.value = order.assignedTechnician || "";
   form.elements.date.value = order.date;
   form.elements.value.value = order.value;
   form.elements.company.value = normalizeCompany(order.company);
+  renderCatalogOptions(form.elements.company.value);
   form.elements.status.value = order.status;
   form.elements.arrivalNotes.value = order.arrivalNotes || "";
   form.elements.workPerformed.value = order.workPerformed || "";
   elements.orderDetailsClientLink.innerHTML = clientProfileLinkMarkup(order.clientId, order.client, { compact: true });
+  const sourceQuote = order.sourceQuoteId
+    ? orders.find((record) => record.id === order.sourceQuoteId && isQuoteRecord(record))
+    : null;
+  elements.orderDetailsOriginQuote.hidden = !sourceQuote || !hasPermission("orders.view");
+  elements.orderSourceQuoteButton.dataset.sourceQuoteId = sourceQuote ? sourceQuote.id : "";
+  elements.orderSourceQuoteButton.textContent = sourceQuote ? `Ver orçamento de origem ${sourceQuote.id}` : "";
   orderPhotoDraft = {
     arrival: Array.isArray(order.arrivalPhotos) ? [...order.arrivalPhotos] : [],
     exit: Array.isArray(order.exitPhotos) ? [...order.exitPhotos] : [],
   };
-  const canEdit = hasPermission("orders.edit");
-  const canComplete = hasPermission("orders.complete");
-  ["client", "clientSelector", "service", "date", "value", "company", "status", "arrivalNotes"].forEach((field) => {
+  const isHistoricalQuote = Boolean(generatedOrderForQuote(order.id));
+  const canEdit = hasPermission("orders.edit") && !isHistoricalQuote;
+  const canComplete = hasPermission("orders.complete") && !isQuoteRecord(order);
+  ["client", "clientSelector", "service", "serviceAddress", "assignedTechnician", "date", "value", "company", "status", "arrivalNotes"].forEach((field) => {
     form.elements[field].disabled = !canEdit;
   });
   form.elements.status.querySelector('option[value="concluida"]').hidden = !canComplete;
@@ -1077,8 +1263,9 @@ function openOrderDetails(order) {
   document.querySelector("#order-details-title").textContent = `Ordem ${order.id}`;
   document.querySelector("#order-details-kicker").textContent = statusLabels[order.status] || "ATENDIMENTO";
   elements.completeOrderButton.hidden = order.status === "concluida" || !canComplete;
-  elements.completeOrderOverrideButton.hidden = order.status === "concluida" || !canCompleteWithException();
+  elements.completeOrderOverrideButton.hidden = order.status === "concluida" || !canComplete || !canCompleteWithException();
   elements.reportOrderFinanceButton.hidden = order.status !== "concluida" || !canComplete;
+  renderServiceOrderItems(order);
   renderCompletionOverrideHistory(order.id);
   renderOrderPhotoGallery("arrival");
   renderOrderPhotoGallery("exit");
@@ -1096,6 +1283,239 @@ function closeOrderDetails() {
   orderPhotoDraft = { arrival: [], exit: [] };
   renderOrderPhotoGallery("arrival");
   renderOrderPhotoGallery("exit");
+}
+
+function itemProgressLabel(status) {
+  return {
+    pending: "Pendente",
+    in_progress: "Em andamento",
+    completed: "Concluído",
+    not_executed: "Não executado",
+  }[status] || "Pendente";
+}
+
+function serviceOrderItemTotals(items) {
+  return items.reduce((totals, item) => {
+    const plannedQuantity = Number(item.plannedQuantity) || 0;
+    const executedQuantity = Number(item.executedQuantity) || 0;
+    const hasCost = item.costUnitPrice !== null && item.costUnitPrice !== undefined && Number.isFinite(Number(item.costUnitPrice));
+    const costUnitPrice = hasCost ? Number(item.costUnitPrice) : 0;
+    const saleUnitPrice = Number(item.saleUnitPrice) || 0;
+    totals.plannedCost += plannedQuantity * costUnitPrice;
+    totals.executedCost += executedQuantity * costUnitPrice;
+    totals.plannedSale += plannedQuantity * saleUnitPrice;
+    totals.executedSale += executedQuantity * saleUnitPrice;
+    totals.itemsWithoutCost += hasCost ? 0 : 1;
+    return totals;
+  }, { plannedCost: 0, executedCost: 0, plannedSale: 0, executedSale: 0, itemsWithoutCost: 0 });
+}
+
+async function loadServiceOrderItems() {
+  if (!cloudMode) return;
+  if (!hasPermission("orders.view")) return;
+  const { data, error } = await supabaseClient.rpc("list_service_order_items");
+  if (error) throw error;
+  attachServiceOrderItems(data);
+}
+
+function attachServiceOrderItems(data) {
+  const itemsByOrder = new Map();
+  data.map(serviceOrderItemFromCloud).forEach((item) => {
+    if (!itemsByOrder.has(item.serviceOrderId)) itemsByOrder.set(item.serviceOrderId, []);
+    itemsByOrder.get(item.serviceOrderId).push(item);
+  });
+  orders = orders.map((order) => ({
+    ...order,
+    serviceOrderItems: itemsByOrder.get(order.id) || [],
+  }));
+}
+
+function renderServiceOrderItems(order) {
+  const items = Array.isArray(order.serviceOrderItems) ? order.serviceOrderItems : [];
+  const canEditItems = hasPermission("orders.edit")
+    && order.status !== "concluida"
+    && !isQuoteRecord(order)
+    && !generatedOrderForQuote(order.id);
+  const canSeeFinancials = hasPermission("finance.view");
+  elements.orderItemAddPanel.hidden = !canEditItems || !hasPermission("catalog.view");
+  elements.orderItemCatalogSelect.innerHTML = `<option value="">Selecione um item ativo da empresa</option>${catalogItems
+    .filter((item) => item.company === order.company && item.isActive && hasCompanyAccess(item.company))
+    .map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.unit)}${item.reference ? ` · ${escapeHtml(item.reference)}` : ""}</option>`)
+    .join("")}`;
+  elements.addOrderItemButton.disabled = elements.orderItemCatalogSelect.options.length <= 1;
+
+  elements.orderItemsList.innerHTML = items.map((item) => `
+    <article class="order-item-card" data-order-item="${escapeHtml(item.id)}">
+      <div class="order-item-heading">
+        <div><h4>${escapeHtml(item.name)}</h4><p>${escapeHtml(item.kind)} · ${escapeHtml(item.unit)} · ${escapeHtml(item.catalogItemId || "Sem vínculo de catálogo")}</p></div>
+        <span class="order-item-status order-item-status-${escapeHtml(item.status)}">${escapeHtml(itemProgressLabel(item.status))}</span>
+      </div>
+      ${item.description ? `<p class="order-item-description">${escapeHtml(item.description)}</p>` : ""}
+      <div class="order-item-fields">
+        <label class="form-field">Previsto (${escapeHtml(item.unit)})<input type="number" value="${Number(item.plannedQuantity)}" disabled /></label>
+        <label class="form-field">Executado / utilizado (${escapeHtml(item.unit)})<input data-item-executed-quantity type="number" min="0" step="0.001" value="${Number(item.executedQuantity)}" ${canEditItems ? "" : "disabled"} /></label>
+        <label class="form-field">Andamento<select data-item-status ${canEditItems ? "" : "disabled"}>
+          ${[
+    ["pending", "Pendente"],
+    ["in_progress", "Em andamento"],
+    ["completed", "Concluído"],
+    ["not_executed", "Não executado"],
+  ].map(([value, label]) => `<option value="${value}"${item.status === value ? " selected" : ""}>${label}</option>`).join("")}
+        </select></label>
+        <label class="form-field order-item-notes-field">Observações<textarea data-item-notes rows="2" maxlength="1000" ${canEditItems ? "" : "disabled"}>${escapeHtml(item.notes || "")}</textarea></label>
+      </div>
+      ${canSeeFinancials ? `<div class="order-item-prices"><span>Custo/un: ${item.costUnitPrice === null || item.costUnitPrice === undefined ? "Não informado" : escapeHtml(formatCurrency(Number(item.costUnitPrice) || 0))}</span><span>Venda/un: ${escapeHtml(formatCurrency(Number(item.saleUnitPrice) || 0))}</span></div>` : ""}
+      ${canEditItems ? `<div class="order-item-actions"><button class="button button-secondary" type="button" data-save-order-item="${escapeHtml(item.id)}">Salvar andamento</button></div>` : ""}
+    </article>
+  `).join("");
+  elements.orderItemsList.querySelector(".order-items-empty")?.remove();
+  if (!items.length) {
+    elements.orderItemsList.insertAdjacentHTML("beforeend", '<p class="order-items-empty">Nenhum item individual registrado nesta OS.</p>');
+  }
+
+  if (!canSeeFinancials) {
+    elements.orderItemsSummary.textContent = "Custos e valores dos itens exigem a permissão finance.view.";
+    return;
+  }
+  const totals = serviceOrderItemTotals(items);
+  const costNote = totals.itemsWithoutCost
+    ? `<span>Custo não informado em ${totals.itemsWithoutCost} item(ns)</span>`
+    : "";
+  elements.orderItemsSummary.innerHTML = `
+    <span>Venda prevista <strong>${escapeHtml(formatCurrency(totals.plannedSale))}</strong></span>
+    <span>Venda executada <strong>${escapeHtml(formatCurrency(totals.executedSale))}</strong></span>
+    <span>Custo previsto <strong>${escapeHtml(formatCurrency(totals.plannedCost))}</strong></span>
+    <span>Custo executado <strong>${escapeHtml(formatCurrency(totals.executedCost))}</strong></span>
+    <span>Diferença previsto/realizado <strong>${escapeHtml(formatCurrency(totals.executedSale - totals.plannedSale))}</strong></span>
+    ${costNote}`;
+}
+
+function incompleteOrderItems(order) {
+  return order.status === "concluida"
+    ? []
+    : (order.serviceOrderItems || []).filter((item) => ["pending", "in_progress"].includes(item.status));
+}
+
+function isValidItemQuantity(quantity, allowZero = false) {
+  return Number.isFinite(quantity)
+    && quantity <= 999999999.999
+    && (allowZero ? quantity >= 0 : quantity > 0)
+    && Math.abs(quantity * 1000 - Math.round(quantity * 1000)) < 0.000001;
+}
+
+function confirmIncompleteOrderItems(order) {
+  const incompleteItems = incompleteOrderItems(order);
+  if (!incompleteItems.length) return true;
+  const names = incompleteItems.slice(0, 3).map((item) => item.name).join(", ");
+  const remaining = incompleteItems.length > 3 ? ` e mais ${incompleteItems.length - 3}` : "";
+  return window.confirm(`Esta OS tem ${incompleteItems.length} item(ns) pendente(s) ou em andamento: ${names}${remaining}. Deseja continuar o encerramento da OS mesmo assim?`);
+}
+
+async function addServiceOrderItem() {
+  const orderId = elements.orderDetailsForm.elements.id.value;
+  const order = orders.find((item) => item.id === orderId);
+  const catalogItem = catalogItems.find((item) => item.id === elements.orderItemCatalogSelect.value);
+  const plannedQuantity = Number(elements.orderItemPlannedQuantity.value);
+  const notes = elements.orderItemNotes.value.trim();
+  if (!order || !catalogItem || !hasPermission("orders.edit") || !hasPermission("catalog.view")
+    || catalogItem.company !== order.company || !catalogItem.isActive || !hasCompanyAccess(catalogItem.company)
+    || !isValidItemQuantity(plannedQuantity)
+    || notes.length > 1000) {
+    announce("Selecione um item ativo desta empresa e informe uma quantidade válida.");
+    return;
+  }
+
+  const itemId = `OSI-${createRequestUuid()}`;
+  try {
+    if (cloudMode) {
+      const { error } = await supabaseClient.rpc("add_service_order_item", {
+        p_id: itemId,
+        p_service_order_id: order.id,
+        p_catalog_item_id: catalogItem.id,
+        p_planned_quantity: plannedQuantity,
+        p_notes: notes,
+      });
+      if (error) throw error;
+      await loadServiceOrderItems();
+    } else {
+      const newItem = {
+        id: itemId,
+        serviceOrderId: order.id,
+        catalogItemId: catalogItem.id,
+        sourceQuoteLineId: null,
+        name: catalogItem.name,
+        description: catalogItem.description || "",
+        kind: catalogItem.kind,
+        unit: catalogItem.unit,
+        plannedQuantity,
+        executedQuantity: 0,
+        status: "pending",
+        notes,
+        costUnitPrice: catalogItem.costPrice,
+        saleUnitPrice: catalogItem.price,
+      };
+      const updatedOrder = { ...order, serviceOrderItems: [...(order.serviceOrderItems || []), newItem] };
+      orders = orders.map((item) => item.id === order.id ? updatedOrder : item);
+      if (!await saveOrders(updatedOrder)) {
+        orders = orders.map((item) => item.id === order.id ? order : item);
+        return;
+      }
+    }
+    elements.orderItemCatalogSelect.value = "";
+    elements.orderItemPlannedQuantity.value = "1";
+    elements.orderItemNotes.value = "";
+    renderServiceOrderItems(orders.find((item) => item.id === order.id));
+    announce(`Item "${catalogItem.name}" adicionado à OS.`);
+  } catch (error) {
+    console.error("Não foi possível adicionar o item à ordem de serviço.", error);
+    announce(error.message || "Não foi possível adicionar o item à OS.");
+  }
+}
+
+async function updateServiceOrderItem(button) {
+  const card = button.closest("[data-order-item]");
+  const itemId = card.dataset.orderItem;
+  const item = (orders.find((order) => order.id === elements.orderDetailsForm.elements.id.value)?.serviceOrderItems || [])
+    .find((entry) => entry.id === itemId);
+  if (!item || !hasPermission("orders.edit")) return;
+  const status = card.querySelector("[data-item-status]").value;
+  const quantity = status === "not_executed" || status === "pending"
+    ? 0
+    : Number(card.querySelector("[data-item-executed-quantity]").value);
+  const notes = card.querySelector("[data-item-notes]").value.trim();
+  if (!isValidItemQuantity(quantity, true) || (status === "completed" && quantity <= 0)) {
+    announce("Informe uma quantidade executada maior que zero para concluir o item.");
+    return;
+  }
+  try {
+    if (cloudMode) {
+      const { error } = await supabaseClient.rpc("update_service_order_item", {
+        p_id: item.id,
+        p_executed_quantity: quantity,
+        p_status: status,
+        p_notes: notes,
+      });
+      if (error) throw error;
+      await loadServiceOrderItems();
+    } else {
+      const order = orders.find((entry) => entry.id === item.serviceOrderId);
+      const updatedItem = { ...item, executedQuantity: quantity, status, notes };
+      const updatedOrder = {
+        ...order,
+        serviceOrderItems: order.serviceOrderItems.map((entry) => entry.id === item.id ? updatedItem : entry),
+      };
+      orders = orders.map((entry) => entry.id === order.id ? updatedOrder : entry);
+      if (!await saveOrders(updatedOrder)) {
+        orders = orders.map((entry) => entry.id === order.id ? order : entry);
+        return;
+      }
+    }
+    renderServiceOrderItems(orders.find((entry) => entry.id === item.serviceOrderId));
+    announce(`Andamento do item "${item.name}" salvo.`);
+  } catch (error) {
+    console.error("Não foi possível salvar o andamento do item da OS.", error);
+    announce(error.message || "Não foi possível salvar o andamento do item.");
+  }
 }
 
 function renderOrderPhotoGallery(type) {
@@ -1190,6 +1610,10 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
     closeOrderDetails();
     return false;
   }
+  if (generatedOrderForQuote(currentOrder.id)) {
+    announce("Este orçamento já foi convertido e permanece somente para consulta.");
+    return false;
+  }
 
   const reason = overrideReason.trim();
   if (isOverride && reason.length < 10) {
@@ -1210,6 +1634,8 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
     client: hasPermission("orders.edit") ? String(formData.get("client")).trim() : currentOrder.client,
     clientId: hasPermission("orders.edit") ? clientIdFromForm(form, currentOrder.clientId) : currentOrder.clientId || null,
     service: hasPermission("orders.edit") ? String(formData.get("service")).trim() : currentOrder.service,
+    serviceAddress: hasPermission("orders.edit") ? String(formData.get("serviceAddress") || "").trim() : currentOrder.serviceAddress || "",
+    assignedTechnician: hasPermission("orders.edit") ? String(formData.get("assignedTechnician") || "").trim() : currentOrder.assignedTechnician || "",
     date: hasPermission("orders.edit") ? String(formData.get("date")) : currentOrder.date,
     value: hasPermission("orders.edit") ? Number(formData.get("value")) : currentOrder.value,
     company: hasPermission("orders.edit") ? normalizeCompany(formData.get("company")) : normalizeCompany(currentOrder.company),
@@ -1573,10 +1999,10 @@ function renderClientProfile(clientId) {
     ? orders.filter((order) => order.clientId === client.id)
     : [];
   const quotes = linkedOrders
-    .filter((order) => order.status === "orcamento")
+    .filter(isQuoteRecord)
     .sort((left, right) => String(right.date || "").localeCompare(String(left.date || "")));
   const serviceOrders = linkedOrders
-    .filter((order) => order.status !== "orcamento")
+    .filter((order) => !isQuoteRecord(order))
     .sort((left, right) => String(right.date || "").localeCompare(String(left.date || "")));
 
   elements.clientProfileOrderSummary.hidden = !canViewOrders;
@@ -1585,12 +2011,12 @@ function renderClientProfile(clientId) {
   elements.clientProfileQuoteCount.textContent = String(quotes.length);
   elements.clientProfileOrderCount.textContent = String(serviceOrders.length);
   elements.clientProfileQuotesList.innerHTML = quotes.map((order) => {
-    const editAction = hasPermission("orders.edit")
+    const editAction = order.status === "orcamento" && hasPermission("orders.edit")
       ? `<button class="row-action-text" type="button" data-client-edit-quote="${escapeHtml(order.id)}">Editar</button>`
       : "";
     return `<li class="client-profile-record">
       <button class="client-profile-record-main" type="button" data-client-open-quote="${escapeHtml(order.id)}" aria-label="Abrir orçamento ${escapeHtml(order.id)}">
-        <span><strong>${escapeHtml(order.service || "Orçamento")}</strong><small>${escapeHtml(order.id)} · ${escapeHtml(formatDate(order.date))}</small></span>
+        <span><strong>${escapeHtml(order.service || "Orçamento")}</strong><small>${escapeHtml(order.id)} · ${escapeHtml(formatDate(order.date))}${isApprovedQuote(order) ? " · Aprovado" : ""}</small></span>
         <strong>${formatCurrency(Number(order.value) || 0)}</strong>
       </button>
       ${editAction ? `<div class="module-row-actions">${editAction}</div>` : ""}
@@ -1661,33 +2087,54 @@ function clearClientProfileData() {
 
 function renderCatalog() {
   const query = elements.catalogSearch.value.trim().toLocaleLowerCase("pt-BR");
-  const visibleItems = catalogItems.filter((item) => {
+  const canSeeFinancials = hasPermission("finance.view");
+  const companyItems = catalogItems.filter((item) => item.company === activeCatalogCompany && hasCompanyAccess(item.company));
+  const visibleItems = companyItems.filter((item) => {
     const matchesType = activeCatalogFilter === "todos" || item.kind === activeCatalogFilter;
-    const searchable = `${item.name} ${item.category} ${item.description}`.toLocaleLowerCase("pt-BR");
-    return matchesType && searchable.includes(query);
+    const matchesStatus = activeCatalogStatus === "todos"
+      || (activeCatalogStatus === "ativos" ? item.isActive : !item.isActive);
+    const searchable = `${item.name} ${item.category} ${item.description} ${item.reference} ${item.unit}`.toLocaleLowerCase("pt-BR");
+    return matchesType && matchesStatus && searchable.includes(query);
   });
 
   elements.catalogGrid.innerHTML = visibleItems.map((item) => {
-    const itemType = item.kind === "produto" ? "Produto" : "Serviço";
+    const itemType = {
+      produto: "Produto / equipamento",
+      material: "Material de instalação",
+      servico: "Serviço",
+    }[item.kind] || "Item";
     const thumbnail = item.image
       ? `<img class="catalog-thumbnail-image" src="${escapeHtml(item.image)}" alt="" loading="lazy" />`
       : `<span class="catalog-placeholder-icon">${catalogIcon(item)}</span>`;
     const actions = [
       hasPermission("catalog.edit") ? `<button class="row-action-text" type="button" data-edit-item="${escapeHtml(item.id)}">Editar</button>` : "",
-      hasPermission("catalog.delete") ? `<button class="row-action-text" type="button" data-delete-item="${escapeHtml(item.id)}" aria-label="Excluir ${escapeHtml(item.name)}">Excluir</button>` : "",
+      item.isActive && hasPermission("catalog.delete")
+        ? `<button class="row-action-text" type="button" data-toggle-catalog-status="${escapeHtml(item.id)}" data-next-active="false">Inativar</button>`
+        : !item.isActive && hasPermission("catalog.edit")
+          ? `<button class="row-action-text" type="button" data-toggle-catalog-status="${escapeHtml(item.id)}" data-next-active="true">Reativar</button>`
+          : "",
     ].filter(Boolean).join("");
-    return `<article class="catalog-card">
-      <div class="catalog-thumbnail ${item.kind === "produto" ? "thumbnail-product" : "thumbnail-service"}">
+    return `<article class="catalog-card${item.isActive ? "" : " catalog-card-inactive"}">
+      <div class="catalog-thumbnail ${item.kind === "servico" ? "thumbnail-service" : "thumbnail-product"}">
         ${thumbnail}
-        <span class="catalog-card-type">${itemType === "Produto" ? "PRODUTO" : "SERVIÇO"}</span>
+        <span class="catalog-card-type">${escapeHtml(itemType)}</span>
         <span class="catalog-card-category">${escapeHtml(item.category)}</span>
       </div>
       <div class="catalog-card-content">
         <span class="catalog-card-id">${escapeHtml(item.id)}</span>
         <h3>${escapeHtml(item.name)}</h3>
         <p>${escapeHtml(item.description || item.category)}</p>
+        <div class="catalog-card-details">
+          <span>${escapeHtml(companyLabel(item.company))}</span>
+          <span>${item.isActive ? "Ativo" : "Inativo"} · ${escapeHtml(item.unit)}</span>
+          ${item.reference ? `<span>Ref.: ${escapeHtml(item.reference)}</span>` : ""}
+          ${item.tracksStock ? "<span>Controla estoque</span>" : ""}
+        </div>
         <div class="catalog-card-footer">
-          <strong>${escapeHtml(formatCurrency(Number(item.price)))}</strong>
+          <div class="catalog-card-prices">
+            ${canSeeFinancials ? `<span>Custo/un <strong>${escapeHtml(formatCurrency(item.costPrice))}</strong></span>` : ""}
+            <span>Venda/un <strong>${escapeHtml(formatCurrency(item.price))}</strong></span>
+          </div>
           ${actions ? `<div class="catalog-card-actions">${actions}</div>` : ""}
         </div>
       </div>
@@ -1697,12 +2144,43 @@ function renderCatalog() {
   elements.catalogEmpty.hidden = visibleItems.length > 0;
   elements.catalogGrid.hidden = visibleItems.length === 0;
   document.querySelector("#catalog-summary").textContent = `Mostrando ${visibleItems.length} ${visibleItems.length === 1 ? "item" : "itens"}`;
-  document.querySelector("#catalog-total").textContent = catalogItems.length;
-  document.querySelector("#catalog-service-total").textContent = catalogItems.filter((item) => item.kind === "servico").length;
-  document.querySelector("#catalog-product-total").textContent = catalogItems.filter((item) => item.kind === "produto").length;
-  elements.homeCatalogCount.textContent = catalogItems.length;
-  document.querySelector("#service-options").innerHTML = catalogItems.filter((item) => item.kind === "servico").map((item) => `<option value="${escapeHtml(item.name)}"></option>`).join("");
+  document.querySelector("#catalog-total").textContent = companyItems.length;
+  document.querySelector("#catalog-service-total").textContent = companyItems.filter((item) => item.kind === "servico").length;
+  document.querySelector("#catalog-product-total").textContent = companyItems.filter((item) => item.kind === "produto").length;
+  document.querySelector("#catalog-material-total").textContent = companyItems.filter((item) => item.kind === "material").length;
+  elements.homeCatalogCount.textContent = companyItems.filter((item) => item.isActive).length;
+  renderCatalogOptions(activeCatalogCompany);
   renderStats();
+}
+
+function renderCatalogOptions(company) {
+  const companyItems = catalogItems.filter((item) => item.company === company && item.isActive && hasCompanyAccess(item.company));
+  document.querySelector("#service-options").innerHTML = companyItems
+    .filter((item) => item.kind === "servico")
+    .map((item) => `<option value="${escapeHtml(item.name)}"></option>`)
+    .join("");
+  elements.quoteCatalogOptions.innerHTML = companyItems
+    .map((item) => `<option value="${escapeHtml(item.name)}"></option>`)
+    .join("");
+  renderQuoteCatalogSelectors(company);
+}
+
+function catalogItemOptionsMarkup(company, selectedId = "") {
+  const items = catalogItems.filter((item) => item.company === company
+    && hasCompanyAccess(item.company)
+    && (item.isActive || item.id === selectedId));
+  return `<option value="">Item manual (sem vínculo)</option>${items.map((item) =>
+    `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.reference || item.id)}${item.isActive ? "" : " · Inativo"}</option>`
+  ).join("")}`;
+}
+
+function renderQuoteCatalogSelectors(company) {
+  elements.quoteItems.querySelectorAll("[data-quote-catalog-id]").forEach((select) => {
+    const selectedItem = catalogItems.find((item) => item.id === select.value);
+    const selectedId = selectedItem && selectedItem.company === company ? selectedItem.id : "";
+    select.innerHTML = catalogItemOptionsMarkup(company, selectedId);
+    select.value = selectedId;
+  });
 }
 
 function canConfirmFinancialEntries() {
@@ -1833,6 +2311,7 @@ function openFinancialClosureModal(orderId, overrideReason = "", totalAmount = n
     announce("Seu cargo não permite informar o encerramento financeiro desta ordem.");
     return;
   }
+  if (!confirmIncompleteOrderItems(order)) return;
   const form = elements.financialClosureForm;
   form.reset();
   form.elements.orderId.value = order.id;
@@ -2483,7 +2962,7 @@ function catalogIcon(item) {
   if (category.includes("acesso")) {
     return '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="11" y="6" width="26" height="36" rx="4"/><circle cx="24" cy="17" r="4"/><path d="M17 31c1-5 13-5 14 0M31 24h1"/></svg>';
   }
-  return item.kind === "produto"
+  return item.kind !== "servico"
     ? '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="m24 6 17 9v18l-17 9-17-9V15l17-9Z"/><path d="m7 15 17 9 17-9M24 24v18M16 11l17 9"/></svg>'
     : '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M28 8a12 12 0 0 0-14 15L7 30a5 5 0 0 0 7 7l7-7A12 12 0 0 0 36 16l-7 7-7-7 6-8Z"/><path d="m10 34 4 4"/></svg>';
 }
@@ -2551,6 +3030,15 @@ function openEntityModal(modal, form, title, record, kind) {
   if (modal === elements.catalogModal) {
     selectedCatalogImage = record && record.image ? record.image : "";
     showCatalogImagePreview(selectedCatalogImage);
+    form.elements.company.value = record ? record.company : defaultCompany();
+    form.elements.isActive.value = String(record ? record.isActive : true);
+    form.elements.tracksStock.value = String(Boolean(record && record.tracksStock));
+    syncCatalogStockField(form);
+    const canViewCatalogCost = hasPermission("finance.view");
+    form.elements.costPrice.value = canViewCatalogCost ? Number(record && record.costPrice || 0).toFixed(2) : "0";
+    form.elements.costPrice.disabled = !canViewCatalogCost;
+    form.elements.costPrice.closest(".form-field").hidden = !canViewCatalogCost;
+    renderCatalogOptions(form.elements.company.value);
   }
   modal.querySelector(".modal-heading h2").textContent = record ? `Editar ${kind}` : `Novo ${kind}`;
   form.querySelector('button[type="submit"]').textContent = record ? `Salvar alterações` : `Salvar ${kind}`;
@@ -2559,10 +3047,21 @@ function openEntityModal(modal, form, title, record, kind) {
   form.elements.name.focus();
 }
 
+function syncCatalogStockField(form) {
+  const isService = form.elements.kind.value === "servico";
+  form.elements.tracksStock.closest(".catalog-stock-field").hidden = isService;
+  if (isService) form.elements.tracksStock.value = "false";
+}
+
 function closeEntityModal(modal, form) {
+  const returnToOrderDetails = modal === elements.quoteModal
+    && modal.classList.contains("is-modal-stack")
+    && !elements.orderDetailsModal.hidden;
   modal.hidden = true;
-  document.body.style.overflow = "";
+  modal.classList.remove("is-modal-stack");
+  document.body.style.overflow = returnToOrderDetails ? "hidden" : "";
   form.reset();
+  if (returnToOrderDetails) elements.orderSourceQuoteButton.focus();
   if (modal === elements.catalogModal) {
     selectedCatalogImage = "";
     showCatalogImagePreview("");
@@ -2859,7 +3358,7 @@ async function loadCloudData(user) {
       ? supabaseClient.from("clients").select("*").order("name", { ascending: true })
       : Promise.resolve({ data: [], error: null }),
     hasPermission("catalog.view")
-      ? supabaseClient.from("catalog_items").select("*").order("name", { ascending: true })
+      ? supabaseClient.rpc("list_catalog_items")
       : Promise.resolve({ data: [], error: null }),
     hasPermission("finance.view")
       ? supabaseClient.from("financial_transactions").select(financialTransactionColumns).order("transaction_date", { ascending: false })
@@ -2884,6 +3383,7 @@ async function loadCloudData(user) {
   completionOverrides = completionOverridesResult.data.map(completionOverrideFromCloud);
   clients = clientsResult.data.map((record) => collectionFromCloud(CLIENT_STORAGE_KEY, record));
   catalogItems = catalogResult.data.map((record) => collectionFromCloud(CATALOG_STORAGE_KEY, record));
+  if (hasPermission("orders.view")) await loadServiceOrderItems();
   financialTransactions = financeResult.data
     .map((record) => collectionFromCloud(FINANCE_STORAGE_KEY, record))
     .map(normalizeFinanceTransaction);
@@ -2940,7 +3440,8 @@ async function initializeApp() {
   if (!projectUrl && !publishableKey) {
     orders = loadOrders();
     clients = loadCollection(CLIENT_STORAGE_KEY, demoClients);
-    catalogItems = loadCollection(CATALOG_STORAGE_KEY, demoCatalog);
+    catalogItems = loadCollection(CATALOG_STORAGE_KEY, demoCatalog).map(normalizeCatalogItem);
+    attachLocalQuoteItems();
     financialTransactions = loadCollection(FINANCE_STORAGE_KEY, []).map(normalizeFinanceTransaction);
     financialDeclarations = loadCollection(FINANCIAL_DECLARATIONS_STORAGE_KEY, []);
     accountsReceivable = loadCollection(RECEIVABLES_STORAGE_KEY, []);
@@ -2951,6 +3452,7 @@ async function initializeApp() {
     elements.cloudSignOut.hidden = true;
     elements.exportLocalData.hidden = false;
     elements.importLocalData.hidden = true;
+    syncCompanySelectors();
     renderOrders();
     renderClients();
     renderCatalog();
@@ -3072,26 +3574,67 @@ function initializePwa() {
   }
 }
 
-function openModal(client = null) {
-  prepareClientFields(elements.form);
-  if (client && clients.some((record) => record.id === client.id)) {
-    elements.form.elements.clientSelector.value = client.id;
-    elements.form.elements.clientSelector.dispatchEvent(new Event("change"));
+function openModal(client = null, quote = null) {
+  if (quote && !canConvertQuote(quote)) {
+    announce(quote.clientId && !hasPermission("clients.view")
+      ? "É necessário ter acesso aos clientes para preservar o vínculo deste orçamento."
+      : "Este orçamento não está aprovado, já gerou uma ordem ou seu cargo não permite a conversão.");
+    return;
   }
-  elements.form.elements.company.value = defaultCompany();
+  const form = elements.form;
+  form.reset();
+  form.querySelectorAll("input, select, textarea").forEach((control) => { control.disabled = false; });
+  prepareClientFields(form, quote);
+  if (client && clients.some((record) => record.id === client.id)) {
+    form.elements.clientSelector.value = client.id;
+    form.elements.clientSelector.dispatchEvent(new Event("change"));
+  }
+  if (quote) {
+    const linkedClient = quote.clientId
+      ? clients.find((record) => record.id === quote.clientId)
+      : null;
+    if (linkedClient) {
+      form.elements.clientSelector.value = linkedClient.id;
+      form.elements.clientSelector.dispatchEvent(new Event("change"));
+    }
+    form.elements.service.value = quote.service;
+    form.elements.date.value = quote.date;
+    form.elements.value.value = Number(quote.value).toFixed(2);
+    form.elements.company.value = normalizeCompany(quote.company);
+    form.elements.status.value = "agendada";
+    form.elements.serviceAddress.value = quote.serviceAddress || linkedClient && linkedClient.address || "";
+    form.elements.assignedTechnician.value = "";
+    form.elements.sourceQuoteId.value = quote.id;
+    const sourceNote = document.querySelector("#order-source-quote-note");
+    sourceNote.textContent = `Orçamento aprovado ${quote.id}. Os itens, valores, condições, cliente e empresa serão copiados sem alterar o histórico.`;
+    sourceNote.hidden = false;
+    ["client", "clientSelector", "service", "value", "company", "status"].forEach((field) => {
+      form.elements[field].disabled = true;
+    });
+  } else {
+    form.elements.sourceQuoteId.value = "";
+    document.querySelector("#order-source-quote-note").hidden = true;
+  }
+  if (!quote) form.elements.company.value = defaultCompany();
+  renderCatalogOptions(form.elements.company.value);
+  form.querySelector('button[type="submit"]').textContent = quote ? "Gerar ordem de serviço" : "Salvar ordem de serviço";
   elements.modal.hidden = false;
   document.body.style.overflow = "hidden";
-  elements.form.elements.client.focus();
+  form.elements.client.focus();
 }
 
 function closeModal() {
   elements.modal.hidden = true;
   document.body.style.overflow = "";
   elements.form.reset();
+  document.querySelector("#order-source-quote-note").hidden = true;
+  elements.form.querySelector('button[type="submit"]').textContent = "Salvar ordem de serviço";
 }
 
 function openQuoteModal(order = null, client = null, readOnly = false) {
-  if (order && (order.status !== "orcamento" || !hasPermission(readOnly ? "orders.view" : "orders.edit"))) return;
+  if (order && (!isQuoteRecord(order)
+    || !hasPermission(readOnly ? "orders.view" : "orders.edit")
+    || (!readOnly && order.status !== "orcamento"))) return;
   if (!order && !hasPermission("orders.create")) return;
 
   const form = elements.quoteForm;
@@ -3107,13 +3650,11 @@ function openQuoteModal(order = null, client = null, readOnly = false) {
   }
   form.elements.date.value = order ? order.date : daysFromToday(0);
   form.elements.company.value = order ? normalizeCompany(order.company) : defaultCompany();
+  renderCatalogOptions(form.elements.company.value);
   form.elements.validityDays.value = order ? Number(order.quoteValidityDays) || 15 : 15;
   form.elements.discount.value = order ? Number(order.quoteDiscount) || 0 : 0;
   form.elements.notes.value = order ? order.quoteNotes || "" : "";
   elements.quoteItems.innerHTML = "";
-  elements.quoteCatalogOptions.innerHTML = catalogItems
-    .map((item) => `<option value="${escapeHtml(item.name)}"></option>`)
-    .join("");
   (order ? getQuoteItems(order) : [{ description: "", quantity: 1, unitPrice: 0, visible: true }])
     .forEach(addQuoteItemRow);
   document.querySelector("#quote-modal-title").textContent = order
@@ -3367,6 +3908,10 @@ document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (!elements.pwaInstallHelpModal.hidden) closePwaInstallHelp();
   if (!elements.modal.hidden) closeModal();
+  if (!elements.quoteModal.hidden && elements.quoteModal.classList.contains("is-modal-stack")) {
+    closeEntityModal(elements.quoteModal, elements.quoteForm);
+    return;
+  }
   if (!elements.quoteModal.hidden) closeEntityModal(elements.quoteModal, elements.quoteForm);
   if (!elements.orderDetailsModal.hidden) closeOrderDetails();
   if (!elements.clientModal.hidden) closeEntityModal(elements.clientModal, elements.clientForm);
@@ -3403,22 +3948,45 @@ elements.form.addEventListener("submit", async (event) => {
     return;
   }
   const formData = new FormData(elements.form);
+  const sourceQuoteId = String(formData.get("sourceQuoteId") || "");
+  const sourceQuote = sourceQuoteId ? orders.find((order) => order.id === sourceQuoteId) : null;
+  if (sourceQuoteId && (!sourceQuote || !canConvertQuote(sourceQuote))) {
+    announce("Este orçamento não está mais disponível para conversão. Atualize os dados e tente novamente.");
+    return;
+  }
+  if (sourceQuote && sourceQuote.clientId && !hasPermission("clients.view")) {
+    announce("É necessário ter acesso aos clientes para preservar o vínculo deste orçamento.");
+    return;
+  }
   const date = String(formData.get("date"));
-  const company = String(formData.get("company") || "");
+  const company = sourceQuote ? normalizeCompany(sourceQuote.company) : String(formData.get("company") || "");
   const newOrder = {
     id: nextRecordId(orders, "AS-"),
-    client: String(formData.get("client")).trim(),
-    clientId: clientIdFromForm(elements.form),
-    service: String(formData.get("service")).trim(),
+    client: sourceQuote ? sourceQuote.client : String(formData.get("client")).trim(),
+    clientId: sourceQuote ? sourceQuote.clientId || null : clientIdFromForm(elements.form),
+    sourceQuoteId: sourceQuote ? sourceQuote.id : null,
+    service: sourceQuote ? sourceQuote.service : String(formData.get("service")).trim(),
+    serviceAddress: String(formData.get("serviceAddress") || "").trim(),
+    assignedTechnician: String(formData.get("assignedTechnician") || "").trim(),
     date,
-    value: Number(formData.get("value")),
+    value: sourceQuote ? Number(sourceQuote.value) : Number(formData.get("value")),
     company,
-    status: String(formData.get("status")),
+    status: sourceQuote ? "agendada" : String(formData.get("status")),
+    quoteItems: sourceQuote ? sourceQuote.quoteItems.map((item) => ({ ...item })) : [],
+    serviceOrderItems: [],
+    quoteDiscount: sourceQuote ? Number(sourceQuote.quoteDiscount) || 0 : 0,
+    quoteValidityDays: sourceQuote ? Number(sourceQuote.quoteValidityDays) || 15 : 15,
+    quoteNotes: sourceQuote ? sourceQuote.quoteNotes || "" : "",
   };
 
   if (!newOrder.client || !newOrder.service || !date || !isCompany(company) || !Number.isFinite(newOrder.value) || newOrder.value < 0) {
     announce("Confira os campos do formulário antes de salvar.");
     return;
+  }
+
+  if (sourceQuote) {
+    newOrder.serviceOrderItems = getQuoteItems(sourceQuote).map((item, index) =>
+      quoteItemToServiceOrderItem(sourceQuote, item, index, newOrder.id));
   }
 
   orders = [newOrder, ...orders];
@@ -3433,7 +4001,24 @@ elements.form.addEventListener("submit", async (event) => {
   elements.search.value = "";
   closeModal();
   renderOrders();
-  announce(`Ordem ${newOrder.id} criada com sucesso.`);
+  if (sourceQuote) {
+    let compositionLoaded = true;
+    if (cloudMode) {
+      try {
+        await loadServiceOrderItems();
+      } catch (error) {
+        compositionLoaded = false;
+        console.error("A ordem foi gerada, mas seus itens não puderam ser carregados.", error);
+      }
+    }
+    const savedOrder = orders.find((order) => order.id === newOrder.id) || newOrder;
+    openOrderDetails(savedOrder);
+    announce(compositionLoaded
+      ? `Ordem ${newOrder.id} gerada a partir do orçamento ${sourceQuote.id}.`
+      : `OS ${newOrder.id} criada, mas seus itens não puderam ser carregados. Atualize a tela para tentar novamente.`);
+  } else {
+    announce(`Ordem ${newOrder.id} criada com sucesso.`);
+  }
 });
 
 document.querySelector("#add-quote-item").addEventListener("click", () => {
@@ -3443,14 +4028,26 @@ document.querySelector("#add-quote-item").addEventListener("click", () => {
 });
 elements.quoteItems.addEventListener("input", refreshQuoteFormSummary);
 elements.quoteItems.addEventListener("change", (event) => {
-  if (event.target.matches("[data-quote-item-name]")) {
-    const itemName = event.target.value.trim().toLocaleLowerCase("pt-BR");
-    const catalogItem = catalogItems.find((item) => item.name.trim().toLocaleLowerCase("pt-BR") === itemName);
+  if (event.target.matches("[data-quote-catalog-id]")) {
+    const row = event.target.closest("[data-quote-item]");
+    const catalogItem = catalogItems.find((item) => item.id === event.target.value
+      && item.company === elements.quoteForm.elements.company.value
+      && item.isActive
+      && hasCompanyAccess(item.company));
     if (catalogItem) {
-      event.target.closest("[data-quote-item]").querySelector("[data-quote-item-price]").value = Number(catalogItem.price).toFixed(2);
+      row.querySelector("[data-quote-item-name]").value = catalogItem.name;
+      row.querySelector("[data-quote-item-price]").value = Number(catalogItem.price).toFixed(2);
     }
   }
   refreshQuoteFormSummary();
+});
+elements.quoteItems.addEventListener("input", (event) => {
+  if (!event.target.matches("[data-quote-item-name]")) return;
+  const row = event.target.closest("[data-quote-item]");
+  const selectedCatalogItem = catalogItems.find((item) => item.id === row.querySelector("[data-quote-catalog-id]").value);
+  if (selectedCatalogItem && selectedCatalogItem.name !== event.target.value) {
+    row.querySelector("[data-quote-catalog-id]").value = "";
+  }
 });
 elements.quoteItems.addEventListener("click", (event) => {
   const removeButton = event.target.closest("[data-remove-quote-item]");
@@ -3561,6 +4158,12 @@ elements.quoteForm.addEventListener("submit", async (event) => {
 });
 
 elements.table.addEventListener("click", async (event) => {
+  const convertButton = event.target.closest("[data-convert-quote]");
+  if (convertButton) {
+    const quote = orders.find((item) => item.id === convertButton.dataset.convertQuote);
+    if (quote) openModal(null, quote);
+    return;
+  }
   const startButton = event.target.closest("[data-start-order]");
   if (startButton) {
     await startServiceOrder(startButton.dataset.startOrder);
@@ -3582,6 +4185,10 @@ elements.table.addEventListener("click", async (event) => {
   if (deleteButton) {
     if (!hasPermission("orders.delete")) return;
     const order = orders.find((item) => item.id === deleteButton.dataset.deleteOrder);
+    if (order && (order.sourceQuoteId || generatedOrderForQuote(order.id))) {
+      announce("O orçamento convertido e sua ordem vinculada são mantidos como histórico.");
+      return;
+    }
     if (!order || !window.confirm(`Excluir a ordem ${order.id}? Esta ação não pode ser desfeita.`)) return;
     const previousOrders = orders;
     orders = orders.filter((item) => item.id !== order.id);
@@ -3599,6 +4206,19 @@ elements.table.addEventListener("click", async (event) => {
 
 document.querySelector("#close-order-details").addEventListener("click", closeOrderDetails);
 document.querySelector("#cancel-order-details").addEventListener("click", closeOrderDetails);
+elements.orderSourceQuoteButton.addEventListener("click", () => {
+  if (!hasPermission("orders.view")) {
+    announce("Seu cargo não permite consultar o orçamento de origem.");
+    return;
+  }
+  const quote = orders.find((item) => item.id === elements.orderSourceQuoteButton.dataset.sourceQuoteId);
+  if (!quote || !isQuoteRecord(quote)) {
+    announce("O orçamento de origem não está mais disponível.");
+    return;
+  }
+  elements.quoteModal.classList.add("is-modal-stack");
+  openQuoteModal(quote, null, true);
+});
 elements.completeOrderOverrideButton.addEventListener("click", openCompletionOverrideModal);
 elements.orderDetailsModal.addEventListener("click", (event) => {
   if (event.target === elements.orderDetailsModal) closeOrderDetails();
@@ -3620,6 +4240,11 @@ elements.completeOrderButton.addEventListener("click", () => {
   const form = elements.orderDetailsForm;
   const totalAmount = hasPermission("orders.edit") ? Number(form.elements.value.value) : null;
   openFinancialClosureModal(form.elements.id.value, "", totalAmount);
+});
+elements.addOrderItemButton.addEventListener("click", addServiceOrderItem);
+elements.orderItemsList.addEventListener("click", async (event) => {
+  const saveButton = event.target.closest("[data-save-order-item]");
+  if (saveButton) await updateServiceOrderItem(saveButton);
 });
 elements.reportOrderFinanceButton.addEventListener("click", () => {
   openFinancialClosureModal(elements.orderDetailsForm.elements.id.value);
@@ -3957,7 +4582,9 @@ elements.exportLocalData.addEventListener("click", () => {
 async function importRecordsToCloud(importedData) {
   const importedOrdersData = importedData.orders || [];
   const importedClients = importedData.clients || [];
-  const importedCatalog = importedData.catalogItems || [];
+  const importedCatalog = Array.isArray(importedData.catalogItems)
+    ? importedData.catalogItems.map(normalizeCatalogItem)
+    : importedData.catalogItems || [];
   const importedTransactions = importedData.financialTransactions || [];
   const importedDeclarations = importedData.financialDeclarations || [];
   const importedReceivables = importedData.accountsReceivable || [];
@@ -3974,6 +4601,24 @@ async function importRecordsToCloud(importedData) {
     .map((order) => order.clientId && importedClientIds.has(order.clientId)
       ? order
       : { ...order, clientId: null });
+  const importedOrderItems = importedOrders.flatMap((order) => {
+    if (!Array.isArray(order.serviceOrderItems)) return [];
+    if (order.serviceOrderItems.some((item) => !item || typeof item !== "object")) {
+      throw new Error(`O arquivo contém uma composição inválida na OS ${order.id}.`);
+    }
+    return order.serviceOrderItems.map((item) => ({ order, item }));
+  });
+  const importedQuotes = new Map(importedOrders.filter((order) => !order.sourceQuoteId).map((order) => [order.id, order]));
+  const convertedOrders = importedOrders.filter((order) => order.sourceQuoteId);
+  const convertedQuoteIds = new Set();
+  convertedOrders.forEach((order) => {
+    const sourceQuote = importedQuotes.get(order.sourceQuoteId);
+    if (!sourceQuote || !isApprovedQuote(sourceQuote) || convertedQuoteIds.has(order.sourceQuoteId)) {
+      throw new Error("O arquivo contém uma OS convertida sem orçamento aprovado correspondente, ou mais de uma conversão para o mesmo orçamento.");
+    }
+    convertedQuoteIds.add(order.sourceQuoteId);
+  });
+  const originalOrders = importedOrders.filter((order) => !order.sourceQuoteId);
   const containsClientLinks = importedOrders.some((order) => order.clientId)
     || importedTransactions.some((record) => {
       const linkedOrder = importedOrders.find((order) => order.id === record.serviceOrderId);
@@ -3985,24 +4630,86 @@ async function importRecordsToCloud(importedData) {
   if (containsClientLinks && !hasPermission("clients.view")) {
     throw new Error("A importação de vínculos com clientes exige a permissão clients.view.");
   }
+  if (importedOrderItems.length && !hasPermission("orders.edit")) {
+    throw new Error("A importação da composição das OS exige a permissão orders.edit.");
+  }
+  if (importedCatalog.some((item) => !hasCompanyAccess(item.company))) {
+    throw new Error("A importação do catálogo contém itens de uma empresa sem acesso para este usuário.");
+  }
+  const preparedImportedOrderItems = importedOrderItems.map(({ order, item }) => {
+    const plannedQuantity = Number(item.plannedQuantity);
+    const executedQuantity = Number(item.executedQuantity);
+    const saleUnitPrice = Number(item.saleUnitPrice);
+    const costUnitPrice = item.costUnitPrice === null || item.costUnitPrice === undefined
+      ? null
+      : Number(item.costUnitPrice);
+    if (typeof item.id !== "string" || !item.id || typeof item.name !== "string" || !item.name
+      || !["servico", "produto", "material"].includes(item.kind)
+      || typeof item.unit !== "string" || !item.unit || item.unit.length > 30 || !isValidItemQuantity(plannedQuantity)
+      || !isValidItemQuantity(executedQuantity, true)
+      || !["pending", "in_progress", "completed", "not_executed"].includes(item.status)
+      || (item.status === "completed" && executedQuantity <= 0)
+      || (item.status === "not_executed" && executedQuantity !== 0)
+      || !Number.isFinite(saleUnitPrice) || saleUnitPrice < 0
+      || (costUnitPrice !== null && (!Number.isFinite(costUnitPrice) || costUnitPrice < 0))
+      || String(item.notes || "").length > 1000) {
+      throw new Error(`O arquivo contém um item inválido na OS ${order.id}.`);
+    }
+    const catalogItem = importedCatalog.find((entry) => entry.id === item.catalogItemId
+      && entry.company === order.company);
+    return {
+      order,
+      item,
+      plannedQuantity,
+      executedQuantity,
+      saleUnitPrice,
+      costUnitPrice,
+      catalogItemId: catalogItem ? catalogItem.id : null,
+    };
+  });
   if (orders.length + clients.length + catalogItems.length + financialTransactions.length > 0) {
     throw new Error("A importação só está disponível quando o banco da equipe está vazio.");
   }
 
   const total = importedOrders.length + importedClients.length + importedCatalog.length + importedTransactions.length;
   if (total === 0) throw new Error("O arquivo não contém cadastros para importar.");
-  if (!window.confirm(`Importar ${importedOrders.length} ordens, ${importedClients.length} clientes, ${importedCatalog.length} itens e ${importedTransactions.length} movimentações financeiras para o banco da equipe?`)) return;
+  if (!window.confirm(`Importar ${importedOrders.length} ordens, ${importedOrderItems.length} itens de OS, ${importedClients.length} clientes, ${importedCatalog.length} itens de catálogo e ${importedTransactions.length} movimentações financeiras para o banco da equipe?`)) return;
 
   if (importedClients.length) {
     const { error } = await supabaseClient.from("clients").insert(importedClients.map((record) => collectionToCloud(CLIENT_STORAGE_KEY, record)));
     if (error) throw error;
   }
-  if (importedOrders.length) {
-    const { error } = await supabaseClient.from("service_orders").insert(importedOrders.map(orderToCloud));
-    if (error) throw error;
-  }
   if (importedCatalog.length) {
     const { error } = await supabaseClient.from("catalog_items").insert(importedCatalog.map((record) => collectionToCloud(CATALOG_STORAGE_KEY, record)));
+    if (error) throw error;
+  }
+  if (importedOrders.length) {
+    if (originalOrders.length) {
+      const { error } = await supabaseClient.from("service_orders").insert(originalOrders.map(orderToCloud));
+      if (error) throw error;
+    }
+    if (convertedOrders.length) {
+      const { error } = await supabaseClient.from("service_orders").insert(convertedOrders.map(orderToCloud));
+      if (error) throw error;
+    }
+  }
+  for (const snapshot of preparedImportedOrderItems) {
+    const { error } = await supabaseClient.rpc("restore_service_order_item_snapshot", {
+      p_id: snapshot.item.id,
+      p_service_order_id: snapshot.order.id,
+      p_catalog_item_id: snapshot.catalogItemId,
+      p_source_quote_line_id: snapshot.item.sourceQuoteLineId ? String(snapshot.item.sourceQuoteLineId) : null,
+      p_name: snapshot.item.name,
+      p_description: String(snapshot.item.description || ""),
+      p_kind: snapshot.item.kind,
+      p_unit: snapshot.item.unit,
+      p_planned_quantity: snapshot.plannedQuantity,
+      p_executed_quantity: snapshot.executedQuantity,
+      p_status: snapshot.item.status,
+      p_notes: String(snapshot.item.notes || ""),
+      p_cost_unit_price: snapshot.costUnitPrice,
+      p_sale_unit_price: snapshot.saleUnitPrice,
+    });
     if (error) throw error;
   }
   if (importedTransactions.length) {
@@ -4100,13 +4807,13 @@ function navigateToPage(page, activeLink, clientId = null) {
   ordersPage.classList.toggle("quotes-page-mode", isQuotePage);
   ordersPage.querySelector(".page-heading h1").textContent = isQuotePage ? "Orçamentos" : "Ordens de serviço";
   ordersPage.querySelector(".page-heading .heading-copy").textContent = isQuotePage
-    ? "Acompanhe, edite e gere os PDFs das propostas comerciais."
+    ? "Acompanhe as propostas, gere ordens para os orçamentos aprovados e consulte os PDFs."
     : "Consulte e acompanhe os atendimentos da equipe.";
   ordersPage.querySelector(".orders-page-kicker").textContent = isQuotePage ? "PROPOSTAS COMERCIAIS" : "ATENDIMENTOS";
   ordersPanel.classList.toggle("is-quotes-view", isQuotePage);
   ordersPanel.querySelector(".panel-heading h2").textContent = isQuotePage ? "Orçamentos" : "Ordens de serviço";
   ordersPanel.querySelector(".panel-heading p").textContent = isQuotePage
-    ? "Consulte, edite e gere o PDF das propostas comerciais."
+    ? "Consulte propostas, converta orçamentos aprovados e gere PDFs."
     : "Acompanhe os atendimentos da sua equipe.";
   elements.empty.querySelector("strong").textContent = isQuotePage ? "Nenhum orçamento encontrado" : "Nenhuma ordem encontrada";
   elements.empty.querySelector("p").textContent = isQuotePage
@@ -4689,6 +5396,25 @@ document.querySelectorAll("[data-catalog-filter]").forEach((button) => {
   });
 });
 
+document.querySelectorAll("[data-catalog-status]").forEach((button) => {
+  button.addEventListener("click", () => {
+    activeCatalogStatus = button.dataset.catalogStatus;
+    document.querySelectorAll("[data-catalog-status]").forEach((tab) => tab.classList.toggle("is-selected", tab === button));
+    renderCatalog();
+  });
+});
+
+elements.catalogCompanyFilter.addEventListener("change", () => {
+  activeCatalogCompany = elements.catalogCompanyFilter.value;
+  renderCatalog();
+});
+
+elements.catalogForm.elements.kind.addEventListener("change", () => syncCatalogStockField(elements.catalogForm));
+
+[elements.form, elements.orderDetailsForm, elements.quoteForm].forEach((form) => {
+  form.elements.company.addEventListener("change", () => renderCatalogOptions(form.elements.company.value));
+});
+
 elements.clientForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const formData = new FormData(elements.clientForm);
@@ -4732,17 +5458,29 @@ elements.catalogForm.addEventListener("submit", async (event) => {
     announce("Seu cargo não permite esta ação no catálogo.");
     return;
   }
+  const existingItem = existingId ? catalogItems.find((record) => record.id === existingId) : null;
   const item = {
     id: existingId || nextRecordId(catalogItems, "CT-"),
     name: String(formData.get("name")).trim(),
     kind: String(formData.get("kind")),
     category: String(formData.get("category")).trim(),
+    company: String(formData.get("company")),
+    unit: String(formData.get("unit")).trim(),
+    costPrice: hasPermission("finance.view")
+      ? Number(formData.get("costPrice"))
+      : Number(existingItem && existingItem.costPrice) || 0,
     price: Number(formData.get("price")),
+    reference: String(formData.get("reference") || "").trim(),
+    isActive: String(formData.get("isActive")) === "true",
+    tracksStock: String(formData.get("tracksStock")) === "true" && String(formData.get("kind")) !== "servico",
     description: String(formData.get("description")).trim(),
     image: selectedCatalogImage,
   };
-  if (!item.name || !item.category || !Number.isFinite(item.price) || item.price < 0) {
-    announce("Confira o nome, a categoria e o preço do item.");
+  if (!item.name || !item.category || !item.unit || item.unit.length > 30 || !isCompany(item.company)
+    || !hasCompanyAccess(item.company) || !["servico", "produto", "material"].includes(item.kind)
+    || !Number.isFinite(item.costPrice) || item.costPrice < 0
+    || !Number.isFinite(item.price) || item.price < 0 || item.reference.length > 80) {
+    announce("Confira o nome, tipo, empresa, unidade, custo e preço do item.");
     return;
   }
 
@@ -4940,25 +5678,28 @@ elements.clientTable.addEventListener("click", async (event) => {
 
 elements.catalogGrid.addEventListener("click", async (event) => {
   const editButton = event.target.closest("[data-edit-item]");
-  const deleteButton = event.target.closest("[data-delete-item]");
+  const statusButton = event.target.closest("[data-toggle-catalog-status]");
   if (editButton) {
     if (!hasPermission("catalog.edit")) return;
     const item = catalogItems.find((record) => record.id === editButton.dataset.editItem);
     if (item) openEntityModal(elements.catalogModal, elements.catalogForm, "item", item, "item");
     return;
   }
-  if (deleteButton) {
-    if (!hasPermission("catalog.delete")) return;
-    const item = catalogItems.find((record) => record.id === deleteButton.dataset.deleteItem);
-    if (!item || !window.confirm(`Excluir "${item.name}" do catálogo?`)) return;
+  if (statusButton) {
+    const item = catalogItems.find((record) => record.id === statusButton.dataset.toggleCatalogStatus);
+    const nextActive = statusButton.dataset.nextActive === "true";
+    if (!item || !hasCompanyAccess(item.company)
+      || (nextActive ? !hasPermission("catalog.edit") : !hasPermission("catalog.delete"))) return;
+    if (!window.confirm(`${nextActive ? "Reativar" : "Inativar"} "${item.name}"? O item permanecerá no histórico do catálogo.`)) return;
     const previousItems = catalogItems;
-    catalogItems = catalogItems.filter((record) => record.id !== item.id);
-    if (!await saveCollection(CATALOG_STORAGE_KEY, catalogItems, "o catálogo", { deletedId: item.id })) {
+    const updatedItem = { ...item, isActive: nextActive };
+    catalogItems = catalogItems.map((record) => record.id === item.id ? updatedItem : record);
+    if (!await saveCollection(CATALOG_STORAGE_KEY, catalogItems, "o item do catálogo", { record: updatedItem, isUpdate: true })) {
       catalogItems = previousItems;
       return;
     }
     renderCatalog();
-    announce("Item removido do catálogo.");
+    announce(nextActive ? "Item reativado no catálogo." : "Item inativado e preservado no histórico.");
   }
 });
 
