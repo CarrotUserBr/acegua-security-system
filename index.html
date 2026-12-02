@@ -457,7 +457,37 @@
               <div class="finance-company-totals"><span>Receitas <strong id="finance-acegua-income">R$ 0,00</strong></span><span>Despesas <strong id="finance-acegua-expenses">R$ 0,00</strong></span></div>
             </article>
           </section>
-          <section class="finance-note" role="note">Registre receitas somente quando o pagamento for recebido. Concluir uma ordem de serviço não lança receita automaticamente.</section>
+          <section class="finance-note" role="note">Declarações aguardando conferência não entram no caixa. Receitas são contabilizadas somente após confirmação financeira.</section>
+          <section class="panel directory-panel finance-workflow-panel" id="financial-declarations-section">
+            <div class="panel-heading"><div><h2>Conferência financeira das ordens</h2><p id="financial-declarations-summary">Declarações de recebimento e trilha de aprovação.</p></div></div>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table" id="financial-declarations-table">
+                <thead><tr><th>ORDEM</th><th>EMPRESA</th><th>INFORMADO</th><th>SALDO DECLARADO</th><th>RESPONSÁVEL / DATA</th><th>STATUS / AÇÕES</th></tr></thead>
+                <tbody id="financial-declarations-list"></tbody>
+              </table>
+              <div class="empty-state" id="financial-declarations-empty" hidden><strong>Nenhuma declaração financeira</strong><p>As declarações das ordens concluídas aparecerão aqui.</p></div>
+            </div>
+          </section>
+          <section class="panel directory-panel finance-workflow-panel" id="receivables-section">
+            <div class="panel-heading"><div><h2>Contas a receber</h2><p id="receivables-summary">Saldos pendentes vinculados às ordens de serviço.</p></div></div>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table" id="receivables-table">
+                <thead><tr><th>VENCIMENTO</th><th>ORDEM</th><th>EMPRESA</th><th>VALOR TOTAL</th><th>SALDO</th><th>STATUS / AÇÕES</th></tr></thead>
+                <tbody id="receivables-list"></tbody>
+              </table>
+              <div class="empty-state" id="receivables-empty" hidden><strong>Nenhuma conta a receber</strong><p>Saldos aprovados de ordens concluídas aparecerão aqui.</p></div>
+            </div>
+            <div class="finance-payment-history" id="receivable-payments-history">
+              <h3>Pagamentos registrados</h3>
+              <div class="module-table-wrap finance-table-wrap">
+                <table class="module-table finance-table" id="receivable-payments-table">
+                  <thead><tr><th>DATA</th><th>ORDEM</th><th>EMPRESA</th><th>FORMA</th><th>RESPONSÁVEL</th><th>VALOR</th></tr></thead>
+                  <tbody id="receivable-payments-list"></tbody>
+                </table>
+                <div class="empty-state" id="receivable-payments-empty" hidden><strong>Nenhum pagamento futuro registrado</strong><p>Os pagamentos lançados para os saldos aparecerão aqui.</p></div>
+              </div>
+            </div>
+          </section>
           <section class="panel directory-panel">
             <div class="panel-heading finance-panel-heading">
               <div><h2>Movimentações</h2><p id="finance-transaction-count">0 lançamentos no período</p></div>
@@ -474,7 +504,7 @@
               </table>
               <div class="empty-state" id="finance-empty" hidden><span class="empty-icon">◷</span><strong>Nenhuma movimentação neste período</strong><p>Registre uma receita recebida ou uma despesa para começar.</p></div>
             </div>
-            <div class="table-footer"><span>Valores registrados manualmente</span><span class="demo-footnote">Fluxo de caixa · sem lançamentos automáticos</span></div>
+            <div class="table-footer"><span>Movimentações financeiras</span><span class="demo-footnote">Fluxo de caixa · receitas confirmadas e despesas registradas</span></div>
           </section>
         </section>
         <section class="page-content app-page module-page team-page" data-page="equipe" hidden>
@@ -533,7 +563,7 @@
     <div class="modal-backdrop" id="quote-modal" hidden>
       <section class="modal quote-modal" role="dialog" aria-modal="true" aria-labelledby="quote-modal-title">
         <div class="modal-heading">
-          <div><span class="modal-kicker">PROPOSTA COMERCIAL</span><h2 id="quote-modal-title">Novo orçamento</h2><p>Monte os itens, quantidades e valores da proposta.</p></div>
+          <div><span class="modal-kicker">PROPOSTA COMERCIAL</span><h2 id="quote-modal-title">Novo orçamento</h2><p>Monte os itens, quantidades e valores da proposta.</p><div id="quote-modal-client-link" class="modal-client-profile-link"></div></div>
           <button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button>
         </div>
         <form id="quote-form">
@@ -583,7 +613,7 @@
     <div class="modal-backdrop" id="order-details-modal" hidden>
       <section class="modal order-details-modal" role="dialog" aria-modal="true" aria-labelledby="order-details-title">
         <div class="modal-heading">
-          <div><span class="modal-kicker" id="order-details-kicker">ATENDIMENTO</span><h2 id="order-details-title">Ordem de serviço</h2><p>Atualize os dados, registre o atendimento e documente cada etapa.</p></div>
+          <div><span class="modal-kicker" id="order-details-kicker">ATENDIMENTO</span><h2 id="order-details-title">Ordem de serviço</h2><p>Atualize os dados, registre o atendimento e documente cada etapa.</p><div id="order-details-client-link" class="modal-client-profile-link"></div></div>
           <button class="modal-close" id="close-order-details" type="button" aria-label="Fechar">×</button>
         </div>
         <form id="order-details-form">
@@ -616,7 +646,7 @@
           </div>
           <div class="order-details-actions">
             <span class="order-save-note">Relato obrigatório para concluir · fotos opcionais (até 6 por etapa)</span>
-            <div class="form-actions"><button class="button button-secondary" id="cancel-order-details" type="button">Fechar</button><button class="button button-secondary" id="save-order-details-button" type="submit">Salvar alterações</button><button class="button button-secondary" id="complete-order-override-button" type="button" hidden>Concluir com exceção</button><button class="button button-primary" id="complete-order-button" type="button">Concluir ordem</button></div>
+            <div class="form-actions"><button class="button button-secondary" id="cancel-order-details" type="button">Fechar</button><button class="button button-secondary" id="save-order-details-button" type="submit">Salvar alterações</button><button class="button button-secondary" id="report-order-finance-button" type="button" hidden>Informar financeiro</button><button class="button button-secondary" id="complete-order-override-button" type="button" hidden>Concluir com exceção</button><button class="button button-primary" id="complete-order-button" type="button">Concluir ordem</button></div>
           </div>
         </form>
       </section>
@@ -641,6 +671,32 @@
             <button class="button button-secondary" type="button" data-close-completion-override>Cancelar</button>
             <button class="button button-primary" type="submit">Confirmar exceção</button>
           </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="financial-closure-modal" hidden>
+      <section class="modal financial-closure-modal" role="dialog" aria-modal="true" aria-labelledby="financial-closure-title">
+        <div class="modal-heading">
+          <div><span class="modal-kicker">ENCERRAMENTO FINANCEIRO</span><h2 id="financial-closure-title">Situação do pagamento</h2><p id="financial-closure-copy">Informe o valor recebido e as condições combinadas.</p></div>
+          <button class="modal-close" type="button" data-close-financial-closure aria-label="Fechar">×</button>
+        </div>
+        <form id="financial-closure-form">
+          <input name="orderId" type="hidden" />
+          <input name="overrideReason" type="hidden" />
+          <div class="form-grid">
+            <label class="form-field">Valor total do serviço (R$)<input name="totalAmount" type="number" readonly /></label>
+            <label class="form-field">Situação financeira<select name="status" required><option value="">Selecione</option><option value="paid_in_full">Pagamento integral</option><option value="partially_paid">Pagamento parcial</option><option value="unpaid">Pagamento não realizado</option></select></label>
+            <label class="form-field">Valor recebido (R$)<input name="receivedAmount" type="number" min="0" step="0.01" required /></label>
+            <label class="form-field">Saldo pendente (R$)<input name="balanceAmount" type="number" readonly /></label>
+            <label class="form-field">Data do recebimento<input name="receivedDate" type="date" /></label>
+            <label class="form-field">Forma de pagamento<input name="paymentMethod" type="text" maxlength="60" placeholder="Pix, dinheiro, cartão..." /></label>
+            <label class="form-field">Previsão para quitar o saldo<input name="dueDate" type="date" /></label>
+            <label class="form-field form-full">Condições combinadas<textarea name="terms" rows="2" maxlength="1000" placeholder="Parcelamento ou outras condições acordadas."></textarea></label>
+            <label class="form-field form-full">Observações<textarea name="notes" rows="2" maxlength="1000" placeholder="Informações adicionais sobre a declaração."></textarea></label>
+          </div>
+          <p class="financial-closure-notice" id="financial-closure-notice" role="note"></p>
+          <div class="form-actions"><button class="button button-secondary" type="button" data-close-financial-closure>Cancelar</button><button class="button button-primary" type="submit">Salvar situação financeira</button></div>
         </form>
       </section>
     </div>
@@ -683,7 +739,7 @@
 
     <div class="modal-backdrop" id="finance-modal" hidden>
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="finance-modal-title">
-        <div class="modal-heading"><div><span class="modal-kicker">CONTROLE DE CAIXA</span><h2 id="finance-modal-title">Nova movimentação</h2><p>Registre um valor efetivamente recebido ou uma despesa.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
+        <div class="modal-heading"><div><span class="modal-kicker">CONTROLE DE CAIXA</span><h2 id="finance-modal-title">Nova movimentação</h2><p>Registre um valor efetivamente recebido ou uma despesa.</p><div id="finance-modal-client-link" class="modal-client-profile-link"></div></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
         <form id="finance-form">
           <input name="id" type="hidden" />
           <div class="form-grid">
@@ -697,6 +753,48 @@
             <label class="form-field form-full" data-client-link-field hidden>Cliente vinculado (opcional)<select name="clientId" id="finance-client-select" data-client-selector><option value="">Não vincular</option></select></label>
           </div>
           <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar movimentação</button></div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="financial-review-modal" hidden>
+      <section class="modal financial-review-modal" role="dialog" aria-modal="true" aria-labelledby="financial-review-title">
+        <div class="modal-heading"><div><span class="modal-kicker">CONFERÊNCIA FINANCEIRA</span><h2 id="financial-review-title">Revisar declaração</h2><p id="financial-review-copy"></p></div><button class="modal-close" type="button" data-close-financial-review aria-label="Fechar">×</button></div>
+        <form id="financial-review-form">
+          <input name="declarationId" type="hidden" />
+          <div id="financial-review-summary" class="financial-review-summary"></div>
+          <div id="financial-review-approval-fields" class="form-grid">
+            <label class="form-field">Valor confirmado como recebido (R$)<input name="confirmedReceivedAmount" type="number" min="0" step="0.01" required /></label>
+            <label class="form-field">Saldo confirmado (R$)<input name="confirmedBalanceAmount" type="number" readonly /></label>
+            <label class="form-field">Data confirmada<input name="confirmedReceivedDate" type="date" /></label>
+            <label class="form-field">Forma de pagamento confirmada<input name="confirmedPaymentMethod" type="text" maxlength="60" /></label>
+            <label class="form-field form-full">Data prevista para quitar o saldo<input name="confirmedDueDate" type="date" /></label>
+          </div>
+          <label class="form-field financial-review-rejection" id="financial-review-rejection-field" hidden>Motivo da rejeição (mínimo 10 caracteres)
+            <textarea name="rejectionReason" rows="3" minlength="10" maxlength="500"></textarea>
+          </label>
+          <div class="form-actions">
+            <button class="button button-secondary" type="button" data-close-financial-review>Cancelar</button>
+            <button class="button button-secondary" id="confirm-financial-rejection" type="button" hidden>Confirmar rejeição</button>
+            <button class="button button-primary" id="confirm-financial-approval" type="button">Aprovar e contabilizar</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="receivable-payment-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="receivable-payment-title">
+        <div class="modal-heading"><div><span class="modal-kicker">CONTA A RECEBER</span><h2 id="receivable-payment-title">Registrar pagamento</h2><p id="receivable-payment-copy"></p></div><button class="modal-close" type="button" data-close-receivable-payment aria-label="Fechar">×</button></div>
+        <form id="receivable-payment-form">
+          <input name="receivableId" type="hidden" />
+          <input name="requestId" type="hidden" />
+          <label class="form-field">Valor recebido (R$)<input name="amount" type="number" min="0.01" step="0.01" required /></label>
+          <div class="form-grid">
+            <label class="form-field">Data do recebimento<input name="paymentDate" type="date" required /></label>
+            <label class="form-field">Forma de pagamento<input name="paymentMethod" type="text" maxlength="60" required /></label>
+            <label class="form-field form-full">Observações<textarea name="notes" rows="2" maxlength="1000"></textarea></label>
+          </div>
+          <div class="form-actions"><button class="button button-secondary" type="button" data-close-receivable-payment>Cancelar</button><button class="button button-primary" type="submit">Registrar pagamento</button></div>
         </form>
       </section>
     </div>

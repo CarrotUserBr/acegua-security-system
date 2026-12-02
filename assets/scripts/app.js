@@ -2,6 +2,9 @@ const STORAGE_KEY = "acegua-service-orders-v1";
 const CLIENT_STORAGE_KEY = "acegua-clients-v1";
 const CATALOG_STORAGE_KEY = "acegua-catalog-v1";
 const FINANCE_STORAGE_KEY = "acegua-financial-transactions-v1";
+const FINANCIAL_DECLARATIONS_STORAGE_KEY = "acegua-financial-declarations-v1";
+const RECEIVABLES_STORAGE_KEY = "acegua-accounts-receivable-v1";
+const RECEIVABLE_PAYMENTS_STORAGE_KEY = "acegua-receivable-payments-v1";
 const COMPANY_CENOURA_TECH = "cenoura_tech_solutions";
 const COMPANY_ACEGUA_SECURITY = "acegua_security";
 const DEVELOPER_ROLE_ID = "00000000-0000-4000-8000-000000000001";
@@ -149,12 +152,14 @@ const elements = {
   quoteItems: document.querySelector("#quote-items"),
   quoteCatalogOptions: document.querySelector("#quote-catalog-options"),
   quotePrintView: document.querySelector("#quote-print-view"),
+  quoteModalClientLink: document.querySelector("#quote-modal-client-link"),
   quoteSubtotal: document.querySelector("#quote-subtotal"),
   quoteDiscountSummary: document.querySelector("#quote-discount-summary"),
   quoteTotal: document.querySelector("#quote-total"),
   quoteValidationError: document.querySelector("#quote-validation-error"),
   orderDetailsModal: document.querySelector("#order-details-modal"),
   orderDetailsForm: document.querySelector("#order-details-form"),
+  orderDetailsClientLink: document.querySelector("#order-details-client-link"),
   arrivalPhotoInput: document.querySelector("#arrival-photo-input"),
   exitPhotoInput: document.querySelector("#exit-photo-input"),
   arrivalPhotoGrid: document.querySelector("#arrival-photo-grid"),
@@ -166,6 +171,33 @@ const elements = {
   completionOverrideForm: document.querySelector("#completion-override-form"),
   completionOverrideHistory: document.querySelector("#completion-override-history"),
   completionOverrideList: document.querySelector("#completion-override-list"),
+  reportOrderFinanceButton: document.querySelector("#report-order-finance-button"),
+  financialClosureModal: document.querySelector("#financial-closure-modal"),
+  financialClosureForm: document.querySelector("#financial-closure-form"),
+  financialClosureNotice: document.querySelector("#financial-closure-notice"),
+  financialDeclarationsSection: document.querySelector("#financial-declarations-section"),
+  financialDeclarationsList: document.querySelector("#financial-declarations-list"),
+  financialDeclarationsEmpty: document.querySelector("#financial-declarations-empty"),
+  financialDeclarationsTable: document.querySelector("#financial-declarations-table"),
+  financialDeclarationsSummary: document.querySelector("#financial-declarations-summary"),
+  receivablesSection: document.querySelector("#receivables-section"),
+  receivablesList: document.querySelector("#receivables-list"),
+  receivablesEmpty: document.querySelector("#receivables-empty"),
+  receivablesTable: document.querySelector("#receivables-table"),
+  receivablesSummary: document.querySelector("#receivables-summary"),
+  receivablePaymentsHistory: document.querySelector("#receivable-payments-history"),
+  receivablePaymentsList: document.querySelector("#receivable-payments-list"),
+  receivablePaymentsEmpty: document.querySelector("#receivable-payments-empty"),
+  receivablePaymentsTable: document.querySelector("#receivable-payments-table"),
+  financialReviewModal: document.querySelector("#financial-review-modal"),
+  financialReviewForm: document.querySelector("#financial-review-form"),
+  financialReviewSummary: document.querySelector("#financial-review-summary"),
+  financialReviewApprovalFields: document.querySelector("#financial-review-approval-fields"),
+  financialReviewRejectionField: document.querySelector("#financial-review-rejection-field"),
+  financialReviewApprovalButton: document.querySelector("#confirm-financial-approval"),
+  financialReviewRejectionButton: document.querySelector("#confirm-financial-rejection"),
+  receivablePaymentModal: document.querySelector("#receivable-payment-modal"),
+  receivablePaymentForm: document.querySelector("#receivable-payment-form"),
   clientModal: document.querySelector("#client-modal"),
   clientForm: document.querySelector("#client-form"),
   clientTable: document.querySelector("#clients-table"),
@@ -222,6 +254,7 @@ const elements = {
   newFinanceButton: document.querySelector("#new-finance-transaction"),
   financeModal: document.querySelector("#finance-modal"),
   financeForm: document.querySelector("#finance-form"),
+  financeModalClientLink: document.querySelector("#finance-modal-client-link"),
   financeOrderField: document.querySelector("#finance-order-field"),
   financeOrderSelect: document.querySelector("#finance-order-select"),
   financeClientSelect: document.querySelector("#finance-client-select"),
@@ -251,14 +284,20 @@ let agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let agendaSelectedDate = daysFromToday(0);
 let orders = [];
 let completionOverrides = [];
+let financialDeclarations = [];
+let accountsReceivable = [];
+let receivablePayments = [];
 let clients = [];
 let activeClientProfileId = null;
+let clientProfileReturnState = null;
 let catalogItems = [];
 let financialTransactions = [];
 let orderPhotoDraft = { arrival: [], exit: [] };
 let selectedCatalogImage = "";
 let quoteModalReadOnly = false;
 let financeModalReadOnly = false;
+let pendingFinancialCompletion = null;
+let financialReviewDecision = "approved";
 let supabaseClient = null;
 let cloudMode = false;
 let currentAuthUser = null;
@@ -430,6 +469,68 @@ function completionOverrideFromCloud(record) {
     actorName: record.actor_name,
     reason: record.reason,
     skippedRequirements: Array.isArray(record.skipped_requirements) ? record.skipped_requirements : [],
+    createdAt: record.created_at,
+  };
+}
+
+function financialDeclarationFromCloud(record) {
+  return {
+    id: String(record.id),
+    serviceOrderId: record.service_order_id || "",
+    serviceOrderReference: record.service_order_reference,
+    clientId: record.client_id || null,
+    company: normalizeCompany(record.company),
+    totalAmount: Number(record.total_amount),
+    declaredStatus: record.declared_status,
+    declaredReceivedAmount: Number(record.declared_received_amount),
+    declaredBalanceAmount: Number(record.declared_balance_amount),
+    declaredReceivedDate: record.declared_received_date || "",
+    declaredPaymentMethod: record.declared_payment_method || "",
+    declaredDueDate: record.declared_due_date || "",
+    declaredTerms: record.declared_terms || "",
+    declaredNotes: record.declared_notes || "",
+    status: record.status,
+    reportedByName: record.reported_by_name,
+    reportedAt: record.reported_at,
+    reviewedByName: record.reviewed_by_name || "",
+    reviewedAt: record.reviewed_at || "",
+    rejectionReason: record.rejection_reason || "",
+    confirmedReceivedAmount: record.confirmed_received_amount === null ? null : Number(record.confirmed_received_amount),
+    confirmedBalanceAmount: record.confirmed_balance_amount === null ? null : Number(record.confirmed_balance_amount),
+    confirmedReceivedDate: record.confirmed_received_date || "",
+    confirmedPaymentMethod: record.confirmed_payment_method || "",
+    confirmedDueDate: record.confirmed_due_date || "",
+  };
+}
+
+function receivableFromCloud(record) {
+  return {
+    id: String(record.id),
+    declarationId: String(record.declaration_id),
+    serviceOrderId: record.service_order_id || "",
+    serviceOrderReference: record.service_order_reference,
+    clientId: record.client_id || null,
+    company: normalizeCompany(record.company),
+    totalAmount: Number(record.total_amount),
+    initialReceivedAmount: Number(record.initial_received_amount),
+    amountPaid: Number(record.amount_paid),
+    balanceDue: Number(record.balance_due),
+    dueDate: record.due_date || "",
+    terms: record.terms || "",
+    status: record.status,
+    createdAt: record.created_at,
+  };
+}
+
+function receivablePaymentFromCloud(record) {
+  return {
+    id: String(record.id),
+    receivableId: String(record.receivable_id),
+    amount: Number(record.amount),
+    paymentDate: record.payment_date,
+    paymentMethod: record.payment_method,
+    notes: record.notes || "",
+    reportedByName: record.reported_by_name,
     createdAt: record.created_at,
   };
 }
@@ -754,7 +855,7 @@ function renderOrders() {
       hasPermission("orders.delete") ? `<button class="row-action-text" type="button" data-delete-order="${escapeHtml(order.id)}" aria-label="Excluir ordem ${escapeHtml(order.id)}">Excluir</button>` : "",
     ].filter(Boolean).join("");
     return `<tr>
-      <td data-label="Cliente e serviço"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(order.client))}</span><span class="client-info"><strong>${escapeHtml(order.client)}</strong><small>${escapeHtml(order.service)}</small><small class="order-company-label">${escapeHtml(companyLabel(order.company))}</small></span></div></td>
+      <td data-label="Cliente e serviço"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(order.client))}</span><span class="client-info"><strong>${clientProfileLinkMarkup(order.clientId, order.client)}</strong><small>${escapeHtml(order.service)}</small><small class="order-company-label">${escapeHtml(companyLabel(order.company))}</small></span></div></td>
       <td class="order-date" data-label="Data">${escapeHtml(formatDate(order.date))}</td>
       <td class="order-value" data-label="Valor">${escapeHtml(formatCurrency(order.value))}</td>
       <td data-label="Status"><span class="status-pill ${statusClasses[order.status] || ""}">${escapeHtml(statusLabels[order.status] || "Indefinido")}</span></td>
@@ -833,7 +934,7 @@ function renderSchedule() {
     const priorityLabel = isOverdue ? "Atrasada" : isToday ? "Hoje" : "";
     return `<article class="schedule-item${isOverdue ? " is-overdue" : isToday ? " is-today" : ""}">
       <span class="schedule-date${isOverdue ? " is-overdue" : isToday ? " is-today" : ""}"><strong>${date.getDate().toString().padStart(2, "0")}</strong><small>${escapeHtml(dayLabel)}</small></span>
-      <span class="schedule-copy">${priorityLabel ? `<span class="schedule-priority${isOverdue ? " is-overdue" : " is-today"}">${escapeHtml(priorityLabel)}</span>` : ""}<strong>${escapeHtml(order.service)}</strong><span>${escapeHtml(order.client)} · ${escapeHtml(order.id)}</span></span>
+      <span class="schedule-copy">${priorityLabel ? `<span class="schedule-priority${isOverdue ? " is-overdue" : " is-today"}">${escapeHtml(priorityLabel)}</span>` : ""}<strong>${escapeHtml(order.service)}</strong><span>${clientProfileLinkMarkup(order.clientId, order.client)} · ${escapeHtml(order.id)}</span></span>
     </article>`;
   }).join("");
 }
@@ -891,9 +992,12 @@ function renderAgenda() {
     const visibleOrders = dayOrders.slice(0, 3).map((order) => {
       const status = statusClasses[order.status] ? order.status : "agendada";
       const label = `${order.service} · ${order.client} · ${statusLabels[order.status] || "Agendada"}`;
-      return `<button class="agenda-event agenda-event-${status}" type="button" data-agenda-order="${escapeHtml(order.id)}" aria-label="${escapeHtml(label)}">
-        <i class="agenda-event-dot" aria-hidden="true"></i><span class="agenda-event-label">${escapeHtml(order.service)}</span>
-      </button>`;
+      return `<div class="agenda-event-row">
+        <button class="agenda-event agenda-event-${status}" type="button" data-agenda-order="${escapeHtml(order.id)}" aria-label="${escapeHtml(label)}">
+          <i class="agenda-event-dot" aria-hidden="true"></i><span class="agenda-event-label">${escapeHtml(order.service)}</span>
+        </button>
+        ${clientProfileLinkMarkup(order.clientId, order.client, { label: "↗", className: "agenda-event-profile-link", accessibleName: `Abrir ficha central de ${order.client}`, compact: true })}
+      </div>`;
     }).join("");
     const moreCount = dayOrders.length - 3;
     const dateLabel = formatAgendaDate(dateString, { weekday: "long", day: "numeric", month: "long" });
@@ -917,12 +1021,15 @@ function renderAgenda() {
   elements.agendaDayList.innerHTML = selectedOrders.length
     ? selectedOrders.map((order) => {
       const status = statusClasses[order.status] ? order.status : "agendada";
-      return `<button class="agenda-appointment status-${status}" type="button" data-agenda-order="${escapeHtml(order.id)}">
-        <span class="agenda-appointment-status status-${status}">${escapeHtml(statusLabels[order.status] || "Agendada")}</span>
-        <strong>${escapeHtml(order.service)}</strong>
-        <span>${escapeHtml(order.client)}</span>
-        <small>Ordem ${escapeHtml(order.id)}</small>
-      </button>`;
+      return `<div class="agenda-appointment-row">
+        <button class="agenda-appointment status-${status}" type="button" data-agenda-order="${escapeHtml(order.id)}">
+          <span class="agenda-appointment-status status-${status}">${escapeHtml(statusLabels[order.status] || "Agendada")}</span>
+          <strong>${escapeHtml(order.service)}</strong>
+          <span>${escapeHtml(order.client)}</span>
+          <small>Ordem ${escapeHtml(order.id)}</small>
+        </button>
+        ${clientProfileLinkMarkup(order.clientId, order.client, { label: "↗", className: "agenda-appointment-profile-link", accessibleName: `Abrir ficha central de ${order.client}`, compact: true })}
+      </div>`;
     }).join("")
     : '<div class="agenda-empty">Nenhum atendimento nesta data.</div>';
 }
@@ -952,6 +1059,7 @@ function openOrderDetails(order) {
   form.elements.status.value = order.status;
   form.elements.arrivalNotes.value = order.arrivalNotes || "";
   form.elements.workPerformed.value = order.workPerformed || "";
+  elements.orderDetailsClientLink.innerHTML = clientProfileLinkMarkup(order.clientId, order.client, { compact: true });
   orderPhotoDraft = {
     arrival: Array.isArray(order.arrivalPhotos) ? [...order.arrivalPhotos] : [],
     exit: Array.isArray(order.exitPhotos) ? [...order.exitPhotos] : [],
@@ -970,6 +1078,7 @@ function openOrderDetails(order) {
   document.querySelector("#order-details-kicker").textContent = statusLabels[order.status] || "ATENDIMENTO";
   elements.completeOrderButton.hidden = order.status === "concluida" || !canComplete;
   elements.completeOrderOverrideButton.hidden = order.status === "concluida" || !canCompleteWithException();
+  elements.reportOrderFinanceButton.hidden = order.status !== "concluida" || !canComplete;
   renderCompletionOverrideHistory(order.id);
   renderOrderPhotoGallery("arrival");
   renderOrderPhotoGallery("exit");
@@ -1060,7 +1169,7 @@ async function refreshCompletionOverrideHistory() {
   completionOverrides = data.map(completionOverrideFromCloud);
 }
 
-async function saveOrderDetails(markComplete = false, overrideReason = "") {
+async function saveOrderDetails(markComplete = false, overrideReason = "", financialData = null) {
   const isOverride = Boolean(overrideReason);
   if (isOverride && (!markComplete || !canCompleteWithException())) {
     announce("Seu cargo ou usuário não tem permissão para concluir com exceção.");
@@ -1078,7 +1187,6 @@ async function saveOrderDetails(markComplete = false, overrideReason = "") {
   const currentOrder = orders.find((order) => order.id === id);
   if (!currentOrder) {
     announce("Esta ordem não está mais disponível. Atualize a página e tente novamente.");
-    if (isOverride) closeCompletionOverrideModal();
     closeOrderDetails();
     return false;
   }
@@ -1116,15 +1224,20 @@ async function saveOrderDetails(markComplete = false, overrideReason = "") {
         ? currentOrder.completionOverrideReason || ""
         : "",
   };
+  if (!markComplete && currentOrder.status !== "concluida" && updatedOrder.status === "concluida") {
+    openFinancialClosureModal(id, "", updatedOrder.value);
+    return false;
+  }
   const previousOrders = orders;
   orders = orders.map((order) => order.id === id ? updatedOrder : order);
-  if (!await saveOrders(updatedOrder)) {
+  const alreadyCompleted = currentOrder.status === "concluida";
+  if (!alreadyCompleted && !await saveOrders(updatedOrder)) {
     orders = previousOrders;
     return false;
   }
 
   let auditHistoryRefreshed = true;
-  if (isOverride) {
+  if (isOverride && !alreadyCompleted) {
     try {
       await refreshCompletionOverrideHistory();
     } catch (error) {
@@ -1133,16 +1246,48 @@ async function saveOrderDetails(markComplete = false, overrideReason = "") {
     }
   }
 
-  renderOrders();
-  if (isOverride) closeCompletionOverrideModal();
-  closeOrderDetails();
-  if (isOverride) {
-    announce(auditHistoryRefreshed
-      ? `Ordem ${id} concluída com exceção. A justificativa foi registrada no histórico.`
-      : `Ordem ${id} concluída com exceção; atualize para carregar o histórico de auditoria.`);
-  } else {
-    announce(markComplete ? `Ordem ${id} concluída com o relato do atendimento.` : `Alterações da ordem ${id} salvas.`);
+  let declarationResult = null;
+  let workflowRefreshSucceeded = true;
+  if (markComplete) {
+    try {
+      declarationResult = await saveFinancialClosure(updatedOrder, financialData);
+    } catch (error) {
+      console.error(`A ordem ${id} foi concluída operacionalmente, mas a declaração financeira não foi salva.`, error);
+      renderOrders();
+      announce(`A ordem ${id} foi concluída, mas a informação financeira não foi salva: ${error.message || "tente novamente."}`);
+      return false;
+    }
+
+    if (cloudMode) {
+      workflowRefreshSucceeded = await refreshFinancialWorkflowData();
+    } else {
+      renderFinance();
+    }
   }
+
+  renderOrders();
+  elements.financialClosureModal.hidden = true;
+  pendingFinancialCompletion = null;
+  if (isOverride && !elements.completionOverrideModal.hidden) closeCompletionOverrideModal();
+  closeOrderDetails();
+  if (!markComplete) {
+    announce(`Alterações da ordem ${id} salvas.`);
+    return true;
+  }
+  const financeStatusMessage = declarationResult.status === "pending"
+    ? " A declaração financeira aguarda conferência; nenhum recebimento foi contabilizado."
+    : declarationResult.existing
+      ? " A situação financeira desta ordem já havia sido registrada."
+      : " Os valores confirmados foram registrados no financeiro.";
+  const refreshMessage = workflowRefreshSucceeded
+    ? ""
+    : " A informação foi salva, mas a atualização da tela falhou; atualize para carregar a conferência.";
+  const overrideMessage = isOverride
+    ? auditHistoryRefreshed
+      ? " A justificativa da exceção foi registrada no histórico."
+      : " A exceção foi registrada; atualize para carregar o histórico de auditoria."
+    : "";
+  announce(`Ordem ${id} concluída operacionalmente.${financeStatusMessage}${overrideMessage}${refreshMessage}`);
   return true;
 }
 
@@ -1189,6 +1334,89 @@ function replaceLocationHash(hash) {
   window.history.replaceState(null, "", url);
 }
 
+function clientProfileLinkMarkup(clientId, clientName, options = {}) {
+  const label = options.label === undefined ? clientName : options.label;
+  const plainText = String(label || "");
+  const clientExists = Boolean(clientId && clients.some((client) => client.id === clientId));
+  if (!hasPermission("clients.view") || !clientExists) {
+    return options.compact ? "" : escapeHtml(plainText);
+  }
+
+  const accessibleName = options.accessibleName || `Abrir ficha central de ${clientName}`;
+  const extraClass = options.className ? ` ${escapeHtml(options.className)}` : "";
+  return `<a class="client-profile-link${extraClass}" href="#cliente/${encodeURIComponent(clientId)}" data-client-profile="${escapeHtml(clientId)}" aria-label="${escapeHtml(accessibleName)}" title="${escapeHtml(accessibleName)}">${escapeHtml(plainText)}</a>`;
+}
+
+function captureClientProfileReturnState() {
+  const activeLink = document.querySelector('.nav-link[data-page][aria-current="page"]');
+  const state = {
+    page: activeLink ? activeLink.dataset.page : "clientes",
+    hash: `#${activeLink ? activeLink.dataset.page : "clientes"}`,
+    scrollY: window.scrollY,
+    activeFilter,
+    search: elements.search.value,
+    clientSearch: elements.clientSearch.value,
+    catalogSearch: elements.catalogSearch.value,
+    financeMonth: elements.financeMonth.value,
+    financeKind: elements.financeKindFilter.value,
+    financeCompany: elements.financeCompanyFilter.value,
+    agendaMonth: new Date(agendaMonth),
+    agendaSelectedDate,
+    activeTeamTab,
+    openModalIds: Array.from(document.querySelectorAll(".modal-backdrop:not([hidden])"))
+      .map((modal) => modal.id)
+      .filter(Boolean),
+    bodyOverflow: document.body.style.overflow,
+    historyEntryCreated: false,
+  };
+  return state;
+}
+
+function restoreClientProfileReturnState() {
+  const state = clientProfileReturnState;
+  if (!state) return false;
+
+  clientProfileReturnState = null;
+  replaceLocationHash(state.hash.replace(/^#/, ""));
+
+  const page = state.page || "clientes";
+  const link = document.querySelector(`.nav-link[data-page="${page}"]`);
+  if (!navigateToPage(page, link)) {
+    const defaultPage = getDefaultPage();
+    navigateToPage(defaultPage, document.querySelector(`.nav-link[data-page="${defaultPage}"]`));
+    return false;
+  }
+
+  activeFilter = state.activeFilter;
+  elements.search.value = state.search;
+  elements.clientSearch.value = state.clientSearch;
+  elements.catalogSearch.value = state.catalogSearch;
+  elements.financeMonth.value = state.financeMonth;
+  elements.financeKindFilter.value = state.financeKind;
+  elements.financeCompanyFilter.value = state.financeCompany;
+  agendaMonth = new Date(state.agendaMonth);
+  agendaSelectedDate = state.agendaSelectedDate;
+  activeTeamTab = state.activeTeamTab;
+
+  if (["inicio", "ordens", "orcamentos"].includes(page)) renderOrders();
+  if (page === "agenda") renderAgenda();
+  if (page === "clientes") renderClients();
+  if (page === "catalogo") renderCatalog();
+  if (page === "financeiro") renderFinance();
+  if (page === "equipe") {
+    updateTeamTabs();
+    renderTeam();
+  }
+
+  state.openModalIds.forEach((modalId) => {
+    const modal = document.getElementById(modalId);
+    if (modal) modal.hidden = false;
+  });
+  document.body.style.overflow = state.bodyOverflow;
+  window.setTimeout(() => window.scrollTo(0, state.scrollY), 0);
+  return true;
+}
+
 function openClientProfile(clientId) {
   if (!hasPermission("clients.view")) {
     announce("Seu cargo não permite acessar a ficha de clientes.");
@@ -1200,6 +1428,14 @@ function openClientProfile(clientId) {
     return;
   }
   const hash = `#cliente/${encodeURIComponent(client.id)}`;
+  if (activeClientProfileId === client.id) return;
+  clientProfileReturnState = captureClientProfileReturnState();
+  clientProfileReturnState.historyEntryCreated = window.location.hash !== hash;
+  clientProfileReturnState.openModalIds.forEach((modalId) => {
+    const modal = document.getElementById(modalId);
+    if (modal) modal.hidden = true;
+  });
+  document.body.style.overflow = "";
   if (window.location.hash === hash) {
     navigateToPage("clientes", document.querySelector('.nav-link[data-page="clientes"]'), client.id);
   } else {
@@ -1240,7 +1476,12 @@ function routeClientProfileHash() {
 }
 
 function handleClientProfileHashChange() {
-  if (elements.appShell.hidden || routeClientProfileHash() || !activeClientProfileId) return;
+  if (elements.appShell.hidden || routeClientProfileHash()) return;
+  if (activeClientProfileId && clientProfileReturnState) {
+    restoreClientProfileReturnState();
+    return;
+  }
+  if (!activeClientProfileId) return;
   const requestedPage = window.location.hash.slice(1);
   const knownPages = ["inicio", "ordens", "agenda", "orcamentos", "clientes", "catalogo", "equipe", "financeiro"];
   const page = knownPages.includes(requestedPage) ? requestedPage : "clientes";
@@ -1282,7 +1523,7 @@ function renderClients() {
       hasPermission("clients.delete") ? `<button class="row-action-text" type="button" data-delete-client="${escapeHtml(client.id)}">Excluir</button>` : "",
     ].filter(Boolean).join("");
     return `<tr>
-    <td data-label="Cliente"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(client.name))}</span><span class="client-info"><strong><a class="client-profile-link" href="#cliente/${encodeURIComponent(client.id)}" data-client-profile="${escapeHtml(client.id)}">${escapeHtml(client.name)}</a></strong><small>${escapeHtml(client.id)}</small></span></div></td>
+    <td data-label="Cliente"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(client.name))}</span><span class="client-info"><strong>${clientProfileLinkMarkup(client.id, client.name)}</strong><small>${escapeHtml(client.id)}</small></span></div></td>
     <td data-label="Tipo"><span class="client-type ${client.kind === "pj" ? "type-pj" : "type-pf"}">${client.kind === "pj" ? "Pessoa jurídica" : "Pessoa física"}</span></td>
     <td data-label="Telefone">${client.phone ? escapeHtml(client.phone) : '<span class="module-muted">Não informado</span>'}</td>
     <td data-label="E-mail">${client.email ? escapeHtml(client.email) : '<span class="module-muted">Não informado</span>'}</td>
@@ -1464,6 +1705,618 @@ function renderCatalog() {
   renderStats();
 }
 
+function canConfirmFinancialEntries() {
+  return hasPermission("finance.view")
+    && hasPermission("finance.create")
+    && hasPermission("finance.edit");
+}
+
+function financialDeclarationStatusLabel(status) {
+  return {
+    pending: "Pendente de conferência",
+    approved: "Aprovada",
+    rejected: "Rejeitada",
+  }[status] || "Indefinido";
+}
+
+function financialDeclaredStatusLabel(status) {
+  return {
+    paid_in_full: "Pagamento integral",
+    partially_paid: "Pagamento parcial",
+    unpaid: "Não realizado",
+  }[status] || "Indefinido";
+}
+
+function formatDateTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
+function renderFinancialWorkflow() {
+  const visibleDeclarations = financialDeclarations.filter((entry) => hasCompanyAccess(entry.company));
+  const canReview = canConfirmFinancialEntries();
+  elements.financialDeclarationsList.innerHTML = visibleDeclarations.map((entry) => {
+    const actions = entry.status === "pending" && canReview
+      ? `<button class="row-action-text" type="button" data-review-financial="${escapeHtml(entry.id)}" data-financial-decision="approved">Conferir</button><button class="row-action-text" type="button" data-review-financial="${escapeHtml(entry.id)}" data-financial-decision="rejected">Rejeitar</button>`
+      : entry.status === "rejected"
+        ? `<small>${escapeHtml(entry.rejectionReason)}</small>`
+        : "";
+    const reviewer = entry.reviewedByName
+      ? `<small>Conferido por ${escapeHtml(entry.reviewedByName)} · ${escapeHtml(formatDateTime(entry.reviewedAt))}</small>`
+      : "";
+    const confirmedValues = entry.status === "approved"
+      ? `<small>Confirmado: ${escapeHtml(formatCurrency(entry.confirmedReceivedAmount))} recebido · ${escapeHtml(formatCurrency(entry.confirmedBalanceAmount))} pendente</small><small>${escapeHtml(entry.confirmedPaymentMethod || "Sem recebimento")} · ${escapeHtml(entry.confirmedReceivedDate ? formatDate(entry.confirmedReceivedDate) : "—")}</small>`
+      : "";
+    return `<tr>
+      <td data-label="Ordem"><strong>${escapeHtml(entry.serviceOrderReference)}</strong><small>${escapeHtml(financialDeclaredStatusLabel(entry.declaredStatus))}</small></td>
+      <td data-label="Empresa">${escapeHtml(companyLabel(entry.company))}</td>
+      <td data-label="Informado">${escapeHtml(formatCurrency(entry.declaredReceivedAmount))}<small>${escapeHtml(entry.declaredPaymentMethod || "Sem recebimento")}</small></td>
+      <td data-label="Saldo declarado">${escapeHtml(formatCurrency(entry.declaredBalanceAmount))}<small>Vencimento: ${escapeHtml(entry.declaredDueDate ? formatDate(entry.declaredDueDate) : "—")}</small></td>
+      <td data-label="Responsável / data">${escapeHtml(entry.reportedByName)}<small>${escapeHtml(formatDateTime(entry.reportedAt))}</small>${reviewer}${confirmedValues}</td>
+      <td data-label="Status / ações"><span class="finance-review-status is-${escapeHtml(entry.status)}">${escapeHtml(financialDeclarationStatusLabel(entry.status))}</span><div class="module-row-actions">${actions || '<span class="module-muted">—</span>'}</div></td>
+    </tr>`;
+  }).join("");
+  elements.financialDeclarationsTable.hidden = visibleDeclarations.length === 0;
+  elements.financialDeclarationsEmpty.hidden = visibleDeclarations.length > 0;
+  const pendingCount = visibleDeclarations.filter((entry) => entry.status === "pending").length;
+  elements.financialDeclarationsSummary.textContent = pendingCount
+    ? `${pendingCount} ${pendingCount === 1 ? "declaração aguarda" : "declarações aguardam"} conferência.`
+    : `${visibleDeclarations.length} ${visibleDeclarations.length === 1 ? "declaração registrada" : "declarações registradas"}.`;
+
+  const visibleReceivables = accountsReceivable.filter((entry) => hasCompanyAccess(entry.company));
+  elements.receivablesList.innerHTML = visibleReceivables.map((entry) => {
+    const paymentAction = Number(entry.balanceDue) > 0 && canReview
+      ? `<button class="row-action-text" type="button" data-pay-receivable="${escapeHtml(entry.id)}">Registrar pagamento</button>`
+      : '<span class="module-muted">—</span>';
+    const status = Number(entry.balanceDue) === 0 ? "Quitada" : Number(entry.amountPaid) > 0 ? "Parcial" : "Em aberto";
+    return `<tr>
+      <td data-label="Vencimento">${escapeHtml(entry.dueDate ? formatDate(entry.dueDate) : "—")}</td>
+      <td data-label="Ordem"><strong>${escapeHtml(entry.serviceOrderReference)}</strong></td>
+      <td data-label="Empresa">${escapeHtml(companyLabel(entry.company))}</td>
+      <td data-label="Valor total">${escapeHtml(formatCurrency(entry.totalAmount))}</td>
+      <td data-label="Saldo">${escapeHtml(formatCurrency(entry.balanceDue))}</td>
+      <td data-label="Status / ações"><span class="finance-review-status${entry.balanceDue > 0 ? " is-pending" : " is-approved"}">${status}</span><div class="module-row-actions">${paymentAction}</div></td>
+    </tr>`;
+  }).join("");
+  elements.receivablesTable.hidden = visibleReceivables.length === 0;
+  elements.receivablesEmpty.hidden = visibleReceivables.length > 0;
+  const outstanding = visibleReceivables.filter((entry) => Number(entry.balanceDue) > 0);
+  const outstandingCents = outstanding.reduce((total, entry) => total + Math.round(Number(entry.balanceDue) * 100), 0);
+  elements.receivablesSummary.textContent = `${outstanding.length} ${outstanding.length === 1 ? "saldo pendente" : "saldos pendentes"} · ${formatCurrency(outstandingCents / 100)}`;
+
+  const receivablesById = new Map(visibleReceivables.map((entry) => [entry.id, entry]));
+  const visiblePayments = receivablePayments.filter((payment) => receivablesById.has(payment.receivableId));
+  elements.receivablePaymentsList.innerHTML = visiblePayments.map((payment) => {
+    const receivable = receivablesById.get(payment.receivableId);
+    return `<tr>
+      <td data-label="Data">${escapeHtml(formatDate(payment.paymentDate))}</td>
+      <td data-label="Ordem">${escapeHtml(receivable.serviceOrderReference)}</td>
+      <td data-label="Empresa">${escapeHtml(companyLabel(receivable.company))}</td>
+      <td data-label="Forma">${escapeHtml(payment.paymentMethod)}</td>
+      <td data-label="Responsável">${escapeHtml(payment.reportedByName)}</td>
+      <td data-label="Valor" class="finance-amount is-income">${escapeHtml(formatCurrency(payment.amount))}</td>
+    </tr>`;
+  }).join("");
+  elements.receivablePaymentsTable.hidden = visiblePayments.length === 0;
+  elements.receivablePaymentsEmpty.hidden = visiblePayments.length > 0;
+}
+
+function updateFinancialClosureAmounts() {
+  const form = elements.financialClosureForm;
+  const totalCents = Math.max(0, Math.round(Number(form.elements.totalAmount.value || 0) * 100));
+  const receivedField = form.elements.receivedAmount;
+  const status = form.elements.status.value;
+  const partialOption = form.elements.status.querySelector('option[value="partially_paid"]');
+  partialOption.disabled = totalCents === 0;
+  if (totalCents === 0 && status === "partially_paid") form.elements.status.value = "";
+  if (form.elements.status.value === "paid_in_full") receivedField.value = (totalCents / 100).toFixed(2);
+  if (form.elements.status.value === "unpaid") receivedField.value = "0.00";
+  const receivedCents = Math.max(0, Math.round(Number(receivedField.value || 0) * 100));
+  const balanceCents = Math.max(0, totalCents - receivedCents);
+  form.elements.balanceAmount.value = (balanceCents / 100).toFixed(2);
+  receivedField.disabled = form.elements.status.value === "paid_in_full" || form.elements.status.value === "unpaid";
+  const hasReceipt = receivedCents > 0;
+  form.elements.receivedDate.required = hasReceipt;
+  form.elements.paymentMethod.required = hasReceipt;
+  form.elements.receivedDate.disabled = !hasReceipt;
+  form.elements.paymentMethod.disabled = !hasReceipt;
+  form.elements.dueDate.required = balanceCents > 0;
+  form.elements.dueDate.disabled = balanceCents === 0;
+}
+
+function openFinancialClosureModal(orderId, overrideReason = "", totalAmount = null) {
+  const order = orders.find((entry) => entry.id === orderId);
+  if (!order || !hasPermission("orders.complete")) {
+    announce("Seu cargo não permite informar o encerramento financeiro desta ordem.");
+    return;
+  }
+  const form = elements.financialClosureForm;
+  form.reset();
+  form.elements.orderId.value = order.id;
+  form.elements.overrideReason.value = overrideReason;
+  const amount = totalAmount !== null && totalAmount !== undefined && Number.isFinite(Number(totalAmount))
+    ? Number(totalAmount)
+    : Number(order.value);
+  form.elements.totalAmount.value = amount.toFixed(2);
+  form.elements.status.value = "";
+  form.elements.receivedAmount.value = "";
+  form.elements.balanceAmount.value = amount.toFixed(2);
+  form.elements.dueDate.value = "";
+  form.elements.receivedDate.value = "";
+  form.elements.paymentMethod.value = "";
+  form.elements.terms.value = "";
+  form.elements.notes.value = "";
+  pendingFinancialCompletion = { orderId: order.id, overrideReason };
+  elements.financialClosureNotice.textContent = canConfirmFinancialEntries()
+    ? "Com suas permissões financeiras, o recebimento informado será contabilizado e o saldo gerará uma conta a receber."
+    : "Esta informação ficará pendente de conferência. Nenhum valor será contabilizado como recebido até a aprovação financeira.";
+  document.querySelector("#financial-closure-title").textContent = order.status === "concluida"
+    ? "Informar situação financeira"
+    : "Situação do pagamento";
+  elements.financialClosureModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  form.elements.status.focus();
+}
+
+function closeFinancialClosureModal() {
+  elements.financialClosureModal.hidden = true;
+  elements.financialClosureForm.reset();
+  pendingFinancialCompletion = null;
+  document.body.style.overflow = elements.orderDetailsModal.hidden ? "" : "hidden";
+}
+
+function createRequestUuid() {
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function currentActorName() {
+  return currentProfile && (currentProfile.full_name || currentProfile.email)
+    || currentAuthUser && currentAuthUser.email
+    || "Usuário local";
+}
+
+function persistLocalWorkflowCollections(collections) {
+  const previousValues = new Map();
+  try {
+    Object.keys(collections).forEach((key) => previousValues.set(key, window.localStorage.getItem(key)));
+    Object.entries(collections).forEach(([key, records]) => {
+      window.localStorage.setItem(key, JSON.stringify(records));
+    });
+  } catch (error) {
+    previousValues.forEach((value, key) => {
+      try {
+        if (value === null) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, value);
+      } catch (rollbackError) {
+        console.error(`Não foi possível restaurar ${key} após falha ao salvar um encerramento financeiro.`, rollbackError);
+      }
+    });
+    throw error;
+  }
+}
+
+function postFinancialDeclarationLocally(declaration, nextTransactions, nextReceivables) {
+  const receivedAmount = Number(declaration.confirmedReceivedAmount) || 0;
+  const balanceAmount = Number(declaration.confirmedBalanceAmount) || 0;
+  if (receivedAmount > 0) {
+    const transactionId = `OS-DECL-${declaration.id}`;
+    if (!nextTransactions.some((entry) => entry.id === transactionId)) {
+      nextTransactions.push(normalizeFinanceTransaction({
+        id: transactionId,
+        kind: "receita",
+        description: `Recebimento inicial OS ${declaration.serviceOrderReference}`,
+        category: "Serviço",
+        amount: receivedAmount,
+        company: declaration.company,
+        date: declaration.confirmedReceivedDate,
+        serviceOrderId: declaration.serviceOrderId,
+        clientId: declaration.clientId || null,
+      }));
+    }
+  }
+  if (balanceAmount > 0 && !nextReceivables.some((entry) => entry.declarationId === declaration.id)) {
+    nextReceivables.push({
+      id: `AR-${declaration.id}`,
+      declarationId: declaration.id,
+      serviceOrderId: declaration.serviceOrderId,
+      serviceOrderReference: declaration.serviceOrderReference,
+      clientId: declaration.clientId || null,
+      company: declaration.company,
+      totalAmount: declaration.totalAmount,
+      initialReceivedAmount: receivedAmount,
+      amountPaid: 0,
+      balanceDue: balanceAmount,
+      dueDate: declaration.confirmedDueDate,
+      terms: declaration.declaredTerms || "",
+      status: receivedAmount > 0 ? "partial" : "open",
+      createdAt: new Date().toISOString(),
+    });
+  }
+}
+
+async function saveFinancialClosure(order, financialData) {
+  if (!financialData) throw new Error("Informe a situação financeira da ordem.");
+  if (cloudMode) {
+    const { data, error } = await supabaseClient.rpc("submit_service_order_financial_declaration", {
+      p_service_order_id: order.id,
+      p_declared_status: financialData.status,
+      p_received_amount: financialData.receivedAmount,
+      p_received_date: financialData.receivedDate || null,
+      p_payment_method: financialData.paymentMethod || "",
+      p_due_date: financialData.dueDate || null,
+      p_terms: financialData.terms || "",
+      p_notes: financialData.notes || "",
+    });
+    if (error) throw error;
+    if (!data || !data.status) throw new Error("O banco não confirmou o estado da declaração financeira.");
+    return { id: String(data.id), status: data.status, existing: data.existing === true };
+  }
+
+  const existing = financialDeclarations.find((entry) => (
+    entry.serviceOrderId === order.id && (entry.status === "pending" || entry.status === "approved")
+  ));
+  if (existing) return { id: existing.id, status: existing.status, existing: true };
+
+  const totalCents = Math.round(Number(order.value) * 100);
+  const receivedCents = Math.round(Number(financialData.receivedAmount) * 100);
+  if (!["paid_in_full", "partially_paid", "unpaid"].includes(financialData.status)
+    || receivedCents < 0
+    || receivedCents > totalCents
+    || (financialData.status === "paid_in_full" && receivedCents !== totalCents)
+    || (financialData.status === "partially_paid" && (receivedCents === 0 || receivedCents === totalCents))
+    || (financialData.status === "unpaid" && receivedCents !== 0)) {
+    throw new Error("A situação informada não corresponde aos valores recebidos e pendentes.");
+  }
+  const balanceCents = totalCents - receivedCents;
+  if (receivedCents > 0 && (!financialData.receivedDate || !financialData.paymentMethod.trim())) {
+    throw new Error("Informe a data e a forma de pagamento do valor recebido.");
+  }
+  if (balanceCents > 0 && !financialData.dueDate) {
+    throw new Error("Informe a previsão de pagamento do saldo.");
+  }
+
+  const now = new Date().toISOString();
+  const id = `DECL-${Date.now()}-${createRequestUuid()}`;
+  const actor = currentActorName();
+  const canConfirm = canConfirmFinancialEntries() && hasCompanyAccess(order.company);
+  const declaration = {
+    id,
+    serviceOrderId: order.id,
+    serviceOrderReference: order.id,
+    clientId: order.clientId || null,
+    company: normalizeCompany(order.company),
+    totalAmount: totalCents / 100,
+    declaredStatus: financialData.status,
+    declaredReceivedAmount: receivedCents / 100,
+    declaredBalanceAmount: balanceCents / 100,
+    declaredReceivedDate: receivedCents > 0 ? financialData.receivedDate : "",
+    declaredPaymentMethod: receivedCents > 0 ? financialData.paymentMethod.trim() : "",
+    declaredDueDate: balanceCents > 0 ? financialData.dueDate : "",
+    declaredTerms: financialData.terms || "",
+    declaredNotes: financialData.notes || "",
+    status: canConfirm ? "approved" : "pending",
+    reportedByName: actor,
+    reportedAt: now,
+    reviewedByName: canConfirm ? actor : "",
+    reviewedAt: canConfirm ? now : "",
+    rejectionReason: "",
+    confirmedReceivedAmount: canConfirm ? receivedCents / 100 : null,
+    confirmedBalanceAmount: canConfirm ? balanceCents / 100 : null,
+    confirmedReceivedDate: canConfirm && receivedCents > 0 ? financialData.receivedDate : "",
+    confirmedPaymentMethod: canConfirm && receivedCents > 0 ? financialData.paymentMethod.trim() : "",
+    confirmedDueDate: canConfirm && balanceCents > 0 ? financialData.dueDate : "",
+  };
+  const nextDeclarations = [...financialDeclarations, declaration];
+  const nextTransactions = [...financialTransactions];
+  const nextReceivables = [...accountsReceivable];
+  if (canConfirm) postFinancialDeclarationLocally(declaration, nextTransactions, nextReceivables);
+  persistLocalWorkflowCollections({
+    [FINANCIAL_DECLARATIONS_STORAGE_KEY]: nextDeclarations,
+    [RECEIVABLES_STORAGE_KEY]: nextReceivables,
+    [FINANCE_STORAGE_KEY]: nextTransactions,
+  });
+  financialDeclarations = nextDeclarations;
+  financialTransactions = nextTransactions;
+  accountsReceivable = nextReceivables;
+  return { id, status: declaration.status, existing: false };
+}
+
+async function refreshFinancialWorkflowData() {
+  if (!cloudMode) {
+    renderFinance();
+    return true;
+  }
+  try {
+    await loadCloudData(currentAuthUser);
+    return true;
+  } catch (error) {
+    console.error("A operação financeira foi salva, mas não foi possível atualizar a conferência.", error);
+    return false;
+  }
+}
+
+function updateFinancialReviewBalance() {
+  const form = elements.financialReviewForm;
+  const totalCents = Math.round(Number(form.dataset.totalAmount || 0) * 100);
+  const receivedCents = Math.max(0, Math.round(Number(form.elements.confirmedReceivedAmount.value || 0) * 100));
+  form.elements.confirmedBalanceAmount.value = (Math.max(0, totalCents - receivedCents) / 100).toFixed(2);
+  const hasReceipt = receivedCents > 0;
+  form.elements.confirmedReceivedDate.required = hasReceipt;
+  form.elements.confirmedPaymentMethod.required = hasReceipt;
+  form.elements.confirmedReceivedDate.disabled = !hasReceipt;
+  form.elements.confirmedPaymentMethod.disabled = !hasReceipt;
+  const hasBalance = receivedCents < totalCents;
+  form.elements.confirmedDueDate.required = hasBalance;
+  form.elements.confirmedDueDate.disabled = !hasBalance;
+}
+
+function openFinancialReviewModal(declarationId, decision) {
+  if (!canConfirmFinancialEntries()) {
+    announce("Seu cargo não tem as permissões financeiras necessárias para conferir declarações.");
+    return;
+  }
+  const declaration = financialDeclarations.find((entry) => entry.id === declarationId);
+  if (!declaration || declaration.status !== "pending" || !hasCompanyAccess(declaration.company)) {
+    announce("Esta declaração não está mais disponível para conferência.");
+    return;
+  }
+  const form = elements.financialReviewForm;
+  form.reset();
+  form.elements.declarationId.value = declaration.id;
+  form.dataset.totalAmount = String(declaration.totalAmount);
+  form.elements.confirmedReceivedAmount.value = Number(declaration.declaredReceivedAmount).toFixed(2);
+  form.elements.confirmedReceivedDate.value = declaration.declaredReceivedDate || "";
+  form.elements.confirmedPaymentMethod.value = declaration.declaredPaymentMethod || "";
+  form.elements.confirmedDueDate.value = declaration.declaredDueDate || "";
+  const details = [
+    `Ordem: ${declaration.serviceOrderReference} · ${companyLabel(declaration.company)}`,
+    `Situação declarada: ${financialDeclaredStatusLabel(declaration.declaredStatus)}`,
+    `Valor total: ${formatCurrency(declaration.totalAmount)}`,
+    `Recebido declarado: ${formatCurrency(declaration.declaredReceivedAmount)} · ${declaration.declaredPaymentMethod || "sem pagamento informado"}`,
+    `Saldo declarado: ${formatCurrency(declaration.declaredBalanceAmount)} · vencimento ${declaration.declaredDueDate ? formatDate(declaration.declaredDueDate) : "—"}`,
+    `Informado por ${declaration.reportedByName} em ${formatDateTime(declaration.reportedAt)}`,
+    declaration.declaredTerms ? `Condições: ${declaration.declaredTerms}` : "",
+    declaration.declaredNotes ? `Observações: ${declaration.declaredNotes}` : "",
+  ].filter(Boolean);
+  elements.financialReviewSummary.textContent = details.join("\n");
+  financialReviewDecision = decision;
+  const isRejecting = decision === "rejected";
+  elements.financialReviewApprovalFields.hidden = isRejecting;
+  elements.financialReviewRejectionField.hidden = !isRejecting;
+  elements.financialReviewApprovalButton.hidden = isRejecting;
+  elements.financialReviewRejectionButton.hidden = !isRejecting;
+  elements.financialReviewForm.elements.rejectionReason.required = isRejecting;
+  document.querySelector("#financial-review-title").textContent = isRejecting ? "Rejeitar declaração" : "Conferir declaração";
+  document.querySelector("#financial-review-copy").textContent = isRejecting
+    ? "Informe o motivo. A declaração original permanecerá no histórico."
+    : "Confirme ou ajuste os valores antes de contabilizar o recebimento.";
+  updateFinancialReviewBalance();
+  elements.financialReviewModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  if (isRejecting) elements.financialReviewForm.elements.rejectionReason.focus();
+  else elements.financialReviewForm.elements.confirmedReceivedAmount.focus();
+}
+
+function closeFinancialReviewModal() {
+  elements.financialReviewModal.hidden = true;
+  elements.financialReviewForm.reset();
+  document.body.style.overflow = "";
+}
+
+async function saveFinancialReview(decision) {
+  if (!canConfirmFinancialEntries()) {
+    announce("Seu cargo não tem as permissões financeiras necessárias para conferir declarações.");
+    return false;
+  }
+  const form = elements.financialReviewForm;
+  if (decision !== financialReviewDecision) return false;
+  const declaration = financialDeclarations.find((entry) => entry.id === form.elements.declarationId.value);
+  if (!declaration || declaration.status !== "pending") {
+    announce("Esta declaração já foi conferida ou não está mais disponível.");
+    closeFinancialReviewModal();
+    return false;
+  }
+  if (!hasCompanyAccess(declaration.company)) {
+    announce("Seu usuário não tem acesso à empresa desta declaração.");
+    return false;
+  }
+  if (decision === "rejected" && !form.elements.rejectionReason.reportValidity()) return false;
+  if (decision === "approved" && !form.reportValidity()) return false;
+
+  const rejectionReason = String(form.elements.rejectionReason.value || "").trim();
+  const receivedCents = Math.round(Number(form.elements.confirmedReceivedAmount.value || 0) * 100);
+  const totalCents = Math.round(Number(declaration.totalAmount) * 100);
+  if (decision === "approved" && (
+    receivedCents < 0
+    || receivedCents > totalCents
+    || (receivedCents > 0 && (!form.elements.confirmedReceivedDate.value || !form.elements.confirmedPaymentMethod.value.trim()))
+    || (receivedCents < totalCents && !form.elements.confirmedDueDate.value)
+  )) {
+    announce("Confira os valores, a data e a forma de pagamento antes de aprovar.");
+    return false;
+  }
+
+  try {
+    if (cloudMode) {
+      const { error } = await supabaseClient.rpc("review_service_order_financial_declaration", {
+        p_declaration_id: declaration.id,
+        p_decision: decision,
+        p_confirmed_received_amount: decision === "approved" ? receivedCents / 100 : null,
+        p_confirmed_received_date: decision === "approved" && receivedCents > 0 ? form.elements.confirmedReceivedDate.value : null,
+        p_confirmed_payment_method: decision === "approved" && receivedCents > 0 ? form.elements.confirmedPaymentMethod.value.trim() : "",
+        p_confirmed_due_date: decision === "approved" && receivedCents < totalCents ? form.elements.confirmedDueDate.value : null,
+        p_rejection_reason: decision === "rejected" ? rejectionReason : "",
+      });
+      if (error) throw error;
+    } else {
+      const now = new Date().toISOString();
+      const actor = currentActorName();
+      const reviewed = {
+        ...declaration,
+        status: decision,
+        reviewedByName: actor,
+        reviewedAt: now,
+        rejectionReason: decision === "rejected" ? rejectionReason : "",
+        confirmedReceivedAmount: decision === "approved" ? receivedCents / 100 : null,
+        confirmedBalanceAmount: decision === "approved" ? (totalCents - receivedCents) / 100 : null,
+        confirmedReceivedDate: decision === "approved" && receivedCents > 0 ? form.elements.confirmedReceivedDate.value : "",
+        confirmedPaymentMethod: decision === "approved" && receivedCents > 0 ? form.elements.confirmedPaymentMethod.value.trim() : "",
+        confirmedDueDate: decision === "approved" && receivedCents < totalCents ? form.elements.confirmedDueDate.value : "",
+      };
+      const nextDeclarations = financialDeclarations.map((entry) => entry.id === declaration.id ? reviewed : entry);
+      const nextTransactions = [...financialTransactions];
+      const nextReceivables = [...accountsReceivable];
+      if (decision === "approved") postFinancialDeclarationLocally(reviewed, nextTransactions, nextReceivables);
+      persistLocalWorkflowCollections({
+        [FINANCIAL_DECLARATIONS_STORAGE_KEY]: nextDeclarations,
+        [RECEIVABLES_STORAGE_KEY]: nextReceivables,
+        [FINANCE_STORAGE_KEY]: nextTransactions,
+      });
+      financialDeclarations = nextDeclarations;
+      financialTransactions = nextTransactions;
+      accountsReceivable = nextReceivables;
+    }
+  } catch (error) {
+    console.error("Não foi possível concluir a conferência financeira.", error);
+    announce(error.message || "Não foi possível salvar a conferência financeira.");
+    return false;
+  }
+
+  closeFinancialReviewModal();
+  const refreshed = await refreshFinancialWorkflowData();
+  announce(`${decision === "approved" ? "Declaração aprovada e valores contabilizados." : "Declaração rejeitada; os dados originais foram preservados."}${refreshed ? "" : " Atualize a página para carregar os dados atualizados."}`);
+  return true;
+}
+
+function openReceivablePaymentModal(receivableId) {
+  if (!canConfirmFinancialEntries()) {
+    announce("Seu cargo não tem as permissões financeiras necessárias para registrar pagamentos.");
+    return;
+  }
+  const receivable = accountsReceivable.find((entry) => entry.id === receivableId);
+  if (!receivable || Number(receivable.balanceDue) <= 0 || !hasCompanyAccess(receivable.company)) {
+    announce("Esta conta não tem saldo disponível para receber pagamentos.");
+    return;
+  }
+  const form = elements.receivablePaymentForm;
+  form.reset();
+  form.elements.receivableId.value = receivable.id;
+  form.elements.requestId.value = createRequestUuid();
+  form.elements.amount.max = Number(receivable.balanceDue).toFixed(2);
+  form.elements.amount.value = Number(receivable.balanceDue).toFixed(2);
+  form.elements.paymentDate.value = todayDateValue();
+  document.querySelector("#receivable-payment-copy").textContent = `Ordem ${receivable.serviceOrderReference} · saldo atual ${formatCurrency(receivable.balanceDue)}.`;
+  elements.receivablePaymentModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  form.elements.amount.focus();
+}
+
+function closeReceivablePaymentModal() {
+  elements.receivablePaymentModal.hidden = true;
+  elements.receivablePaymentForm.reset();
+  document.body.style.overflow = "";
+}
+
+async function saveReceivablePayment() {
+  if (!canConfirmFinancialEntries()) {
+    announce("Seu cargo não tem as permissões financeiras necessárias para registrar pagamentos.");
+    return false;
+  }
+  const form = elements.receivablePaymentForm;
+  if (!form.reportValidity()) return false;
+  const receivable = accountsReceivable.find((entry) => entry.id === form.elements.receivableId.value);
+  if (!receivable || !hasCompanyAccess(receivable.company)) {
+    announce("Esta conta não está mais disponível para pagamento.");
+    return false;
+  }
+  const amountCents = Math.round(Number(form.elements.amount.value) * 100);
+  const balanceCents = Math.round(Number(receivable.balanceDue) * 100);
+  if (amountCents <= 0 || amountCents > balanceCents) {
+    announce("O pagamento deve ser maior que zero e não pode exceder o saldo.");
+    return false;
+  }
+  const paymentDate = form.elements.paymentDate.value;
+  const paymentMethod = String(form.elements.paymentMethod.value).trim();
+  const notes = String(form.elements.notes.value || "").trim();
+  const requestId = form.elements.requestId.value;
+
+  try {
+    if (cloudMode) {
+      const { error } = await supabaseClient.rpc("record_accounts_receivable_payment", {
+        p_receivable_id: receivable.id,
+        p_request_id: requestId,
+        p_amount: amountCents / 100,
+        p_payment_date: paymentDate,
+        p_payment_method: paymentMethod,
+        p_notes: notes,
+      });
+      if (error) throw error;
+    } else {
+      const existing = receivablePayments.find((payment) => payment.requestId === requestId);
+      if (!existing) {
+        const paymentId = `PAY-${requestId}`;
+        const remainingCents = balanceCents - amountCents;
+        const nextReceivables = accountsReceivable.map((entry) => entry.id === receivable.id
+          ? {
+            ...entry,
+            amountPaid: Number(entry.amountPaid) + amountCents / 100,
+            balanceDue: remainingCents / 100,
+            status: remainingCents === 0 ? "paid" : "partial",
+          }
+          : entry);
+        const payment = {
+          id: paymentId,
+          requestId,
+          receivableId: receivable.id,
+          amount: amountCents / 100,
+          paymentDate,
+          paymentMethod,
+          notes,
+          reportedByName: currentActorName(),
+          createdAt: new Date().toISOString(),
+        };
+        const nextPayments = [...receivablePayments, payment];
+        const nextTransactions = [...financialTransactions, normalizeFinanceTransaction({
+          id: `OS-PAY-${paymentId}`,
+          kind: "receita",
+          description: `Pagamento de saldo OS ${receivable.serviceOrderReference}`,
+          category: "Serviço",
+          amount: amountCents / 100,
+          company: receivable.company,
+          date: paymentDate,
+          serviceOrderId: receivable.serviceOrderId,
+          clientId: receivable.clientId || null,
+        })];
+        persistLocalWorkflowCollections({
+          [RECEIVABLES_STORAGE_KEY]: nextReceivables,
+          [RECEIVABLE_PAYMENTS_STORAGE_KEY]: nextPayments,
+          [FINANCE_STORAGE_KEY]: nextTransactions,
+        });
+        accountsReceivable = nextReceivables;
+        receivablePayments = nextPayments;
+        financialTransactions = nextTransactions;
+      }
+    }
+  } catch (error) {
+    console.error("Não foi possível registrar o pagamento da conta a receber.", error);
+    announce(error.message || "Não foi possível registrar o pagamento.");
+    return false;
+  }
+
+  closeReceivablePaymentModal();
+  const refreshed = await refreshFinancialWorkflowData();
+  announce(`Pagamento registrado como receita recebida.${refreshed ? "" : " Atualize a página para carregar os dados atualizados."}`);
+  return true;
+}
+
 function renderFinance() {
   const selectedMonth = elements.financeMonth.value;
   const monthTransactions = financialTransactions.filter((transaction) => !selectedMonth || transaction.date.startsWith(selectedMonth));
@@ -1496,13 +2349,21 @@ function renderFinance() {
     const linkedOrder = hasPermission("orders.view")
       ? orders.find((order) => order.id === transaction.serviceOrderId)
       : null;
+    const orderClientId = linkedOrder
+      && linkedOrder.clientId
+      && (!transaction.clientId || transaction.clientId === linkedOrder.clientId)
+      ? linkedOrder.clientId
+      : null;
     const orderLabel = linkedOrder
-      ? `<span>${escapeHtml(linkedOrder.client)}</span><small>${escapeHtml(linkedOrder.id)}</small>`
+      ? `<span>${clientProfileLinkMarkup(orderClientId, linkedOrder.client)}</span><small>${escapeHtml(linkedOrder.id)}</small>`
       : '<span class="module-muted">—</span>';
-    const actions = [
-      hasPermission("finance.edit") ? `<button class="row-action-text" type="button" data-edit-transaction="${escapeHtml(transaction.id)}">Editar</button>` : "",
-      hasPermission("finance.delete") ? `<button class="row-action-text" type="button" data-delete-transaction="${escapeHtml(transaction.id)}">Excluir</button>` : "",
-    ].filter(Boolean).join("");
+    const managedPosting = transaction.id.startsWith("OS-DECL-") || transaction.id.startsWith("OS-PAY-");
+    const actions = managedPosting
+      ? '<span class="module-muted">Automático</span>'
+      : [
+        hasPermission("finance.edit") ? `<button class="row-action-text" type="button" data-edit-transaction="${escapeHtml(transaction.id)}">Editar</button>` : "",
+        hasPermission("finance.delete") ? `<button class="row-action-text" type="button" data-delete-transaction="${escapeHtml(transaction.id)}">Excluir</button>` : "",
+      ].filter(Boolean).join("");
     const kindLabel = transaction.kind === "receita" ? "Receita recebida" : "Despesa";
     const company = financeTransactionCompany(transaction);
     return `<tr>
@@ -1518,6 +2379,7 @@ function renderFinance() {
 
   elements.financeEmpty.hidden = visibleTransactions.length > 0;
   elements.financeTableElement.hidden = visibleTransactions.length === 0;
+  renderFinancialWorkflow();
 }
 
 function renderFinanceOrderOptions(selectedId = "") {
@@ -1573,6 +2435,14 @@ function openFinanceModal(transaction = null, readOnly = false) {
     ? orders.find((order) => order.id === transaction.serviceOrderId)
     : null;
   const selectedClientId = transaction ? transaction.clientId || "" : "";
+  const linkedClientId = linkedOrder && linkedOrder.clientId || "";
+  const profileClientId = selectedClientId && linkedClientId && selectedClientId !== linkedClientId
+    ? ""
+    : selectedClientId || linkedClientId;
+  const profileClient = clients.find((client) => client.id === profileClientId);
+  elements.financeModalClientLink.innerHTML = profileClient
+    ? clientProfileLinkMarkup(profileClient.id, profileClient.name, { compact: true })
+    : "";
   elements.financeClientSelect.value = hasPermission("clients.view")
     && clients.some((client) => client.id === selectedClientId)
     ? selectedClientId
@@ -1814,7 +2684,15 @@ function readLocalRecords(key) {
 
 function hasImportableLocalData() {
   try {
-    return [STORAGE_KEY, CLIENT_STORAGE_KEY, CATALOG_STORAGE_KEY, FINANCE_STORAGE_KEY]
+    return [
+      STORAGE_KEY,
+      CLIENT_STORAGE_KEY,
+      CATALOG_STORAGE_KEY,
+      FINANCE_STORAGE_KEY,
+      FINANCIAL_DECLARATIONS_STORAGE_KEY,
+      RECEIVABLES_STORAGE_KEY,
+      RECEIVABLE_PAYMENTS_STORAGE_KEY,
+    ]
       .some((key) => readLocalRecords(key).length > 0);
   } catch (error) {
     console.error("Não foi possível verificar os dados locais para importação.", error);
@@ -1951,13 +2829,29 @@ async function loadCloudData(user) {
   const financialTransactionColumns = hasPermission("clients.view")
     ? "*"
     : "id,kind,description,category,amount,company,transaction_date,service_order_id";
+  const financialDeclarationColumns = [
+    "id", "service_order_id", "service_order_reference", "company", "total_amount",
+    "declared_status", "declared_received_amount", "declared_balance_amount",
+    "declared_received_date", "declared_payment_method", "declared_due_date",
+    "declared_terms", "declared_notes", "status", "reported_by_name", "reported_at",
+    "reviewed_by_name", "reviewed_at", "rejection_reason", "confirmed_received_amount",
+    "confirmed_balance_amount", "confirmed_received_date", "confirmed_payment_method",
+    "confirmed_due_date",
+  ];
+  if (hasPermission("clients.view")) financialDeclarationColumns.splice(3, 0, "client_id");
+  const receivableColumns = [
+    "id", "declaration_id", "service_order_id", "service_order_reference", "company",
+    "total_amount", "initial_received_amount", "amount_paid", "balance_due", "due_date",
+    "terms", "status", "created_at",
+  ];
+  if (hasPermission("clients.view")) receivableColumns.splice(4, 0, "client_id");
   cloudMode = true;
   syncCompanySelectors();
   if (!["dashboard.view", "orders.view", "clients.view", "catalog.view", "finance.view", "team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission)) {
     throw new Error("Seu cargo ainda não tem acesso a nenhuma área do sistema.");
   }
 
-  const [ordersResult, clientsResult, catalogResult, financeResult, completionOverridesResult] = await Promise.all([
+  const [ordersResult, clientsResult, catalogResult, financeResult, completionOverridesResult, declarationsResult, receivablesResult, paymentsResult] = await Promise.all([
     hasPermission("orders.view")
       ? supabaseClient.from("service_orders").select("*").order("date", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
@@ -1973,8 +2867,17 @@ async function loadCloudData(user) {
     hasPermission("orders.view")
       ? supabaseClient.from("service_order_completion_overrides").select("service_order_id,actor_name,reason,skipped_requirements,created_at").order("created_at", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("service_order_financial_declarations").select(financialDeclarationColumns.join(",")).order("reported_at", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("accounts_receivable").select(receivableColumns.join(",")).order("due_date", { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("accounts_receivable_payments").select("id,receivable_id,amount,payment_date,payment_method,notes,reported_by_name,created_at").order("payment_date", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
   ]);
-  const failedResult = [ordersResult, clientsResult, catalogResult, financeResult, completionOverridesResult].find((result) => result.error);
+  const failedResult = [ordersResult, clientsResult, catalogResult, financeResult, completionOverridesResult, declarationsResult, receivablesResult, paymentsResult].find((result) => result.error);
   if (failedResult) throw failedResult.error;
 
   orders = ordersResult.data.map(orderFromCloud);
@@ -1984,6 +2887,9 @@ async function loadCloudData(user) {
   financialTransactions = financeResult.data
     .map((record) => collectionFromCloud(FINANCE_STORAGE_KEY, record))
     .map(normalizeFinanceTransaction);
+  financialDeclarations = declarationsResult.data.map(financialDeclarationFromCloud);
+  accountsReceivable = receivablesResult.data.map(receivableFromCloud);
+  receivablePayments = paymentsResult.data.map(receivablePaymentFromCloud);
   if (["team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission)) await loadTeamData();
   applyPermissionsToInterface();
   elements.appShell.hidden = false;
@@ -2036,6 +2942,9 @@ async function initializeApp() {
     clients = loadCollection(CLIENT_STORAGE_KEY, demoClients);
     catalogItems = loadCollection(CATALOG_STORAGE_KEY, demoCatalog);
     financialTransactions = loadCollection(FINANCE_STORAGE_KEY, []).map(normalizeFinanceTransaction);
+    financialDeclarations = loadCollection(FINANCIAL_DECLARATIONS_STORAGE_KEY, []);
+    accountsReceivable = loadCollection(RECEIVABLES_STORAGE_KEY, []);
+    receivablePayments = loadCollection(RECEIVABLE_PAYMENTS_STORAGE_KEY, []);
     elements.financeMonth.value = currentMonthValue();
     renderAccountProfile();
     elements.dataModeLabel.textContent = "DADOS NESTE DISPOSITIVO";
@@ -2210,6 +3119,13 @@ function openQuoteModal(order = null, client = null, readOnly = false) {
   document.querySelector("#quote-modal-title").textContent = order
     ? readOnly ? `Orçamento ${order.id}` : `Editar orçamento ${order.id}`
     : "Novo orçamento";
+  const profileClientId = client && clients.some((record) => record.id === client.id)
+    ? client.id
+    : order && order.clientId;
+  const profileClient = clients.find((record) => record.id === profileClientId);
+  elements.quoteModalClientLink.innerHTML = profileClient
+    ? clientProfileLinkMarkup(profileClient.id, profileClient.name, { compact: true })
+    : "";
   document.querySelector("#quote-modal .modal-heading p").textContent = readOnly
     ? "Consulte os itens, valores e condições deste orçamento."
     : "Monte os itens, quantidades e valores da proposta.";
@@ -2288,7 +3204,7 @@ function printQuote(order) {
       </header>
       <section class="quote-document-client">
         <h2>Proposta para</h2>
-        <strong>${escapeHtml(order.client)}</strong>
+        <strong>${clientProfileLinkMarkup(order.clientId, order.client)}</strong>
         ${clientDetails}
       </section>
       <section class="quote-document-service">
@@ -2349,11 +3265,16 @@ elements.agendaNewOrder.addEventListener("click", () => {
 elements.newQuoteButton.addEventListener("click", () => openQuoteModal());
 elements.newQuoteFromList.addEventListener("click", () => openQuoteModal());
 document.querySelector("#client-profile-back").addEventListener("click", () => {
-  if (window.location.hash === "#clientes") {
-    navigateToPage("clientes", document.querySelector('.nav-link[data-page="clientes"]'));
-  } else {
-    window.location.hash = "#clientes";
+  if (clientProfileReturnState) {
+    if (clientProfileReturnState.historyEntryCreated && window.location.hash.startsWith("#cliente/")) {
+      window.history.back();
+    } else {
+      restoreClientProfileReturnState();
+    }
+    return;
   }
+  replaceLocationHash("clientes");
+  navigateToPage("clientes", document.querySelector('.nav-link[data-page="clientes"]'));
 });
 elements.clientProfileEdit.addEventListener("click", () => {
   if (!hasPermission("clients.edit")) return;
@@ -2695,7 +3616,14 @@ elements.orderDetailsForm.addEventListener("submit", (event) => {
   event.preventDefault();
   saveOrderDetails();
 });
-elements.completeOrderButton.addEventListener("click", () => saveOrderDetails(true));
+elements.completeOrderButton.addEventListener("click", () => {
+  const form = elements.orderDetailsForm;
+  const totalAmount = hasPermission("orders.edit") ? Number(form.elements.value.value) : null;
+  openFinancialClosureModal(form.elements.id.value, "", totalAmount);
+});
+elements.reportOrderFinanceButton.addEventListener("click", () => {
+  openFinancialClosureModal(elements.orderDetailsForm.elements.id.value);
+});
 document.querySelectorAll("[data-close-completion-override]").forEach((button) => {
   button.addEventListener("click", closeCompletionOverrideModal);
 });
@@ -2710,7 +3638,70 @@ elements.completionOverrideForm.addEventListener("submit", async (event) => {
     elements.completionOverrideForm.elements.reason.focus();
     return;
   }
-  await saveOrderDetails(true, reason);
+  const orderId = elements.completionOverrideForm.elements.orderId.value;
+  const totalAmount = hasPermission("orders.edit") ? Number(elements.orderDetailsForm.elements.value.value) : null;
+  closeCompletionOverrideModal();
+  openFinancialClosureModal(orderId, reason, totalAmount);
+});
+elements.financialClosureForm.elements.status.addEventListener("change", updateFinancialClosureAmounts);
+elements.financialClosureForm.elements.receivedAmount.addEventListener("input", updateFinancialClosureAmounts);
+elements.financialClosureForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = elements.financialClosureForm;
+  updateFinancialClosureAmounts();
+  if (!form.reportValidity()) return;
+  if (!pendingFinancialCompletion || pendingFinancialCompletion.orderId !== form.elements.orderId.value) {
+    announce("A ordem desta declaração não está mais disponível. Reabra os detalhes da ordem.");
+    return;
+  }
+  const financialData = {
+    status: form.elements.status.value,
+    receivedAmount: Number(form.elements.receivedAmount.value),
+    receivedDate: form.elements.receivedDate.value,
+    paymentMethod: String(form.elements.paymentMethod.value || "").trim(),
+    dueDate: form.elements.dueDate.value,
+    terms: String(form.elements.terms.value || "").trim(),
+    notes: String(form.elements.notes.value || "").trim(),
+  };
+  await saveOrderDetails(true, pendingFinancialCompletion.overrideReason, financialData);
+});
+document.querySelectorAll("[data-close-financial-closure]").forEach((button) => {
+  button.addEventListener("click", closeFinancialClosureModal);
+});
+elements.financialClosureModal.addEventListener("click", (event) => {
+  if (event.target === elements.financialClosureModal) closeFinancialClosureModal();
+});
+elements.financialDeclarationsList.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-review-financial]");
+  if (!button) return;
+  openFinancialReviewModal(button.dataset.reviewFinancial, button.dataset.financialDecision);
+});
+elements.receivablesList.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-pay-receivable]");
+  if (button) openReceivablePaymentModal(button.dataset.payReceivable);
+});
+elements.financialReviewApprovalButton.addEventListener("click", () => saveFinancialReview("approved"));
+elements.financialReviewRejectionButton.addEventListener("click", () => saveFinancialReview("rejected"));
+document.querySelectorAll("[data-close-financial-review]").forEach((button) => {
+  button.addEventListener("click", closeFinancialReviewModal);
+});
+elements.financialReviewModal.addEventListener("click", (event) => {
+  if (event.target === elements.financialReviewModal) closeFinancialReviewModal();
+});
+elements.financialReviewForm.elements.confirmedReceivedAmount.addEventListener("input", updateFinancialReviewBalance);
+elements.financialReviewForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveFinancialReview(financialReviewDecision);
+});
+document.querySelectorAll("[data-close-receivable-payment]").forEach((button) => {
+  button.addEventListener("click", closeReceivablePaymentModal);
+});
+elements.receivablePaymentModal.addEventListener("click", (event) => {
+  if (event.target === elements.receivablePaymentModal) closeReceivablePaymentModal();
+});
+elements.receivablePaymentForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await saveReceivablePayment();
 });
 
 [
@@ -2752,6 +3743,16 @@ function setMobileMenuOpen(isOpen) {
 elements.mobileMenu.addEventListener("click", () => {
   setMobileMenuOpen(!elements.sidebar.classList.contains("is-open"));
 });
+
+document.addEventListener("click", (event) => {
+  const profileLink = event.target.closest("[data-client-profile]");
+  if (profileLink) {
+    event.preventDefault();
+    event.stopPropagation();
+    openClientProfile(profileLink.dataset.clientProfile);
+    return;
+  }
+}, true);
 
 document.addEventListener("click", (event) => {
   if (!elements.sidebar.classList.contains("is-open") || !(event.target instanceof Node)) return;
@@ -2861,6 +3862,9 @@ elements.passwordChangeSignOut.addEventListener("click", async () => {
     if (error) throw error;
     cloudMode = false;
     orders = [];
+    financialDeclarations = [];
+    accountsReceivable = [];
+    receivablePayments = [];
     clients = [];
     catalogItems = [];
     teamUsers = [];
@@ -2907,6 +3911,9 @@ elements.cloudSignOut.addEventListener("click", async () => {
     if (error) throw error;
     cloudMode = false;
     orders = [];
+    financialDeclarations = [];
+    accountsReceivable = [];
+    receivablePayments = [];
     clients = [];
     catalogItems = [];
     teamUsers = [];
@@ -2933,6 +3940,9 @@ elements.exportLocalData.addEventListener("click", () => {
     clients,
     catalogItems,
     financialTransactions: financialTransactions.map(normalizeFinanceTransaction),
+    financialDeclarations,
+    accountsReceivable,
+    receivablePayments,
   };
   const file = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
   const url = window.URL.createObjectURL(file);
@@ -2949,8 +3959,14 @@ async function importRecordsToCloud(importedData) {
   const importedClients = importedData.clients || [];
   const importedCatalog = importedData.catalogItems || [];
   const importedTransactions = importedData.financialTransactions || [];
-  if (![importedOrdersData, importedClients, importedCatalog, importedTransactions].every(Array.isArray)) {
+  const importedDeclarations = importedData.financialDeclarations || [];
+  const importedReceivables = importedData.accountsReceivable || [];
+  const importedReceivablePayments = importedData.receivablePayments || [];
+  if (![importedOrdersData, importedClients, importedCatalog, importedTransactions, importedDeclarations, importedReceivables, importedReceivablePayments].every(Array.isArray)) {
     throw new Error("O arquivo não contém listas válidas de ordens, clientes, catálogo e movimentações financeiras.");
+  }
+  if (importedDeclarations.length || importedReceivables.length || importedReceivablePayments.length) {
+    throw new Error("O banco da equipe não importa declarações, contas a receber ou pagamentos de saldo. Preserve esses registros no arquivo de cópia e registre-os no fluxo de conferência antes de importar os demais dados.");
   }
   const importedClientIds = new Set(importedClients.map((client) => client.id));
   const importedOrders = importedOrdersData
@@ -3018,6 +4034,9 @@ elements.importLocalData.addEventListener("click", async () => {
         clients: readLocalRecords(CLIENT_STORAGE_KEY),
         catalogItems: readLocalRecords(CATALOG_STORAGE_KEY),
         financialTransactions: readLocalRecords(FINANCE_STORAGE_KEY),
+        financialDeclarations: readLocalRecords(FINANCIAL_DECLARATIONS_STORAGE_KEY),
+        accountsReceivable: readLocalRecords(RECEIVABLES_STORAGE_KEY),
+        receivablePayments: readLocalRecords(RECEIVABLE_PAYMENTS_STORAGE_KEY),
       });
     } else {
       elements.localDataFile.click();
@@ -3063,6 +4082,7 @@ function navigateToPage(page, activeLink, clientId = null) {
     announce("O cliente solicitado não está disponível.");
     return false;
   }
+  if (page !== "clientes" || !clientId) clientProfileReturnState = null;
   activeClientProfileId = page === "clientes" ? clientId : null;
   elements.clientsDirectoryView.hidden = page === "clientes" && Boolean(clientId);
   elements.clientProfileView.hidden = page !== "clientes" || !clientId;
@@ -3844,14 +4864,8 @@ elements.financeTable.addEventListener("click", async (event) => {
 });
 
 elements.clientTable.addEventListener("click", async (event) => {
-  const profileLink = event.target.closest("[data-client-profile]");
   const editButton = event.target.closest("[data-edit-client]");
   const deleteButton = event.target.closest("[data-delete-client]");
-  if (profileLink) {
-    event.preventDefault();
-    openClientProfile(profileLink.dataset.clientProfile);
-    return;
-  }
   if (editButton) {
     if (!hasPermission("clients.edit")) return;
     const client = clients.find((record) => record.id === editButton.dataset.editClient);

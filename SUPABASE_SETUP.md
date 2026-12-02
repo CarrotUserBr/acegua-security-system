@@ -6,9 +6,10 @@ O sistema pode continuar usando dados locais ou conectar-se a um projeto Supabas
 
 1. Crie um projeto no [Supabase](https://supabase.com/).
 2. No **SQL Editor**, execute o conteúdo de [`supabase/schema.sql`](./supabase/schema.sql).
-3. Em **Authentication → Providers → Email**, desative o cadastro público de usuários.
-4. Em **Authentication → Users**, crie a conta que será o primeiro Developer do sistema.
-5. No **SQL Editor**, associe essa conta ao cargo protegido **Developer**. Troque `ADMIN_EMAIL` pelo e-mail exato dessa conta:
+3. Execute também as migrações indicadas nesta documentação, inclusive a migração de encerramento financeiro, para habilitar todos os fluxos atuais.
+4. Em **Authentication → Providers → Email**, desative o cadastro público de usuários.
+5. Em **Authentication → Users**, crie a conta que será o primeiro Developer do sistema.
+6. No **SQL Editor**, associe essa conta ao cargo protegido **Developer**. Troque `ADMIN_EMAIL` pelo e-mail exato dessa conta:
 
    ```sql
    insert into public.user_profiles (user_id, full_name, email, role_id)
@@ -23,7 +24,7 @@ O sistema pode continuar usando dados locais ou conectar-se a um projeto Supabas
    set role_id = excluded.role_id;
    ```
 
-6. Em **Project Settings → API**, copie a **Project URL** e a **publishable key** (ou a chave pública `anon` legada).
+7. Em **Project Settings → API**, copie a **Project URL** e a **publishable key** (ou a chave pública `anon` legada).
 
 ## Conectar o aplicativo
 
@@ -79,7 +80,19 @@ As ordens e os orçamentos passam a indicar **Cenoura Tech Solutions** ou **Aceg
 
 Na área **Equipe → Usuários**, atribua a cada usuário acesso à Cenoura, à Acegua ou às duas. Ordens, orçamentos e movimentações ficam restritos no aplicativo **e no Row Level Security** às empresas selecionadas, além das permissões do cargo. Clientes e catálogo continuam compartilhados. O cargo protegido **Developer** vê as duas empresas independentemente da atribuição e mantém todas as permissões.
 
-O Financeiro registra receitas somente quando o pagamento for recebido e despesas lançadas pela equipe. Concluir uma ordem ou criar um orçamento **não** gera uma receita automaticamente.
+O Financeiro registra receitas somente quando o pagamento for recebido e despesas lançadas pela equipe. Criar um orçamento não gera receita automaticamente. Ao concluir uma OS, o sistema solicita a situação financeira; declarações aguardando conferência não entram no caixa.
+
+## Encerramento financeiro das ordens de serviço
+
+Em projetos Supabase novos ou existentes, execute [`supabase/migrations/20261202120000_add_service_order_financial_closure.sql`](./supabase/migrations/20261202120000_add_service_order_financial_closure.sql) no **SQL Editor** antes de publicar a versão atualizada. A migração é idempotente. Ela cria a trilha de declarações financeiras, a conferência, contas a receber e registros de pagamentos futuros; não altera nem reclassifica lançamentos anteriores. No modo local, esses dados ficam em `localStorage`.
+
+Ao concluir uma OS, o responsável informa valor total, valor recebido, data e forma de pagamento quando aplicável, saldo, previsão de quitação, condições e observações. A conclusão operacional não depende da aprovação financeira; se houver falha no registro da declaração, é possível usar **Informar financeiro** nos detalhes da OS concluída.
+
+O lançamento direto ou a aprovação/rejeição exige as permissões efetivas `finance.view`, `finance.create` e `finance.edit`, além do acesso à empresa. Quem tem `orders.complete`, mas não todas essas permissões financeiras, pode declarar a situação; ela fica pendente e não contabiliza recebimento. A aprovação permite confirmar ou ajustar os valores declarados. Após aprovada, somente o valor confirmado entra em `financial_transactions`; o saldo gera uma conta a receber. Rejeições guardam a declaração original, o motivo e a autoria da conferência.
+
+Pagamentos futuros são registrados na conta a receber, sem reabrir a OS. Cada pagamento autorizado cria uma receita realizada vinculada à OS/cliente e atualiza o saldo, com prevenção de repetição e auditoria de responsável, data, valor e forma. A remoção de cliente mantém os registros financeiros e apenas limpa o vínculo anulável.
+
+A área de conferência e os recebíveis só aparecem para quem tem `finance.view`; as ações de aprovação e pagamento também verificam `finance.create` e `finance.edit` no banco. Não foi criada uma permissão nova nem concedido acesso financeiro por cargo técnico. Os vínculos são copiados da OS por ID e nenhum cliente é identificado pelo nome.
 
 ## Exceção de conclusão de ordem
 
@@ -117,7 +130,7 @@ Antes de trocar do endereço `file://` para uma hospedagem, use **Baixar cópia*
 
 Com o banco vazio, **Importar dados** aceita o arquivo JSON baixado e envia ordens, clientes, catálogo e movimentações financeiras para a equipe. Se a página estiver no mesmo endereço que contém os dados locais, o sistema também pode importá-los diretamente.
 
-O arquivo de cópia inclui dados de clientes, movimentações financeiras e fotos; mantenha-o em local protegido e remova-o quando não precisar mais dele.
+O arquivo de cópia inclui dados de clientes, movimentações financeiras, declarações de encerramento, recebíveis, pagamentos e fotos; mantenha-o em local protegido e remova-o quando não precisar mais dele. A importação inicial para o Supabase ainda não migra declarações, recebíveis ou pagamentos de saldo; o aplicativo interrompe essa importação antes de gravar os demais registros para evitar perder a trilha ou contabilizar valores sem conferência.
 
 Sem URL e chave configuradas, o sistema continua funcionando em modo local, com os dados neste navegador. O acesso em nuvem usa o banco e exige login.
 
