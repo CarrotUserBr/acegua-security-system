@@ -225,6 +225,18 @@
             </button>
           </section>
 
+          <section class="panel dashboard-weather-panel" aria-labelledby="dashboard-weather-heading">
+            <div class="dashboard-weather-heading">
+              <div><p class="date-line">ACEGUÁ · RIO GRANDE DO SUL</p><h2 id="dashboard-weather-heading">Previsão dos próximos 7 dias</h2></div>
+              <div class="dashboard-weather-actions">
+                <p class="agenda-weather-status" id="dashboard-weather-status" role="status" aria-live="polite">A previsão será carregada ao abrir o dashboard.</p>
+                <a class="panel-link" href="#agenda" data-dashboard-page="agenda" data-dashboard-permission="orders.view">Ver detalhes por horário <span aria-hidden="true">→</span></a>
+              </div>
+            </div>
+            <div class="agenda-weather-days dashboard-weather-days" id="dashboard-weather-days" aria-label="Previsão dos próximos sete dias"></div>
+            <p class="agenda-weather-note">Indicativo para planejamento; não substitui alertas oficiais. Probabilidade de chuva aparece quando disponível. Dados adaptados de <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation" target="_blank" rel="noopener noreferrer">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
+          </section>
+
           <section class="dashboard-grid dashboard-home-grid">
             <aside class="panel schedule-panel">
               <div class="panel-heading">
@@ -275,6 +287,18 @@
             <div><p class="date-line">PLANEJAMENTO</p><h1>Agenda de serviços</h1><p class="heading-copy">Visualize os atendimentos por data e abra uma ordem para consultar os detalhes.</p></div>
             <button class="button button-primary" id="agenda-new-order" type="button"><span class="plus-icon" aria-hidden="true">+</span> Nova ordem de serviço</button>
           </div>
+          <section class="panel agenda-weather-panel" aria-labelledby="agenda-weather-heading">
+            <div class="agenda-weather-heading">
+              <div><p class="date-line">ACEGUÁ · RIO GRANDE DO SUL</p><h2 id="agenda-weather-heading">Previsão do tempo</h2></div>
+              <p class="agenda-weather-status" id="agenda-weather-status" role="status" aria-live="polite">A previsão será carregada ao abrir a agenda.</p>
+            </div>
+            <div class="agenda-weather-days" id="agenda-weather-days" aria-label="Previsão dos próximos sete dias"></div>
+            <div class="agenda-weather-hourly">
+              <div class="agenda-weather-hourly-heading"><h3>Previsão por horário</h3><span id="agenda-weather-hourly-date"></span></div>
+              <div class="agenda-weather-hourly-list" id="agenda-weather-hourly-list"></div>
+            </div>
+            <p class="agenda-weather-note">Indicativo para planejamento; não substitui alertas oficiais. Alguns dias podem ter intervalos de 6 h; a probabilidade de chuva aparece quando a fonte a disponibiliza. Dados adaptados de <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation" target="_blank" rel="noopener noreferrer">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
+          </section>
           <div class="agenda-layout">
             <section class="panel agenda-calendar-panel" aria-label="Calendário de atendimentos">
               <div class="agenda-toolbar">

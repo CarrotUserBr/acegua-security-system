@@ -5,6 +5,13 @@ const FINANCE_STORAGE_KEY = "acegua-financial-transactions-v1";
 const FINANCIAL_DECLARATIONS_STORAGE_KEY = "acegua-financial-declarations-v1";
 const RECEIVABLES_STORAGE_KEY = "acegua-accounts-receivable-v1";
 const RECEIVABLE_PAYMENTS_STORAGE_KEY = "acegua-receivable-payments-v1";
+const WEATHER_CACHE_KEY = "acegua-weather-forecast-v1";
+const WEATHER_REQUEST_STATE_KEY = "acegua-weather-request-state-v1";
+const WEATHER_CACHE_TTL_MS = 3 * 60 * 60 * 1000;
+const WEATHER_CACHE_JITTER_MS = 10 * 60 * 1000;
+const WEATHER_STALE_LIMIT_MS = 12 * 60 * 60 * 1000;
+const WEATHER_TIME_ZONE = "America/Sao_Paulo";
+const WEATHER_API_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=-31.8653&lon=-54.1672";
 const COMPANY_CENOURA_TECH = "cenoura_tech_solutions";
 const COMPANY_ACEGUA_SECURITY = "acegua_security";
 const DEVELOPER_ROLE_ID = "00000000-0000-4000-8000-000000000001";
@@ -132,6 +139,8 @@ const elements = {
   homeTodayCount: document.querySelector("#home-today-count"),
   homePendingCount: document.querySelector("#home-pending-count"),
   schedule: document.querySelector("#schedule-list"),
+  dashboardWeatherStatus: document.querySelector("#dashboard-weather-status"),
+  dashboardWeatherDays: document.querySelector("#dashboard-weather-days"),
   agendaGrid: document.querySelector("#agenda-grid"),
   agendaMonthLabel: document.querySelector("#agenda-month-label"),
   agendaMonthCount: document.querySelector("#agenda-month-count"),
@@ -142,6 +151,10 @@ const elements = {
   agendaPrevMonth: document.querySelector("#agenda-prev-month"),
   agendaNextMonth: document.querySelector("#agenda-next-month"),
   agendaToday: document.querySelector("#agenda-today"),
+  agendaWeatherStatus: document.querySelector("#agenda-weather-status"),
+  agendaWeatherDays: document.querySelector("#agenda-weather-days"),
+  agendaWeatherHourlyDate: document.querySelector("#agenda-weather-hourly-date"),
+  agendaWeatherHourlyList: document.querySelector("#agenda-weather-hourly-list"),
   newQuoteButton: document.querySelector("#new-quote-button"),
   newQuoteFromList: document.querySelector("#new-quote-from-list"),
   newOrderFromList: document.querySelector("#new-order-from-list"),
@@ -294,6 +307,12 @@ let activeCatalogStatus = "ativos";
 let activeCatalogCompany = COMPANY_ACEGUA_SECURITY;
 let agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let agendaSelectedDate = daysFromToday(0);
+let weatherForecast = null;
+let weatherForecastError = "";
+let weatherRequest = null;
+let weatherCacheChecked = false;
+let weatherLastRequestAt = 0;
+let weatherRequestJitter = 0;
 let orders = [];
 let completionOverrides = [];
 let financialDeclarations = [];
@@ -1134,6 +1153,329 @@ function formatAgendaDate(dateString, options) {
   return new Intl.DateTimeFormat("pt-BR", options).format(date);
 }
 
+function weatherDateInTimeZone(value) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: WEATHER_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const part = (type) => parts.find((entry) => entry.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function weatherHourInTimeZone(value) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: WEATHER_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(value);
+}
+
+function weatherSymbolDetails(symbolCode) {
+  const code = String(symbolCode || "").toLowerCase();
+  if (code.includes("thunder")) return { label: "Trovoadas", icon: "⛈️", rain: true, thunder: true };
+  if (code.includes("snow")) return { label: "Neve", icon: "❄️", rain: false, thunder: false };
+  if (code.includes("sleet")) return { label: "Chuva congelada", icon: "🌨️", rain: true, thunder: false };
+  if (code.includes("rain")) {
+    const label = code.includes("heavy") ? "Chuva forte"
+      : code.includes("shower") ? "Pancadas de chuva"
+        : code.includes("light") ? "Chuva fraca" : "Chuva";
+    return { label, icon: "🌧️", rain: true, thunder: false };
+  }
+  if (code.includes("fog")) return { label: "Neblina", icon: "🌫️", rain: false, thunder: false };
+  if (code.includes("partlycloudy")) return { label: "Parcialmente nublado", icon: "⛅", rain: false, thunder: false };
+  if (code.includes("cloudy")) return { label: "Nublado", icon: "☁️", rain: false, thunder: false };
+  if (code.includes("fair")) return { label: "Poucas nuvens", icon: "🌤️", rain: false, thunder: false };
+  if (code.includes("clearsky")) return { label: "Céu limpo", icon: "☀️", rain: false, thunder: false };
+  return { label: "Condição indisponível", icon: "—", rain: false, thunder: false };
+}
+
+function weatherPeriod(entry) {
+  const data = entry.data || {};
+  return data.next_1_hours || data.next_6_hours || data.next_12_hours || null;
+}
+
+function optionalWeatherNumber(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function weatherChanceOfPrecipitation(entry) {
+  const periods = [entry.data?.next_1_hours, entry.data?.next_6_hours, entry.data?.next_12_hours];
+  const values = periods
+    .map((period) => optionalWeatherNumber(period?.details?.probability_of_precipitation))
+    .filter((value) => value !== null && value >= 0 && value <= 100);
+  return values.length ? Math.max(...values) : null;
+}
+
+function weatherForecastFromResponse(payload, fetchedAt) {
+  const entries = payload?.properties?.timeseries;
+  const sourceUpdatedAt = payload?.properties?.meta?.updated_at;
+  if (!Array.isArray(entries) || !entries.length
+    || !Number.isFinite(new Date(sourceUpdatedAt).getTime())) {
+    throw new Error("A fonte retornou dados de previsão incompletos.");
+  }
+
+  const grouped = new Map();
+  entries.forEach((entry) => {
+    const dateTime = new Date(entry.time);
+    const temperature = optionalWeatherNumber(entry.data?.instant?.details?.air_temperature);
+    const windSpeed = optionalWeatherNumber(entry.data?.instant?.details?.wind_speed);
+    if (!Number.isFinite(dateTime.getTime())) return;
+    const date = weatherDateInTimeZone(dateTime);
+    if (!grouped.has(date)) grouped.set(date, []);
+    grouped.get(date).push({
+      time: entry.time,
+      hour: weatherHourInTimeZone(dateTime),
+      temperature,
+      windSpeed: Number.isFinite(windSpeed) && windSpeed >= 0 ? windSpeed * 3.6 : null,
+      precipitationProbability: weatherChanceOfPrecipitation(entry),
+      precipitationAmount: optionalWeatherNumber(weatherPeriod(entry)?.details?.precipitation_amount),
+      weatherCode: weatherPeriod(entry)?.summary?.symbol_code || "",
+    });
+  });
+
+  const today = weatherDateInTimeZone(new Date());
+  const todayDate = new Date(`${today}T12:00:00Z`);
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(todayDate);
+    date.setUTCDate(date.getUTCDate() + index);
+    const dateString = date.toISOString().slice(0, 10);
+    const hourly = grouped.get(dateString) || [];
+    const temperatures = hourly.map((entry) => entry.temperature).filter(Number.isFinite);
+    const windSpeeds = hourly.map((entry) => entry.windSpeed).filter(Number.isFinite);
+    const probabilities = hourly.map((entry) => entry.precipitationProbability).filter(Number.isFinite);
+    const rainExpected = hourly.some((entry) => entry.precipitationAmount > 0);
+    const representative = [...hourly]
+      .filter((entry) => entry.weatherCode)
+      .sort((first, second) => Math.abs(Number(first.hour.slice(0, 2)) - 12) - Math.abs(Number(second.hour.slice(0, 2)) - 12))[0];
+    const condition = weatherSymbolDetails(representative?.weatherCode);
+    const minTemperature = temperatures.length ? Math.min(...temperatures) : null;
+    const maxTemperature = temperatures.length ? Math.max(...temperatures) : null;
+    const maxWindSpeed = windSpeeds.length ? Math.max(...windSpeeds) : null;
+    const maxPrecipitationProbability = probabilities.length ? Math.max(...probabilities) : null;
+    const warnings = [];
+    if (condition.thunder) warnings.push("Trovoadas");
+    else if (rainExpected || condition.rain || maxPrecipitationProbability >= 50) warnings.push("Possibilidade de chuva");
+    if (maxWindSpeed >= 40) warnings.push("Vento forte");
+    if (maxTemperature >= 35) warnings.push("Calor intenso");
+    if (minTemperature <= 5) warnings.push("Frio intenso");
+
+    return {
+      date: dateString,
+      condition: hourly.length ? condition : null,
+      minTemperature,
+      maxTemperature,
+      maxWindSpeed,
+      precipitationProbability: maxPrecipitationProbability,
+      warnings,
+      hourly,
+    };
+  });
+
+  return { sourceUpdatedAt, fetchedAt, days };
+}
+
+function readWeatherForecastCache() {
+  try {
+    const stored = window.localStorage.getItem(WEATHER_CACHE_KEY);
+    if (!stored) return null;
+    const parsed = JSON.parse(stored);
+    const fetchedAt = Number(parsed.fetchedAt);
+    if (!Number.isFinite(fetchedAt) || fetchedAt > Date.now() + 60000
+      || !Number.isFinite(new Date(parsed.sourceUpdatedAt).getTime())
+      || !Array.isArray(parsed.days) || parsed.days.length !== 7
+      || parsed.days.some((day) => !/^\d{4}-\d{2}-\d{2}$/.test(day.date) || !Array.isArray(day.hourly))
+      || Date.now() - fetchedAt > WEATHER_STALE_LIMIT_MS) {
+      window.localStorage.removeItem(WEATHER_CACHE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch (error) {
+    console.warn("Não foi possível ler o cache local da previsão do tempo.", error);
+    return null;
+  }
+}
+
+function readWeatherRequestState() {
+  try {
+    const stored = window.localStorage.getItem(WEATHER_REQUEST_STATE_KEY);
+    if (!stored) return;
+    const state = JSON.parse(stored);
+    weatherLastRequestAt = Number(state.lastRequestAt) || 0;
+    weatherRequestJitter = Number(state.jitter) || 0;
+  } catch (error) {
+    console.warn("Não foi possível ler o controle local de consultas meteorológicas.", error);
+  }
+}
+
+function saveWeatherRequestState() {
+  try {
+    window.localStorage.setItem(WEATHER_REQUEST_STATE_KEY, JSON.stringify({
+      lastRequestAt: weatherLastRequestAt,
+      jitter: weatherRequestJitter,
+    }));
+  } catch (error) {
+    console.warn("Não foi possível guardar o controle local de consultas meteorológicas.", error);
+  }
+}
+
+async function loadWeatherForecast() {
+  if (weatherRequest) return weatherRequest;
+  if (!weatherCacheChecked) {
+    weatherForecast = readWeatherForecastCache();
+    weatherCacheChecked = true;
+  } else {
+    const sharedForecast = readWeatherForecastCache();
+    if (sharedForecast && (!weatherForecast || sharedForecast.fetchedAt > weatherForecast.fetchedAt)) {
+      weatherForecast = sharedForecast;
+    }
+  }
+  readWeatherRequestState();
+
+  const now = Date.now();
+  const cachedRefreshAt = weatherForecast
+    ? weatherForecast.fetchedAt + WEATHER_CACHE_TTL_MS + (weatherForecast.refreshJitter || 0)
+    : 0;
+  const previousRequestRefreshAt = weatherLastRequestAt
+    ? weatherLastRequestAt + WEATHER_CACHE_TTL_MS + weatherRequestJitter
+    : 0;
+  const nextRefreshAt = Math.max(cachedRefreshAt, previousRequestRefreshAt);
+  if (now < nextRefreshAt) {
+    if (!weatherForecast && !weatherForecastError) {
+      weatherForecastError = `Nova consulta permitida após ${formatWeatherDateTime(nextRefreshAt)}.`;
+    }
+    renderWeatherForecast();
+    return;
+  }
+
+  weatherLastRequestAt = now;
+  weatherRequestJitter = Math.floor(Math.random() * WEATHER_CACHE_JITTER_MS);
+  saveWeatherRequestState();
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 15000);
+  weatherRequest = (async () => {
+    try {
+      const response = await fetch(WEATHER_API_URL, { signal: controller.signal, mode: "cors" });
+      if (!response.ok) throw new Error(`Serviço meteorológico indisponível (HTTP ${response.status}).`);
+      const data = weatherForecastFromResponse(await response.json(), Date.now());
+      weatherForecast = {
+        ...data,
+        refreshJitter: weatherRequestJitter,
+      };
+      weatherForecastError = "";
+      try {
+        window.localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(weatherForecast));
+      } catch (error) {
+        console.warn("Não foi possível guardar a previsão no cache local.", error);
+      }
+    } catch (error) {
+      weatherForecastError = error.name === "AbortError"
+        ? "O serviço meteorológico demorou demais para responder."
+        : error.message || "Não foi possível carregar a previsão do tempo.";
+      console.error("Não foi possível carregar a previsão meteorológica.", error);
+    } finally {
+      window.clearTimeout(timeoutId);
+      weatherRequest = null;
+      renderWeatherForecast();
+    }
+  })();
+  renderWeatherForecast();
+  return weatherRequest;
+}
+
+function formatWeatherDateTime(value) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: WEATHER_TIME_ZONE,
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
+function weatherDayCardMarkup(day, interactive = false) {
+  const dayLabel = formatAgendaDate(day.date, { weekday: "short", day: "numeric", month: "short" });
+  const condition = day.condition
+    ? `<span class="agenda-weather-condition"><span aria-hidden="true">${day.condition.icon}</span>${escapeHtml(day.condition.label)}</span>`
+    : '<span class="agenda-weather-condition">Sem dados disponíveis</span>';
+  const warnings = day.warnings.length
+    ? `<span class="agenda-weather-warning">${escapeHtml(day.warnings.join(" · "))}</span>`
+    : "";
+  const tagName = interactive ? "button" : "article";
+  const attributes = interactive
+    ? `type="button" data-weather-date="${day.date}" aria-pressed="${day.date === agendaSelectedDate}"`
+    : "";
+  const extraClass = interactive ? "" : " dashboard-weather-day";
+  return `<${tagName} class="agenda-weather-day${day.warnings.length ? " has-warning" : ""}${extraClass}" ${attributes} aria-label="${escapeHtml(dayLabel)}: ${day.condition ? escapeHtml(day.condition.label) : "sem dados"}">
+    <span class="agenda-weather-day-date">${escapeHtml(dayLabel)}</span>
+    ${condition}
+    <span class="agenda-weather-temperature">${day.minTemperature === null ? "—" : `${Math.round(day.minTemperature)}°`} <strong>${day.maxTemperature === null ? "—" : `${Math.round(day.maxTemperature)}°`}</strong></span>
+    <span class="agenda-weather-metric">Chuva <strong>${day.precipitationProbability === null ? "—" : `${Math.round(day.precipitationProbability)}%`}</strong></span>
+    <span class="agenda-weather-metric">Vento <strong>${day.maxWindSpeed === null ? "—" : `${Math.round(day.maxWindSpeed)} km/h`}</strong></span>
+    ${warnings}
+  </${tagName}>`;
+}
+
+function weatherStatusMessage(forecast) {
+  if (!forecast) {
+    return weatherRequest
+      ? "Carregando previsão de Aceguá..."
+      : weatherForecastError || "Aguardando consulta meteorológica.";
+  }
+  const retrievedAt = formatWeatherDateTime(forecast.fetchedAt);
+  return weatherForecastError
+    ? `API indisponível; exibindo cache de ${retrievedAt}. ${weatherForecastError}`
+    : `${Date.now() - forecast.fetchedAt >= WEATHER_CACHE_TTL_MS ? "Previsão em cache" : "Atualizada"} · fonte ${formatWeatherDateTime(forecast.sourceUpdatedAt)} · consulta ${retrievedAt}`;
+}
+
+function renderDashboardWeatherForecast() {
+  elements.dashboardWeatherStatus.textContent = weatherStatusMessage(weatherForecast);
+  elements.dashboardWeatherStatus.classList.toggle("is-error", Boolean(weatherForecastError));
+  elements.dashboardWeatherDays.innerHTML = weatherForecast
+    ? weatherForecast.days.map((day) => weatherDayCardMarkup(day)).join("")
+    : "";
+}
+
+function renderWeatherForecast() {
+  const forecast = weatherForecast;
+  renderDashboardWeatherForecast();
+  if (!forecast) {
+    elements.agendaWeatherStatus.textContent = weatherStatusMessage(forecast);
+    elements.agendaWeatherStatus.classList.toggle("is-error", Boolean(weatherForecastError));
+    elements.agendaWeatherDays.replaceChildren();
+    elements.agendaWeatherHourlyDate.textContent = formatAgendaDate(agendaSelectedDate, { weekday: "long", day: "numeric", month: "long" });
+    elements.agendaWeatherHourlyList.innerHTML = weatherForecastError
+      ? `<p class="agenda-weather-message">${escapeHtml(weatherForecastError)} A agenda continua disponível normalmente.</p>`
+      : '<p class="agenda-weather-message">Aguardando os dados meteorológicos.</p>';
+    return;
+  }
+
+  elements.agendaWeatherStatus.textContent = weatherStatusMessage(forecast);
+  elements.agendaWeatherStatus.classList.toggle("is-error", Boolean(weatherForecastError));
+
+  elements.agendaWeatherDays.innerHTML = forecast.days
+    .map((day) => weatherDayCardMarkup(day, true))
+    .join("");
+
+  const selectedDay = forecast.days.find((day) => day.date === agendaSelectedDate);
+  elements.agendaWeatherHourlyDate.textContent = formatAgendaDate(agendaSelectedDate, { weekday: "long", day: "numeric", month: "long" });
+  if (!selectedDay?.hourly.length) {
+    elements.agendaWeatherHourlyList.innerHTML = '<p class="agenda-weather-message">Não há previsão horária disponível para esta data.</p>';
+    return;
+  }
+  elements.agendaWeatherHourlyList.innerHTML = selectedDay.hourly.map((hour) => {
+    const condition = weatherSymbolDetails(hour.weatherCode);
+    const rainProbability = hour.precipitationProbability === null ? "—" : `${Math.round(hour.precipitationProbability)}%`;
+    return `<div class="agenda-weather-hour">
+      <strong>${escapeHtml(hour.hour)}</strong><span aria-hidden="true">${condition.icon}</span>
+      <span>${hour.temperature === null ? "—" : `${Math.round(hour.temperature)}°C`} · ${escapeHtml(condition.label)}</span>
+      <small>Chuva ${rainProbability} · Vento ${hour.windSpeed === null ? "—" : `${Math.round(hour.windSpeed)} km/h`}</small>
+    </div>`;
+  }).join("");
+}
+
 function renderAgenda() {
   const year = agendaMonth.getFullYear();
   const month = agendaMonth.getMonth();
@@ -1202,6 +1544,7 @@ function renderAgenda() {
   });
   const selectedOrders = eventsByDate.get(agendaSelectedDate) || [];
   elements.agendaDayCount.textContent = selectedOrders.length;
+  renderWeatherForecast();
   elements.agendaDayList.innerHTML = selectedOrders.length
     ? selectedOrders.map((order) => {
       const status = statusClasses[order.status] ? order.status : "agendada";
@@ -1908,6 +2251,7 @@ function restoreClientProfileReturnState() {
 
   if (["inicio", "ordens", "orcamentos"].includes(page)) renderOrders();
   if (page === "agenda") renderAgenda();
+  if (["inicio", "agenda"].includes(page)) loadWeatherForecast();
   if (page === "clientes") renderClients();
   if (page === "catalogo") renderCatalog();
   if (page === "financeiro") renderFinance();
@@ -3567,6 +3911,8 @@ async function initializeApp() {
     renderCatalog();
     renderFinance();
     routeClientProfileHash();
+    if (!document.querySelector('.app-page[data-page="inicio"]').hidden
+      || !document.querySelector("#agenda").hidden) loadWeatherForecast();
     return;
   }
 
@@ -3983,6 +4329,22 @@ elements.agendaToday.addEventListener("click", () => {
   agendaSelectedDate = daysFromToday(0);
   agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   renderAgenda();
+});
+elements.agendaWeatherDays.addEventListener("click", (event) => {
+  const dayButton = event.target.closest("[data-weather-date]");
+  if (dayButton) selectAgendaDate(dayButton.dataset.weatherDate);
+});
+window.setInterval(() => {
+  if (!document.hidden
+    && (!document.querySelector('.app-page[data-page="inicio"]').hidden || !document.querySelector("#agenda").hidden)) {
+    loadWeatherForecast();
+  }
+}, 30 * 60 * 1000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden
+    && (!document.querySelector('.app-page[data-page="inicio"]').hidden || !document.querySelector("#agenda").hidden)) {
+    loadWeatherForecast();
+  }
 });
 elements.agendaGrid.addEventListener("click", (event) => {
   const orderButton = event.target.closest("[data-agenda-order]");
@@ -4942,6 +5304,7 @@ function navigateToPage(page, activeLink, clientId = null) {
   elements.search.value = "";
   if (["inicio", "ordens", "orcamentos"].includes(page)) renderOrders();
   if (page === "agenda") renderAgenda();
+  if (["inicio", "agenda"].includes(page)) loadWeatherForecast();
   if (page === "financeiro") renderFinance();
 
   document.querySelectorAll(".nav-link[data-page]").forEach((link) => {
