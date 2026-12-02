@@ -303,6 +303,7 @@ let clients = [];
 let activeClientProfileId = null;
 let clientProfileReturnState = null;
 let catalogItems = [];
+let catalogSaveInProgress = false;
 let financialTransactions = [];
 let orderPhotoDraft = { arrival: [], exit: [] };
 let selectedCatalogImage = "";
@@ -656,16 +657,21 @@ async function saveCollection(key, records, name, change) {
   if (cloudMode) {
     try {
       const request = change && change.deletedId
-        ? supabaseClient.from(cloudCollectionName(key)).delete().eq("id", change.deletedId)
+        ? change.verifyDeleted
+          ? supabaseClient.from(cloudCollectionName(key)).delete().eq("id", change.deletedId).select("id")
+          : supabaseClient.from(cloudCollectionName(key)).delete().eq("id", change.deletedId)
         : change.isUpdate
           ? supabaseClient.from(cloudCollectionName(key)).update(collectionToCloud(key, change.record)).eq("id", change.record.id)
           : supabaseClient.from(cloudCollectionName(key)).insert(collectionToCloud(key, change.record));
-      const { error } = await request;
+      const { data, error } = await request;
       if (error) throw error;
+      if (change && change.verifyDeleted && (!data || data.length === 0)) {
+        throw new Error("Nenhum item foi excluído no banco. Verifique se a migração de exclusão do Developer foi aplicada e se você está acessando a empresa correta.");
+      }
       return true;
     } catch (error) {
       console.error(`Não foi possível salvar ${name} no banco de dados.`, error);
-      announce(`Não foi possível salvar ${name} no banco de dados.`);
+      announce(`Não foi possível salvar ${name} no banco de dados: ${error.message || "erro desconhecido"}`);
       return false;
     }
   }
@@ -698,11 +704,12 @@ function attachLocalQuoteItems() {
   const quotesById = new Map(orders.filter(isQuoteRecord).map((order) => [order.id, order]));
   orders = orders.map((order) => {
     const sourceQuote = order.sourceQuoteId && quotesById.get(order.sourceQuoteId);
-    if (!sourceQuote || order.serviceOrderItems.length) return order;
+    if (!sourceQuote || order.serviceOrderItems.length || order.quoteItemsMaterialized) return order;
     return {
       ...order,
       serviceOrderItems: getQuoteItems(sourceQuote).map((item, index) =>
         quoteItemToServiceOrderItem(sourceQuote, item, index, order.id, false)),
+      quoteItemsMaterialized: true,
     };
   });
 }
@@ -1055,6 +1062,7 @@ function renderStats() {
   const count = (status) => orders.filter((order) => order.status === status && !isConvertedQuote(order)).length;
   const today = daysFromToday(0);
   const activeOrders = orders.filter((order) => order.status !== "concluida" && order.status !== "orcamento" && !isConvertedQuote(order));
+  const activeCatalogItems = catalogItems.filter((item) => item.isActive);
   document.querySelector("#stat-progress").textContent = count("andamento");
   document.querySelector("#stat-scheduled").textContent = count("agendada");
   document.querySelector("#stat-quotes").textContent = count("orcamento");
@@ -1064,7 +1072,7 @@ function renderStats() {
   document.querySelector("#stat-quotes").closest(".stat-card").classList.toggle("has-pending", count("orcamento") > 0);
   document.querySelector("#stat-completed").textContent = count("concluida");
   document.querySelector("#stat-clients").textContent = clients.length;
-  document.querySelector("#stat-catalog").textContent = catalogItems.length;
+  document.querySelector("#stat-catalog").textContent = activeCatalogItems.length;
   elements.homeOrdersCount.textContent = orders.filter((order) => !isQuoteRecord(order)).length;
   elements.homeQuotesCount.textContent = count("orcamento");
 
@@ -1072,7 +1080,7 @@ function renderStats() {
   const hasVisibleData = (
     hasPermission("orders.view") && orders.length > 0
     || hasPermission("clients.view") && clients.length > 0
-    || hasPermission("catalog.view") && catalogItems.length > 0
+    || hasPermission("catalog.view") && activeCatalogItems.length > 0
   );
   elements.homeStatsEmpty.textContent = canViewAnyStats
     ? "Ainda não há ordens, clientes ou itens no catálogo para resumir. Cadastre o primeiro registro para começar."
@@ -1338,40 +1346,73 @@ function renderServiceOrderItems(order) {
     && !generatedOrderForQuote(order.id);
   const canSeeFinancials = hasPermission("finance.view");
   elements.orderItemAddPanel.hidden = !canEditItems || !hasPermission("catalog.view");
-  elements.orderItemCatalogSelect.innerHTML = `<option value="">Selecione um item ativo da empresa</option>${catalogItems
+  const availableCatalogItems = [...new Map(catalogItems
     .filter((item) => item.company === order.company && item.isActive && hasCompanyAccess(item.company))
-    .map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.unit)}${item.reference ? ` · ${escapeHtml(item.reference)}` : ""}</option>`)
-    .join("")}`;
+    .map((item) => [item.id, item])).values()];
+  const renderCatalogOption = (item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.unit)} · ${escapeHtml(item.id)}${item.reference ? ` · Ref.: ${escapeHtml(item.reference)}` : ""}</option>`;
+  const serviceOptions = availableCatalogItems.filter((item) => item.kind === "servico").map(renderCatalogOption).join("");
+  const productOptions = availableCatalogItems.filter((item) => item.kind !== "servico").map(renderCatalogOption).join("");
+  elements.orderItemCatalogSelect.innerHTML = `<option value="">Selecione um item ativo da empresa</option>
+    ${serviceOptions ? `<optgroup label="Serviços">${serviceOptions}</optgroup>` : ""}
+    ${productOptions ? `<optgroup label="Produtos e materiais">${productOptions}</optgroup>` : ""}`;
   elements.addOrderItemButton.disabled = elements.orderItemCatalogSelect.options.length <= 1;
 
-  elements.orderItemsList.innerHTML = items.map((item) => `
-    <article class="order-item-card" data-order-item="${escapeHtml(item.id)}">
-      <div class="order-item-heading">
-        <div><h4>${escapeHtml(item.name)}</h4><p>${escapeHtml(item.kind)} · ${escapeHtml(item.unit)} · ${escapeHtml(item.catalogItemId || "Sem vínculo de catálogo")}</p></div>
-        <span class="order-item-status order-item-status-${escapeHtml(item.status)}">${escapeHtml(itemProgressLabel(item.status))}</span>
+  const renderItemCard = (item) => {
+    const plannedQuantity = Number(item.plannedQuantity) || 0;
+    const executedQuantity = Number(item.executedQuantity) || 0;
+    const saleUnitPrice = Number(item.saleUnitPrice) || 0;
+    const hasCost = item.costUnitPrice !== null
+      && item.costUnitPrice !== undefined
+      && Number.isFinite(Number(item.costUnitPrice));
+    const costUnitPrice = hasCost ? Number(item.costUnitPrice) || 0 : 0;
+    return `
+      <article class="order-item-card" data-order-item="${escapeHtml(item.id)}">
+        <div class="order-item-heading">
+          <div><h4>${escapeHtml(item.name)}</h4><p>${escapeHtml(item.kind)} · ${escapeHtml(item.unit)} · ${escapeHtml(item.catalogItemId || "Sem vínculo de catálogo")}</p></div>
+          <span class="order-item-status order-item-status-${escapeHtml(item.status)}">${escapeHtml(itemProgressLabel(item.status))}</span>
+        </div>
+        ${item.description ? `<p class="order-item-description">${escapeHtml(item.description)}</p>` : ""}
+        <div class="order-item-fields">
+          <label class="form-field">Previsto (${escapeHtml(item.unit)})<input type="number" value="${plannedQuantity}" disabled /></label>
+          <label class="form-field">Executado / utilizado (${escapeHtml(item.unit)})<input data-item-executed-quantity type="number" min="0" step="0.001" value="${executedQuantity}" ${canEditItems ? "" : "disabled"} /></label>
+          <label class="form-field">Andamento<select data-item-status ${canEditItems ? "" : "disabled"}>
+            ${[
+      ["pending", "Pendente"],
+      ["in_progress", "Em andamento"],
+      ["completed", "Concluído"],
+      ["not_executed", "Não executado"],
+    ].map(([value, label]) => `<option value="${value}"${item.status === value ? " selected" : ""}>${label}</option>`).join("")}
+          </select></label>
+          <label class="form-field order-item-notes-field">Observações<textarea data-item-notes rows="2" maxlength="1000" ${canEditItems ? "" : "disabled"}>${escapeHtml(item.notes || "")}</textarea></label>
+        </div>
+        ${canSeeFinancials ? `<div class="order-item-prices">
+          <span>Venda/un. <strong>${escapeHtml(formatCurrency(saleUnitPrice))}</strong></span>
+          <span>Venda prevista <strong>${escapeHtml(formatCurrency(plannedQuantity * saleUnitPrice))}</strong></span>
+          <span>Venda realizada <strong>${escapeHtml(formatCurrency(executedQuantity * saleUnitPrice))}</strong></span>
+          <span>Custo/un. <strong>${hasCost ? escapeHtml(formatCurrency(costUnitPrice)) : "Não informado"}</strong></span>
+          ${hasCost ? `<span>Custo previsto <strong>${escapeHtml(formatCurrency(plannedQuantity * costUnitPrice))}</strong></span><span>Custo realizado <strong>${escapeHtml(formatCurrency(executedQuantity * costUnitPrice))}</strong></span>` : ""}
+        </div>` : ""}
+        ${canEditItems ? `<div class="order-item-actions">
+          <button class="button button-secondary" type="button" data-save-order-item="${escapeHtml(item.id)}">Salvar andamento</button>
+          <button class="button button-secondary" type="button" data-delete-order-item="${escapeHtml(item.id)}">Remover item</button>
+        </div>` : ""}
+      </article>`;
+  };
+  const itemGroups = [
+    { title: "Serviços", items: items.filter((item) => item.kind === "servico"), emptyText: "Nenhum serviço registrado nesta OS." },
+    { title: "Produtos e materiais", items: items.filter((item) => item.kind !== "servico"), emptyText: "Nenhum produto ou material registrado nesta OS." },
+  ];
+  elements.orderItemsList.innerHTML = itemGroups.map((group) => {
+    const totals = serviceOrderItemTotals(group.items);
+    return `<section class="order-item-group">
+      <div class="order-item-group-heading">
+        <h4>${group.title}</h4>
+        <span>${group.items.length} ${group.items.length === 1 ? "item" : "itens"}</span>
       </div>
-      ${item.description ? `<p class="order-item-description">${escapeHtml(item.description)}</p>` : ""}
-      <div class="order-item-fields">
-        <label class="form-field">Previsto (${escapeHtml(item.unit)})<input type="number" value="${Number(item.plannedQuantity)}" disabled /></label>
-        <label class="form-field">Executado / utilizado (${escapeHtml(item.unit)})<input data-item-executed-quantity type="number" min="0" step="0.001" value="${Number(item.executedQuantity)}" ${canEditItems ? "" : "disabled"} /></label>
-        <label class="form-field">Andamento<select data-item-status ${canEditItems ? "" : "disabled"}>
-          ${[
-    ["pending", "Pendente"],
-    ["in_progress", "Em andamento"],
-    ["completed", "Concluído"],
-    ["not_executed", "Não executado"],
-  ].map(([value, label]) => `<option value="${value}"${item.status === value ? " selected" : ""}>${label}</option>`).join("")}
-        </select></label>
-        <label class="form-field order-item-notes-field">Observações<textarea data-item-notes rows="2" maxlength="1000" ${canEditItems ? "" : "disabled"}>${escapeHtml(item.notes || "")}</textarea></label>
-      </div>
-      ${canSeeFinancials ? `<div class="order-item-prices"><span>Custo/un: ${item.costUnitPrice === null || item.costUnitPrice === undefined ? "Não informado" : escapeHtml(formatCurrency(Number(item.costUnitPrice) || 0))}</span><span>Venda/un: ${escapeHtml(formatCurrency(Number(item.saleUnitPrice) || 0))}</span></div>` : ""}
-      ${canEditItems ? `<div class="order-item-actions"><button class="button button-secondary" type="button" data-save-order-item="${escapeHtml(item.id)}">Salvar andamento</button></div>` : ""}
-    </article>
-  `).join("");
-  elements.orderItemsList.querySelector(".order-items-empty")?.remove();
-  if (!items.length) {
-    elements.orderItemsList.insertAdjacentHTML("beforeend", '<p class="order-items-empty">Nenhum item individual registrado nesta OS.</p>');
-  }
+      <div class="order-item-group-list">${group.items.length ? group.items.map(renderItemCard).join("") : `<p class="order-items-empty">${group.emptyText}</p>`}</div>
+      ${canSeeFinancials ? `<div class="order-item-group-totals"><span>Venda prevista <strong>${escapeHtml(formatCurrency(totals.plannedSale))}</strong></span><span>Venda realizada <strong>${escapeHtml(formatCurrency(totals.executedSale))}</strong></span></div>` : ""}
+    </section>`;
+  }).join("");
 
   if (!canSeeFinancials) {
     elements.orderItemsSummary.textContent = "Custos e valores dos itens exigem a permissão finance.view.";
@@ -1515,6 +1556,47 @@ async function updateServiceOrderItem(button) {
   } catch (error) {
     console.error("Não foi possível salvar o andamento do item da OS.", error);
     announce(error.message || "Não foi possível salvar o andamento do item.");
+  }
+}
+
+async function deleteServiceOrderItem(button) {
+  const card = button.closest("[data-order-item]");
+  const order = orders.find((entry) => entry.id === elements.orderDetailsForm.elements.id.value);
+  const item = order?.serviceOrderItems.find((entry) => entry.id === card?.dataset.orderItem);
+  const canEditItems = order
+    && hasPermission("orders.edit")
+    && order.status !== "concluida"
+    && !isQuoteRecord(order)
+    && !generatedOrderForQuote(order.id)
+    && hasCompanyAccess(order.company);
+  if (!card || !item || !canEditItems) return;
+
+  const plannedQuantity = Number(item.plannedQuantity) || 0;
+  if (!window.confirm(`Remover "${item.name}" (${plannedQuantity} ${item.unit}) desta OS? A quantidade, o andamento e as observações deste item serão excluídos. O catálogo e o orçamento original não serão alterados.`)) return;
+
+  try {
+    if (cloudMode) {
+      const { error } = await supabaseClient.rpc("delete_service_order_item", { p_id: item.id });
+      if (error) throw error;
+      await loadServiceOrderItems();
+    } else {
+      const updatedOrder = {
+        ...order,
+        serviceOrderItems: order.serviceOrderItems.filter((entry) => entry.id !== item.id),
+        ...(order.sourceQuoteId ? { quoteItemsMaterialized: true } : {}),
+      };
+      orders = orders.map((entry) => entry.id === order.id ? updatedOrder : entry);
+      if (!await saveOrders(updatedOrder)) {
+        orders = orders.map((entry) => entry.id === order.id ? order : entry);
+        return;
+      }
+    }
+
+    renderServiceOrderItems(orders.find((entry) => entry.id === order.id));
+    announce(`Item "${item.name}" removido da OS.`);
+  } catch (error) {
+    console.error("Não foi possível remover o item da ordem de serviço.", error);
+    announce(error.message || "Não foi possível remover o item da OS.");
   }
 }
 
@@ -2089,6 +2171,9 @@ function renderCatalog() {
   const query = elements.catalogSearch.value.trim().toLocaleLowerCase("pt-BR");
   const canSeeFinancials = hasPermission("finance.view");
   const companyItems = catalogItems.filter((item) => item.company === activeCatalogCompany && hasCompanyAccess(item.company));
+  const statisticItems = activeCatalogStatus === "todos"
+    ? companyItems
+    : companyItems.filter((item) => activeCatalogStatus === "ativos" ? item.isActive : !item.isActive);
   const visibleItems = companyItems.filter((item) => {
     const matchesType = activeCatalogFilter === "todos" || item.kind === activeCatalogFilter;
     const matchesStatus = activeCatalogStatus === "todos"
@@ -2113,6 +2198,9 @@ function renderCatalog() {
         : !item.isActive && hasPermission("catalog.edit")
           ? `<button class="row-action-text" type="button" data-toggle-catalog-status="${escapeHtml(item.id)}" data-next-active="true">Reativar</button>`
           : "",
+      isDeveloper()
+        ? `<button class="row-action-text" type="button" data-delete-catalog-item="${escapeHtml(item.id)}">Excluir</button>`
+        : "",
     ].filter(Boolean).join("");
     return `<article class="catalog-card${item.isActive ? "" : " catalog-card-inactive"}">
       <div class="catalog-thumbnail ${item.kind === "servico" ? "thumbnail-service" : "thumbnail-product"}">
@@ -2144,13 +2232,34 @@ function renderCatalog() {
   elements.catalogEmpty.hidden = visibleItems.length > 0;
   elements.catalogGrid.hidden = visibleItems.length === 0;
   document.querySelector("#catalog-summary").textContent = `Mostrando ${visibleItems.length} ${visibleItems.length === 1 ? "item" : "itens"}`;
-  document.querySelector("#catalog-total").textContent = companyItems.length;
-  document.querySelector("#catalog-service-total").textContent = companyItems.filter((item) => item.kind === "servico").length;
-  document.querySelector("#catalog-product-total").textContent = companyItems.filter((item) => item.kind === "produto").length;
-  document.querySelector("#catalog-material-total").textContent = companyItems.filter((item) => item.kind === "material").length;
+  document.querySelector("#catalog-total").textContent = statisticItems.length;
+  document.querySelector("#catalog-service-total").textContent = statisticItems.filter((item) => item.kind === "servico").length;
+  document.querySelector("#catalog-product-total").textContent = statisticItems.filter((item) => item.kind === "produto").length;
+  document.querySelector("#catalog-material-total").textContent = statisticItems.filter((item) => item.kind === "material").length;
   elements.homeCatalogCount.textContent = companyItems.filter((item) => item.isActive).length;
   renderCatalogOptions(activeCatalogCompany);
   renderStats();
+}
+
+function revealCatalogItem(item) {
+  const query = elements.catalogSearch.value.trim().toLocaleLowerCase("pt-BR");
+  const searchable = `${item.name} ${item.category} ${item.description} ${item.reference} ${item.unit}`.toLocaleLowerCase("pt-BR");
+  const matchesType = activeCatalogFilter === "todos" || item.kind === activeCatalogFilter;
+  const matchesStatus = activeCatalogStatus === "todos"
+    || (activeCatalogStatus === "ativos" ? item.isActive : !item.isActive);
+  if (activeCatalogCompany === item.company && matchesType && matchesStatus && searchable.includes(query)) return;
+
+  activeCatalogCompany = item.company;
+  activeCatalogFilter = "todos";
+  activeCatalogStatus = "todos";
+  elements.catalogCompanyFilter.value = item.company;
+  elements.catalogSearch.value = "";
+  document.querySelectorAll("[data-catalog-filter]").forEach((button) => {
+    button.classList.toggle("is-selected", button.dataset.catalogFilter === activeCatalogFilter);
+  });
+  document.querySelectorAll("[data-catalog-status]").forEach((button) => {
+    button.classList.toggle("is-selected", button.dataset.catalogStatus === activeCatalogStatus);
+  });
 }
 
 function renderCatalogOptions(company) {
@@ -4243,6 +4352,11 @@ elements.completeOrderButton.addEventListener("click", () => {
 });
 elements.addOrderItemButton.addEventListener("click", addServiceOrderItem);
 elements.orderItemsList.addEventListener("click", async (event) => {
+  const deleteButton = event.target.closest("[data-delete-order-item]");
+  if (deleteButton) {
+    await deleteServiceOrderItem(deleteButton);
+    return;
+  }
   const saveButton = event.target.closest("[data-save-order-item]");
   if (saveButton) await updateServiceOrderItem(saveButton);
 });
@@ -5452,50 +5566,60 @@ elements.clientForm.addEventListener("submit", async (event) => {
 
 elements.catalogForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const formData = new FormData(elements.catalogForm);
-  const existingId = String(formData.get("id"));
-  if (!hasPermission(existingId ? "catalog.edit" : "catalog.create")) {
-    announce("Seu cargo não permite esta ação no catálogo.");
-    return;
-  }
-  const existingItem = existingId ? catalogItems.find((record) => record.id === existingId) : null;
-  const item = {
-    id: existingId || nextRecordId(catalogItems, "CT-"),
-    name: String(formData.get("name")).trim(),
-    kind: String(formData.get("kind")),
-    category: String(formData.get("category")).trim(),
-    company: String(formData.get("company")),
-    unit: String(formData.get("unit")).trim(),
-    costPrice: hasPermission("finance.view")
-      ? Number(formData.get("costPrice"))
-      : Number(existingItem && existingItem.costPrice) || 0,
-    price: Number(formData.get("price")),
-    reference: String(formData.get("reference") || "").trim(),
-    isActive: String(formData.get("isActive")) === "true",
-    tracksStock: String(formData.get("tracksStock")) === "true" && String(formData.get("kind")) !== "servico",
-    description: String(formData.get("description")).trim(),
-    image: selectedCatalogImage,
-  };
-  if (!item.name || !item.category || !item.unit || item.unit.length > 30 || !isCompany(item.company)
-    || !hasCompanyAccess(item.company) || !["servico", "produto", "material"].includes(item.kind)
-    || !Number.isFinite(item.costPrice) || item.costPrice < 0
-    || !Number.isFinite(item.price) || item.price < 0 || item.reference.length > 80) {
-    announce("Confira o nome, tipo, empresa, unidade, custo e preço do item.");
-    return;
-  }
+  if (catalogSaveInProgress) return;
+  catalogSaveInProgress = true;
+  const submitButton = elements.catalogForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  try {
+    const formData = new FormData(elements.catalogForm);
+    const existingId = String(formData.get("id"));
+    if (!hasPermission(existingId ? "catalog.edit" : "catalog.create")) {
+      announce("Seu cargo não permite esta ação no catálogo.");
+      return;
+    }
+    const existingItem = existingId ? catalogItems.find((record) => record.id === existingId) : null;
+    const item = {
+      id: existingId || nextRecordId(catalogItems, "CT-"),
+      name: String(formData.get("name")).trim(),
+      kind: String(formData.get("kind")),
+      category: String(formData.get("category")).trim(),
+      company: String(formData.get("company")),
+      unit: String(formData.get("unit")).trim(),
+      costPrice: hasPermission("finance.view")
+        ? Number(formData.get("costPrice"))
+        : Number(existingItem && existingItem.costPrice) || 0,
+      price: Number(formData.get("price")),
+      reference: String(formData.get("reference") || "").trim(),
+      isActive: String(formData.get("isActive")) === "true",
+      tracksStock: String(formData.get("tracksStock")) === "true" && String(formData.get("kind")) !== "servico",
+      description: String(formData.get("description")).trim(),
+      image: selectedCatalogImage,
+    };
+    if (!item.name || !item.category || !item.unit || item.unit.length > 30 || !isCompany(item.company)
+      || !hasCompanyAccess(item.company) || !["servico", "produto", "material"].includes(item.kind)
+      || !Number.isFinite(item.costPrice) || item.costPrice < 0
+      || !Number.isFinite(item.price) || item.price < 0 || item.reference.length > 80) {
+      announce("Confira o nome, tipo, empresa, unidade, custo e preço do item.");
+      return;
+    }
 
-  const previousItems = catalogItems;
-  catalogItems = existingId
-    ? catalogItems.map((record) => record.id === existingId ? item : record)
-    : [item, ...catalogItems];
-  if (!await saveCollection(CATALOG_STORAGE_KEY, catalogItems, "o item do catálogo", { record: item, isUpdate: Boolean(existingId) })) {
-    catalogItems = previousItems;
-    return;
-  }
+    const previousItems = catalogItems;
+    catalogItems = existingId
+      ? catalogItems.map((record) => record.id === existingId ? item : record)
+      : [item, ...catalogItems];
+    if (!await saveCollection(CATALOG_STORAGE_KEY, catalogItems, "o item do catálogo", { record: item, isUpdate: Boolean(existingId) })) {
+      catalogItems = previousItems;
+      return;
+    }
 
-  closeEntityModal(elements.catalogModal, elements.catalogForm);
-  renderCatalog();
-  announce(existingId ? "Item do catálogo atualizado." : "Item adicionado ao catálogo.");
+    closeEntityModal(elements.catalogModal, elements.catalogForm);
+    revealCatalogItem(item);
+    renderCatalog();
+    announce(existingId ? "Item do catálogo atualizado." : "Item adicionado ao catálogo.");
+  } finally {
+    catalogSaveInProgress = false;
+    submitButton.disabled = false;
+  }
 });
 
 elements.financeForm.addEventListener("submit", async (event) => {
@@ -5679,10 +5803,27 @@ elements.clientTable.addEventListener("click", async (event) => {
 elements.catalogGrid.addEventListener("click", async (event) => {
   const editButton = event.target.closest("[data-edit-item]");
   const statusButton = event.target.closest("[data-toggle-catalog-status]");
+  const deleteButton = event.target.closest("[data-delete-catalog-item]");
   if (editButton) {
     if (!hasPermission("catalog.edit")) return;
     const item = catalogItems.find((record) => record.id === editButton.dataset.editItem);
     if (item) openEntityModal(elements.catalogModal, elements.catalogForm, "item", item, "item");
+    return;
+  }
+  if (deleteButton) {
+    const item = catalogItems.find((record) => record.id === deleteButton.dataset.deleteCatalogItem);
+    if (!item || !isDeveloper() || !hasCompanyAccess(item.company)) return;
+    if (!window.confirm(`Excluir definitivamente "${item.name}" (${item.id})? O vínculo ao cadastro nas OS poderá ser removido, mas as cópias históricas de nome e valores serão preservadas. Esta ação não pode ser desfeita.`)) return;
+    const previousItems = catalogItems;
+    catalogItems = catalogItems.filter((record) => record.id !== item.id);
+    deleteButton.disabled = true;
+    if (!await saveCollection(CATALOG_STORAGE_KEY, catalogItems, "o item do catálogo", { deletedId: item.id, verifyDeleted: true })) {
+      catalogItems = previousItems;
+      renderCatalog();
+      return;
+    }
+    renderCatalog();
+    announce(`Item "${item.name}" excluído do catálogo.`);
     return;
   }
   if (statusButton) {

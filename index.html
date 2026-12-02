@@ -631,29 +631,32 @@
         <form id="order-details-form">
           <input name="id" type="hidden" />
           <div class="form-grid">
+            <div class="order-form-section-heading"><h3>Dados do pedido</h3></div>
+            <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
             <label class="form-field form-full" data-client-link-field hidden>Vincular cliente cadastrado<select name="clientSelector" data-client-selector><option value="">Não vincular um cadastro</option></select></label>
             <input name="clientId" type="hidden" />
             <label class="form-field form-full">Cliente<input name="client" type="text" required maxlength="90" /></label>
             <label class="form-field form-full">Serviço<input name="service" type="text" required maxlength="90" /></label>
-            <label class="form-field form-full">Endereço de atendimento<input name="serviceAddress" type="text" maxlength="150" /></label>
-            <label class="form-field form-full">Técnico responsável<input name="assignedTechnician" type="text" maxlength="120" /></label>
-            <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
-            <label class="form-field">Valor estimado<input name="value" type="number" min="0" step="0.01" required /></label>
-            <label class="form-field form-full">Empresa responsável<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label>
-            <label class="form-field form-full">Status
-              <select name="status"><option value="agendada">Agendada</option><option value="andamento">Em andamento</option><option value="orcamento">Orçamento pendente</option><option value="concluida">Concluída</option></select>
-            </label>
             <section class="order-items-section form-full" aria-labelledby="order-items-title">
-              <div class="order-item-heading"><div><h3 id="order-items-title">Itens da ordem</h3><p>O andamento dos itens não encerra a OS automaticamente.</p></div></div>
-              <div id="order-items-summary" class="order-items-summary"></div>
+              <div class="order-item-heading"><div><h3 id="order-items-title">Serviços e produtos</h3><p>Acompanhe separadamente os serviços, produtos e materiais desta OS.</p></div></div>
+              <div id="order-items-list" class="order-items-list"></div>
               <div id="order-item-add-panel" class="order-item-add-panel" hidden>
-                <label class="form-field">Item ativo do catálogo<select id="order-item-catalog-select"><option value="">Selecione um item</option></select></label>
+                <label class="form-field">Adicionar serviço, produto ou material<select id="order-item-catalog-select"><option value="">Selecione um item</option></select></label>
                 <label class="form-field">Quantidade prevista<input id="order-item-planned-quantity" type="number" min="0.001" step="0.001" value="1" /></label>
                 <label class="form-field order-item-add-notes">Observação inicial<input id="order-item-notes" type="text" maxlength="1000" /></label>
                 <button class="button button-secondary" id="add-order-item-button" type="button">Adicionar item</button>
               </div>
-              <div id="order-items-list" class="order-items-list"></div>
+              <div id="order-items-summary" class="order-items-summary"></div>
             </section>
+            <div class="order-form-section-heading"><h3>Detalhes do atendimento</h3></div>
+            <label class="form-field">Valor estimado<input name="value" type="number" min="0" step="0.01" required /></label>
+            <label class="form-field form-full">Endereço de atendimento<input name="serviceAddress" type="text" maxlength="150" /></label>
+            <label class="form-field form-full">Técnico responsável<input name="assignedTechnician" type="text" maxlength="120" /></label>
+            <label class="form-field form-full">Empresa responsável<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label>
+            <label class="form-field form-full">Status
+              <select name="status"><option value="agendada">Agendada</option><option value="andamento">Em andamento</option><option value="orcamento">Orçamento pendente</option><option value="concluida">Concluída</option></select>
+            </label>
+            <div class="order-form-section-heading"><h3>Informações adicionais</h3></div>
             <label class="form-field form-full">Condição encontrada na chegada<textarea name="arrivalNotes" rows="3" maxlength="1200" placeholder="Registre o problema relatado, o que foi encontrado e as condições do local."></textarea></label>
             <label class="form-field form-full">O que foi necessário / serviço executado<textarea name="workPerformed" rows="4" maxlength="1600" placeholder="Descreva os ajustes, materiais e serviços realizados. Necessário para concluir a ordem."></textarea></label>
             <section class="order-photo-section form-full" aria-labelledby="arrival-photos-title">
