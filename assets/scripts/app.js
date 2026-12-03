@@ -106,15 +106,26 @@ const statusClasses = {
 
 const elements = {
   appShell: document.querySelector("#app-shell"),
+  initializationScreen: document.querySelector("#initialization-screen"),
+  initializationTitle: document.querySelector("#initialization-title"),
+  initializationMessage: document.querySelector("#initialization-message"),
+  initializationError: document.querySelector("#initialization-error"),
+  initializationRetry: document.querySelector("#initialization-retry"),
+  enterDemoStartup: document.querySelector("#enter-demo-startup"),
+  demoRetry: document.querySelector("#demo-retry"),
   authScreen: document.querySelector("#auth-screen"),
+  enterDemoAuth: document.querySelector("#enter-demo-auth"),
   passwordChangeScreen: document.querySelector("#password-change-screen"),
   passwordChangeForm: document.querySelector("#password-change-form"),
   passwordChangeError: document.querySelector("#password-change-error"),
   passwordChangeSignOut: document.querySelector("#password-change-sign-out"),
   cloudLoginForm: document.querySelector("#cloud-login-form"),
   authError: document.querySelector("#auth-error"),
-  authRetry: document.querySelector("#auth-retry"),
   cloudSignOut: document.querySelector("#cloud-sign-out"),
+  enterDemo: document.querySelector("#enter-demo"),
+  exitDemo: document.querySelector("#exit-demo"),
+  demoProfileSelect: document.querySelector("#demo-profile-select"),
+  demoCompanySelect: document.querySelector("#demo-company-select"),
   accountAvatar: document.querySelector("#account-avatar"),
   accountName: document.querySelector("#account-name"),
   accountEmail: document.querySelector("#account-email"),
@@ -331,20 +342,116 @@ let financeModalReadOnly = false;
 let pendingFinancialCompletion = null;
 let financialReviewDecision = "approved";
 let supabaseClient = null;
-let cloudMode = false;
+let supabaseClientInitialization = null;
+const DATA_ENVIRONMENTS = Object.freeze({
+  CLOUD: "cloud",
+  LEGACY_LOCAL: "legacy-local",
+  DEMO: "demo",
+});
+let dataEnvironment = null;
 let currentAuthUser = null;
 let currentProfile = null;
 let currentPermissions = new Set();
 let currentCompanies = new Set(ALL_COMPANIES);
 let teamUsers = [];
 let teamRoles = [];
+let demoProfiles = [];
+let demoViewCompany = null;
+let demoTransitioning = false;
+let demoGeneration = 0;
+const demoProviderOperations = new Set();
 let activeTeamTab = "users";
 let toastTimeout;
 let deferredInstallPrompt = null;
 
+const dataProviders = Object.freeze({
+  [DATA_ENVIRONMENTS.CLOUD]: Object.freeze({
+    readCollection: unavailableCloudCollectionRead,
+    readOrders: unavailableCloudOrderRead,
+    saveCollection: saveCloudCollection,
+    saveOrders: saveCloudOrders,
+    deleteOrder: deleteCloudOrder,
+    saveCollectionsAtomically: unavailableCloudAtomicWrite,
+  }),
+  [DATA_ENVIRONMENTS.LEGACY_LOCAL]: Object.freeze({
+    readCollection: readLegacyCollection,
+    readOrders: readLegacyOrders,
+    saveCollection: saveLegacyCollection,
+    saveOrders: saveLegacyOrders,
+    deleteOrder: deleteLegacyOrder,
+    saveCollectionsAtomically: saveLegacyCollectionsAtomically,
+  }),
+  [DATA_ENVIRONMENTS.DEMO]: window.AceguaDemoIndexedDB
+    ? window.AceguaDemoIndexedDB.createProvider()
+    : null,
+});
+
+function selectDataEnvironment(environment) {
+  if (!Object.prototype.hasOwnProperty.call(dataProviders, environment) || !dataProviders[environment]) {
+    throw new Error(`O provedor do ambiente "${environment}" ainda não está disponível.`);
+  }
+  dataEnvironment = environment;
+}
+
+function currentDataProvider() {
+  const provider = dataProviders[dataEnvironment];
+  if (!provider) {
+    throw new Error(`Não há provedor de persistência disponível para o ambiente "${dataEnvironment}".`);
+  }
+  return provider;
+}
+
+function isCloudEnvironment() {
+  return dataEnvironment === DATA_ENVIRONMENTS.CLOUD;
+}
+
+function isLegacyLocalEnvironment() {
+  return dataEnvironment === DATA_ENVIRONMENTS.LEGACY_LOCAL;
+}
+
+function isDemoEnvironment() {
+  return dataEnvironment === DATA_ENVIRONMENTS.DEMO;
+}
+
+function currentProfileUserId() {
+  return currentProfile && (currentProfile.user_id || currentProfile.userId || currentProfile.id) || null;
+}
+
+function runDemoProviderOperation(operation) {
+  if (!isDemoEnvironment() || demoTransitioning) {
+    return Promise.reject(new Error("O ambiente DEMO está sendo encerrado ou atualizado."));
+  }
+  const pending = Promise.resolve().then(operation);
+  demoProviderOperations.add(pending);
+  pending.finally(() => demoProviderOperations.delete(pending)).catch(() => {});
+  return pending;
+}
+
+async function waitForDemoProviderOperations() {
+  while (demoProviderOperations.size) {
+    await Promise.allSettled(Array.from(demoProviderOperations));
+  }
+  await new Promise((resolve) => window.setTimeout(resolve, 0));
+  while (demoProviderOperations.size) {
+    await Promise.allSettled(Array.from(demoProviderOperations));
+  }
+}
+
+function demoCompanyScope() {
+  return isDemoEnvironment()
+    ? demoViewCompany ? [demoViewCompany] : Array.from(currentCompanies)
+    : undefined;
+}
+
+function createDemoRelatedId(entity, relatedId) {
+  const suffix = String(relatedId).toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+  return `demo-${entity}-${suffix}`;
+}
+
 function hasPermission(permission) {
-  return !cloudMode
-    || (currentProfile && currentProfile.role_id === DEVELOPER_ROLE_ID)
+  if (isLegacyLocalEnvironment()) return true;
+  if (!isCloudEnvironment() && !isDemoEnvironment()) return false;
+  return (currentProfile && currentProfile.role_id === DEVELOPER_ROLE_ID)
     || (permission === "orders.complete_with_exception"
       && currentProfile
       && currentProfile.can_complete_orders_with_exception === true
@@ -353,16 +460,22 @@ function hasPermission(permission) {
 }
 
 function canCompleteWithException() {
-  return cloudMode && hasPermission("orders.complete") && hasPermission("orders.complete_with_exception");
+  return (isCloudEnvironment() || isDemoEnvironment())
+    && hasPermission("orders.complete")
+    && hasPermission("orders.complete_with_exception");
 }
 
 function isDeveloper() {
-  return Boolean(currentProfile && currentProfile.role_id === DEVELOPER_ROLE_ID);
+  return Boolean(currentProfile && (
+    currentProfile.role_id === DEVELOPER_ROLE_ID
+    || isDemoEnvironment() && currentProfile.is_demo_coordinator === true
+  ));
 }
 
 function hasCompanyAccess(company) {
-  return !cloudMode
-    || (currentProfile && currentProfile.role_id === DEVELOPER_ROLE_ID)
+  if (isLegacyLocalEnvironment()) return true;
+  if (!isCloudEnvironment() && !isDemoEnvironment()) return false;
+  return (currentProfile && currentProfile.role_id === DEVELOPER_ROLE_ID)
     || currentCompanies.has(company);
 }
 
@@ -371,13 +484,16 @@ function accessibleCompanies() {
 }
 
 function defaultCompany() {
+  if (isDemoEnvironment() && demoViewCompany) return demoViewCompany;
   return hasCompanyAccess(COMPANY_ACEGUA_SECURITY)
     ? COMPANY_ACEGUA_SECURITY
     : accessibleCompanies()[0] || COMPANY_ACEGUA_SECURITY;
 }
 
 function syncCompanySelectors() {
-  const allowedCompanies = accessibleCompanies();
+  const allowedCompanies = isDemoEnvironment() && demoViewCompany
+    ? [demoViewCompany]
+    : accessibleCompanies();
   document.querySelectorAll('select[name="company"]').forEach((select) => {
     const selectedCompany = select.value;
     select.innerHTML = allowedCompanies.map((company) =>
@@ -402,18 +518,36 @@ function syncCompanySelectors() {
   });
 }
 
-function loadCollection(key, defaults) {
+async function loadCollection(key, defaults) {
   try {
-    const savedItems = window.localStorage.getItem(key);
-    if (!savedItems) return [...defaults];
-    const parsedItems = JSON.parse(savedItems);
-    if (!Array.isArray(parsedItems)) throw new Error("Os dados salvos não estão no formato esperado.");
-    return parsedItems;
+    const read = () => currentDataProvider().readCollection(
+      key,
+      defaults,
+      isDemoEnvironment() ? { company: Array.from(currentCompanies) } : undefined,
+    );
+    return await (isDemoEnvironment() ? runDemoProviderOperation(read) : read());
   } catch (error) {
     console.error(`Não foi possível carregar os dados de ${key}.`, error);
+    if (!isLegacyLocalEnvironment()) throw error;
     announce("Não foi possível carregar alguns cadastros salvos neste navegador.");
     return [...defaults];
   }
+}
+
+function readLegacyCollection(key, defaults) {
+  const savedItems = window.localStorage.getItem(key);
+  if (!savedItems) return [...defaults];
+  const parsedItems = JSON.parse(savedItems);
+  if (!Array.isArray(parsedItems)) throw new Error("Os dados salvos não estão no formato esperado.");
+  return parsedItems;
+}
+
+function unavailableCloudCollectionRead() {
+  throw new Error("A leitura cloud de coleções ainda permanece no carregamento direto do Supabase.");
+}
+
+function unavailableCloudOrderRead() {
+  throw new Error("A leitura cloud de ordens ainda permanece no carregamento direto do Supabase.");
 }
 
 function cloudCollectionName(key) {
@@ -474,7 +608,13 @@ function orderToCloud(order) {
     value: order.value,
     status: order.status,
     company: normalizeCompany(order.company),
-    quote_items: Array.isArray(order.quoteItems) ? order.quoteItems : [],
+    quote_items: Array.isArray(order.quoteItems)
+      ? order.quoteItems.map((item) => {
+        const cloudItem = { ...item };
+        delete cloudItem.catalogCostPrice;
+        return cloudItem;
+      })
+      : [],
     quote_discount: Number(order.quoteDiscount) || 0,
     quote_validity_days: Number(order.quoteValidityDays) || 15,
     quote_notes: order.quoteNotes || "",
@@ -540,7 +680,9 @@ function quoteItemToServiceOrderItem(quote, quoteItem, index, serviceOrderId = n
     ? catalogItems.find((item) => item.id === quoteItem.catalogItemId && item.company === quote.company)
     : null;
   return {
-    id: `QUOTE-${quote.id}-${index + 1}`,
+    id: isDemoEnvironment()
+      ? createDemoRelatedId("order-item", `${quote.id}-${index + 1}`)
+      : `QUOTE-${quote.id}-${index + 1}`,
     serviceOrderId,
     catalogItemId: catalogItem ? catalogItem.id : null,
     sourceQuoteLineId: quoteItem.id || `${quote.id}:${index + 1}`,
@@ -552,7 +694,12 @@ function quoteItemToServiceOrderItem(quote, quoteItem, index, serviceOrderId = n
     executedQuantity: 0,
     status: "pending",
     notes: "",
-    costUnitPrice: includeCatalogCost && catalogItem ? Number(catalogItem.costPrice) || 0 : null,
+    costUnitPrice: includeCatalogCost
+      && quoteItem.catalogCostPrice !== null
+      && quoteItem.catalogCostPrice !== ""
+      && Number.isFinite(Number(quoteItem.catalogCostPrice))
+      ? Number(quoteItem.catalogCostPrice)
+      : includeCatalogCost && catalogItem ? Number(catalogItem.costPrice) || 0 : null,
     saleUnitPrice: Number(quoteItem.unitPrice),
   };
 }
@@ -672,51 +819,76 @@ function collectionFromCloud(key, record) {
   });
 }
 
+function saveLegacyCollection(key, records) {
+  window.localStorage.setItem(key, JSON.stringify(records));
+  return true;
+}
+
+async function saveCloudCollection(key, records, change) {
+  if (!isCloudEnvironment()) throw new Error("Uma gravação Supabase foi bloqueada fora do ambiente cloud.");
+  const request = change && change.deletedId
+    ? change.verifyDeleted
+      ? supabaseClient.from(cloudCollectionName(key)).delete().eq("id", change.deletedId).select("id")
+      : supabaseClient.from(cloudCollectionName(key)).delete().eq("id", change.deletedId)
+    : change.isUpdate
+      ? supabaseClient.from(cloudCollectionName(key)).update(collectionToCloud(key, change.record)).eq("id", change.record.id)
+      : supabaseClient.from(cloudCollectionName(key)).insert(collectionToCloud(key, change.record));
+  const { data, error } = await request;
+  if (error) throw error;
+  if (change && change.verifyDeleted && (!data || data.length === 0)) {
+    throw new Error("Nenhum item foi excluído no banco. Verifique se a migração de exclusão do Developer foi aplicada e se você está acessando a empresa correta.");
+  }
+  return true;
+}
+
+function unavailableCloudAtomicWrite() {
+  throw new Error("As operações financeiras cloud especializadas ainda permanecem em chamadas diretas ao Supabase.");
+}
+
 async function saveCollection(key, records, name, change) {
-  if (cloudMode) {
-    try {
-      const request = change && change.deletedId
-        ? change.verifyDeleted
-          ? supabaseClient.from(cloudCollectionName(key)).delete().eq("id", change.deletedId).select("id")
-          : supabaseClient.from(cloudCollectionName(key)).delete().eq("id", change.deletedId)
-        : change.isUpdate
-          ? supabaseClient.from(cloudCollectionName(key)).update(collectionToCloud(key, change.record)).eq("id", change.record.id)
-          : supabaseClient.from(cloudCollectionName(key)).insert(collectionToCloud(key, change.record));
-      const { data, error } = await request;
-      if (error) throw error;
-      if (change && change.verifyDeleted && (!data || data.length === 0)) {
-        throw new Error("Nenhum item foi excluído no banco. Verifique se a migração de exclusão do Developer foi aplicada e se você está acessando a empresa correta.");
-      }
-      return true;
-    } catch (error) {
+  try {
+    const providerChange = isDemoEnvironment() && change
+      ? { ...change, companyScope: demoCompanyScope() }
+      : change;
+    const save = () => currentDataProvider().saveCollection(
+      key,
+      records,
+      providerChange,
+      isDemoEnvironment() ? { companyScope: demoCompanyScope() } : undefined,
+    );
+    return await (isDemoEnvironment() ? runDemoProviderOperation(save) : save());
+  } catch (error) {
+    if (isCloudEnvironment()) {
       console.error(`Não foi possível salvar ${name} no banco de dados.`, error);
       announce(`Não foi possível salvar ${name} no banco de dados: ${error.message || "erro desconhecido"}`);
-      return false;
+    } else {
+      console.error(`Não foi possível salvar ${name}.`, error);
+      announce(`Não foi possível salvar ${name} neste navegador.`);
     }
-  }
-
-  try {
-    window.localStorage.setItem(key, JSON.stringify(records));
-    return true;
-  } catch (error) {
-    console.error(`Não foi possível salvar ${name}.`, error);
-    announce(`Não foi possível salvar ${name} neste navegador.`);
     return false;
   }
 }
 
-function loadOrders() {
+async function loadOrders() {
   try {
-    const savedOrders = window.localStorage.getItem(STORAGE_KEY);
-    if (!savedOrders) return demoOrders.map(normalizeServiceOrder);
-    const parsedOrders = JSON.parse(savedOrders);
-    if (!Array.isArray(parsedOrders)) throw new Error("Os dados salvos não estão no formato esperado.");
-    return parsedOrders.map(normalizeServiceOrder);
+    const read = () => currentDataProvider().readOrders(
+      isDemoEnvironment() ? { company: Array.from(currentCompanies) } : undefined,
+    );
+    return await (isDemoEnvironment() ? runDemoProviderOperation(read) : read());
   } catch (error) {
     console.error("Não foi possível carregar as ordens salvas.", error);
+    if (!isLegacyLocalEnvironment()) throw error;
     announce("Não foi possível carregar os dados salvos. Recarregue a página ou limpe os dados do site.");
     return demoOrders.map(normalizeServiceOrder);
   }
+}
+
+function readLegacyOrders() {
+  const savedOrders = window.localStorage.getItem(STORAGE_KEY);
+  if (!savedOrders) return demoOrders.map(normalizeServiceOrder);
+  const parsedOrders = JSON.parse(savedOrders);
+  if (!Array.isArray(parsedOrders)) throw new Error("Os dados salvos não estão no formato esperado.");
+  return parsedOrders.map(normalizeServiceOrder);
 }
 
 function attachLocalQuoteItems() {
@@ -733,30 +905,40 @@ function attachLocalQuoteItems() {
   });
 }
 
+function saveLegacyOrders() {
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
+  return true;
+}
+
+async function saveCloudOrders(order, isNew = false) {
+  if (!isCloudEnvironment()) throw new Error("Uma gravação Supabase foi bloqueada fora do ambiente cloud.");
+  const request = isNew
+    ? supabaseClient.from("service_orders").insert(orderToCloud(order))
+    : supabaseClient.from("service_orders").update(orderToCloud(order)).eq("id", order.id);
+  const { error } = await request;
+  if (error) throw error;
+  return true;
+}
+
 async function saveOrders(order, isNew = false) {
-  if (cloudMode) {
-    try {
-      const request = isNew
-        ? supabaseClient.from("service_orders").insert(orderToCloud(order))
-        : supabaseClient.from("service_orders").update(orderToCloud(order)).eq("id", order.id);
-      const { error } = await request;
-      if (error) throw error;
-      return true;
-    } catch (error) {
+  try {
+    const save = () => currentDataProvider().saveOrders(
+      order,
+      isNew,
+      orders,
+      demoCompanyScope(),
+    );
+    return await (isDemoEnvironment() ? runDemoProviderOperation(save) : save());
+  } catch (error) {
+    if (isCloudEnvironment()) {
       console.error("Não foi possível salvar a ordem de serviço no banco de dados.", error);
-      announce(order.sourceQuoteId
+      announce(order && order.sourceQuoteId
         ? "Não foi possível gerar a ordem. Verifique se o orçamento já foi convertido e se a migração de conversão está aplicada."
         : "Não foi possível salvar a ordem no banco de dados.");
-      return false;
+    } else {
+      console.error("Não foi possível salvar as ordens de serviço.", error);
+      announce("Não foi possível salvar a ordem neste navegador.");
     }
-  }
-
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
-    return true;
-  } catch (error) {
-    console.error("Não foi possível salvar as ordens de serviço.", error);
-    announce("Não foi possível salvar a ordem neste navegador.");
     return false;
   }
 }
@@ -782,25 +964,30 @@ async function startServiceOrder(id) {
   announce(`Ordem ${id} iniciada. Status alterado para Em andamento.`);
 }
 
+function deleteLegacyOrder() {
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
+  return true;
+}
+
+async function deleteCloudOrder(id) {
+  if (!isCloudEnvironment()) throw new Error("Uma exclusão Supabase foi bloqueada fora do ambiente cloud.");
+  const { error } = await supabaseClient.from("service_orders").delete().eq("id", id);
+  if (error) throw error;
+  return true;
+}
+
 async function deleteOrderRecord(id) {
-  if (cloudMode) {
-    try {
-      const { error } = await supabaseClient.from("service_orders").delete().eq("id", id);
-      if (error) throw error;
-      return true;
-    } catch (error) {
+  try {
+    const remove = () => currentDataProvider().deleteOrder(id, orders, demoCompanyScope());
+    return await (isDemoEnvironment() ? runDemoProviderOperation(remove) : remove());
+  } catch (error) {
+    if (isCloudEnvironment()) {
       console.error("Não foi possível excluir a ordem de serviço.", error);
       announce("Não foi possível excluir a ordem no banco de dados.");
-      return false;
+    } else {
+      console.error("Não foi possível excluir a ordem salva neste navegador.", error);
+      announce("Não foi possível excluir a ordem neste navegador.");
     }
-  }
-
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
-    return true;
-  } catch (error) {
-    console.error("Não foi possível excluir a ordem salva neste navegador.", error);
-    announce("Não foi possível excluir a ordem neste navegador.");
     return false;
   }
 }
@@ -934,6 +1121,11 @@ function getQuoteItems(order) {
         catalogDescription: String(item.catalogDescription || ""),
         kind: item.kind || null,
         unit: item.unit || null,
+        ...(item.catalogCostPrice !== null
+          && item.catalogCostPrice !== ""
+          && Number.isFinite(Number(item.catalogCostPrice))
+          ? { catalogCostPrice: Number(item.catalogCostPrice) }
+          : {}),
         description: String(item.description || "").trim(),
         quantity: Number(item.quantity),
         unitPrice: Number(item.unitPrice),
@@ -966,15 +1158,35 @@ function calculateQuoteTotals(items, discount = 0) {
 
 function readQuoteItemsFromForm() {
   return Array.from(elements.quoteItems.querySelectorAll("[data-quote-item]")).map((row) => {
-    const catalogItemId = row.querySelector("[data-quote-catalog-id]").value;
+    const catalogSelect = row.querySelector("[data-quote-catalog-id]");
+    const unchangedSelection = row.dataset.catalogSelectionChanged !== "true"
+      && catalogSelect.value === row.dataset.originalCatalogItemId;
+    const catalogItemId = unchangedSelection
+      ? row.dataset.originalCatalogItemId
+      : catalogSelect.value;
     const catalogItem = catalogItems.find((item) => item.id === catalogItemId
       && item.company === elements.quoteForm.elements.company.value);
+    const savedCost = row.dataset.catalogCostPrice;
+    const catalogCostPrice = unchangedSelection && savedCost !== ""
+      ? Number(savedCost)
+      : catalogItem && !isCloudEnvironment()
+        ? Number(catalogItem.costPrice) || 0
+        : null;
     return {
       id: row.dataset.quoteLineId,
-      catalogItemId: catalogItem ? catalogItem.id : null,
-      catalogDescription: catalogItem ? catalogItem.description : "",
-      kind: catalogItem ? catalogItem.kind : null,
-      unit: catalogItem ? catalogItem.unit : null,
+      catalogItemId: unchangedSelection
+        ? row.dataset.originalCatalogItemId || null
+        : catalogItem ? catalogItem.id : null,
+      catalogDescription: unchangedSelection
+        ? row.dataset.catalogDescription || (catalogItem && catalogItem.description) || ""
+        : catalogItem ? catalogItem.description : "",
+      kind: unchangedSelection
+        ? row.dataset.catalogKind || (catalogItem && catalogItem.kind) || null
+        : catalogItem ? catalogItem.kind : null,
+      unit: unchangedSelection
+        ? row.dataset.catalogUnit || (catalogItem && catalogItem.unit) || null
+        : catalogItem ? catalogItem.unit : null,
+      ...(catalogCostPrice !== null ? { catalogCostPrice } : {}),
       description: row.querySelector("[data-quote-item-name]").value.trim(),
       quantity: Number(row.querySelector("[data-quote-item-quantity]").value),
       unitPrice: Number(row.querySelector("[data-quote-item-price]").value),
@@ -1000,6 +1212,16 @@ function addQuoteItemRow(item = {}) {
   row.className = "quote-item-row";
   row.dataset.quoteItem = "";
   row.dataset.quoteLineId = item.id || `QL-${createRequestUuid()}`;
+  row.dataset.originalCatalogItemId = item.catalogItemId || "";
+  row.dataset.catalogDescription = item.catalogDescription || "";
+  row.dataset.catalogKind = item.kind || "";
+  row.dataset.catalogUnit = item.unit || "";
+  row.dataset.catalogCostPrice = item.catalogCostPrice !== null
+    && item.catalogCostPrice !== ""
+    && Number.isFinite(Number(item.catalogCostPrice))
+    ? String(Number(item.catalogCostPrice))
+    : "";
+  row.dataset.catalogSelectionChanged = "false";
   row.innerHTML = `
     <label class="form-field form-full">Vincular item do catálogo (opcional)
       <select data-quote-catalog-id>${catalogItemOptionsMarkup(elements.quoteForm.elements.company.value, item.catalogItemId)}</select>
@@ -1019,6 +1241,12 @@ function addQuoteItemRow(item = {}) {
     </div>
   `;
   elements.quoteItems.append(row);
+  const catalogSelect = row.querySelector("[data-quote-catalog-id]");
+  if (item.catalogItemId && !Array.from(catalogSelect.options).some((option) => option.value === item.catalogItemId)) {
+    const unavailableOption = new Option("Vínculo de catálogo indisponível", item.catalogItemId, true, true);
+    catalogSelect.add(unavailableOption);
+  }
+  catalogSelect.value = item.catalogItemId || "";
 }
 
 function getVisibleOrders() {
@@ -1324,6 +1552,12 @@ function saveWeatherRequestState() {
 }
 
 async function loadWeatherForecast() {
+  if (isDemoEnvironment()) {
+    weatherForecast = null;
+    weatherForecastError = "A previsão do tempo não está disponível no ambiente DEMO.";
+    renderWeatherForecast();
+    return;
+  }
   if (weatherRequest) return weatherRequest;
   if (!weatherCacheChecked) {
     weatherForecast = readWeatherForecastCache();
@@ -1662,7 +1896,7 @@ function serviceOrderItemTotals(items) {
 }
 
 async function loadServiceOrderItems() {
-  if (!cloudMode) return;
+  if (!isCloudEnvironment()) return;
   if (!hasPermission("orders.view")) return;
   const { data, error } = await supabaseClient.rpc("list_service_order_items");
   if (error) throw error;
@@ -1801,6 +2035,10 @@ async function addServiceOrderItem() {
   const catalogItem = catalogItems.find((item) => item.id === elements.orderItemCatalogSelect.value);
   const plannedQuantity = Number(elements.orderItemPlannedQuantity.value);
   const notes = elements.orderItemNotes.value.trim();
+  if (order && order.status === "concluida") {
+    announce("Não é possível adicionar itens a uma OS concluída.");
+    return;
+  }
   if (!order || !catalogItem || !hasPermission("orders.edit") || !hasPermission("catalog.view")
     || catalogItem.company !== order.company || !catalogItem.isActive || !hasCompanyAccess(catalogItem.company)
     || !isValidItemQuantity(plannedQuantity)
@@ -1809,9 +2047,11 @@ async function addServiceOrderItem() {
     return;
   }
 
-  const itemId = `OSI-${createRequestUuid()}`;
+  const itemId = isDemoEnvironment()
+    ? currentDataProvider().generateId("order-item")
+    : `OSI-${createRequestUuid()}`;
   try {
-    if (cloudMode) {
+    if (isCloudEnvironment()) {
       const { error } = await supabaseClient.rpc("add_service_order_item", {
         p_id: itemId,
         p_service_order_id: order.id,
@@ -1858,23 +2098,55 @@ async function addServiceOrderItem() {
 
 async function updateServiceOrderItem(button) {
   const card = button.closest("[data-order-item]");
+  if (!card) return;
   const itemId = card.dataset.orderItem;
-  const item = (orders.find((order) => order.id === elements.orderDetailsForm.elements.id.value)?.serviceOrderItems || [])
-    .find((entry) => entry.id === itemId);
-  if (!item || !hasPermission("orders.edit")) return;
-  const status = card.querySelector("[data-item-status]").value;
-  const quantity = status === "not_executed" || status === "pending"
-    ? 0
-    : Number(card.querySelector("[data-item-executed-quantity]").value);
-  const notes = card.querySelector("[data-item-notes]").value.trim();
-  if (!isValidItemQuantity(quantity, true) || (status === "completed" && quantity <= 0)) {
-    announce("Informe uma quantidade executada maior que zero para concluir o item.");
+  const orderId = elements.orderDetailsForm.elements.id.value;
+  const displayedOrder = orders.find((entry) => entry.id === orderId);
+  if (!displayedOrder || !hasPermission("orders.edit")) return;
+  if (displayedOrder.status === "concluida") {
+    announce("Não é possível alterar itens de uma OS concluída.");
     return;
   }
+
   try {
-    if (cloudMode) {
+    let order = displayedOrder;
+    if (isDemoEnvironment()) {
+      const persistedOrders = await runDemoProviderOperation(() =>
+        currentDataProvider().readOrders({ company: displayedOrder.company }));
+      order = persistedOrders.find((entry) => entry.id === displayedOrder.id);
+      if (!order || order.status === "concluida") {
+        announce("Não é possível alterar itens de uma OS concluída ou indisponível.");
+        return;
+      }
+    }
+    const item = (order.serviceOrderItems || []).find((entry) => entry.id === itemId);
+    if (!item) {
+      announce("Este item não está mais disponível nesta ordem.");
+      return;
+    }
+    const latestOrder = orders.find((entry) => entry.id === order.id);
+    if (!latestOrder || latestOrder.status === "concluida") {
+      announce("Não é possível alterar itens de uma OS concluída ou indisponível.");
+      return;
+    }
+    order = latestOrder;
+    const currentItem = (order.serviceOrderItems || []).find((entry) => entry.id === itemId);
+    if (!currentItem) {
+      announce("Este item não está mais disponível nesta ordem.");
+      return;
+    }
+    const status = card.querySelector("[data-item-status]").value;
+    const quantity = status === "not_executed" || status === "pending"
+      ? 0
+      : Number(card.querySelector("[data-item-executed-quantity]").value);
+    const notes = card.querySelector("[data-item-notes]").value.trim();
+    if (!isValidItemQuantity(quantity, true) || (status === "completed" && quantity <= 0)) {
+      announce("Informe uma quantidade executada maior que zero para concluir o item.");
+      return;
+    }
+    if (isCloudEnvironment()) {
       const { error } = await supabaseClient.rpc("update_service_order_item", {
-        p_id: item.id,
+        p_id: currentItem.id,
         p_executed_quantity: quantity,
         p_status: status,
         p_notes: notes,
@@ -1882,11 +2154,10 @@ async function updateServiceOrderItem(button) {
       if (error) throw error;
       await loadServiceOrderItems();
     } else {
-      const order = orders.find((entry) => entry.id === item.serviceOrderId);
-      const updatedItem = { ...item, executedQuantity: quantity, status, notes };
+      const updatedItem = { ...currentItem, executedQuantity: quantity, status, notes };
       const updatedOrder = {
         ...order,
-        serviceOrderItems: order.serviceOrderItems.map((entry) => entry.id === item.id ? updatedItem : entry),
+        serviceOrderItems: order.serviceOrderItems.map((entry) => entry.id === currentItem.id ? updatedItem : entry),
       };
       orders = orders.map((entry) => entry.id === order.id ? updatedOrder : entry);
       if (!await saveOrders(updatedOrder)) {
@@ -1894,8 +2165,8 @@ async function updateServiceOrderItem(button) {
         return;
       }
     }
-    renderServiceOrderItems(orders.find((entry) => entry.id === item.serviceOrderId));
-    announce(`Andamento do item "${item.name}" salvo.`);
+    renderServiceOrderItems(orders.find((entry) => entry.id === order.id));
+    announce(`Andamento do item "${currentItem.name}" salvo.`);
   } catch (error) {
     console.error("Não foi possível salvar o andamento do item da OS.", error);
     announce(error.message || "Não foi possível salvar o andamento do item.");
@@ -1918,7 +2189,7 @@ async function deleteServiceOrderItem(button) {
   if (!window.confirm(`Remover "${item.name}" (${plannedQuantity} ${item.unit}) desta OS? A quantidade, o andamento e as observações deste item serão excluídos. O catálogo e o orçamento original não serão alterados.`)) return;
 
   try {
-    if (cloudMode) {
+    if (isCloudEnvironment()) {
       const { error } = await supabaseClient.rpc("delete_service_order_item", { p_id: item.id });
       if (error) throw error;
       await loadServiceOrderItems();
@@ -2005,7 +2276,7 @@ function closeCompletionOverrideModal() {
 }
 
 async function refreshCompletionOverrideHistory() {
-  if (!cloudMode || !hasPermission("orders.view")) return;
+  if (!isCloudEnvironment() || !hasPermission("orders.view")) return;
   const { data, error } = await supabaseClient
     .from("service_order_completion_overrides")
     .select("service_order_id,actor_name,reason,skipped_requirements,created_at")
@@ -2089,11 +2360,38 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
 
   let auditHistoryRefreshed = true;
   if (isOverride && !alreadyCompleted) {
-    try {
-      await refreshCompletionOverrideHistory();
-    } catch (error) {
-      auditHistoryRefreshed = false;
-      console.error("A ordem foi concluída, mas o histórico de auditoria não pôde ser atualizado.", error);
+    if (isDemoEnvironment()) {
+      const skippedRequirements = [
+        !updatedOrder.arrivalNotes.trim() ? "arrival_notes" : "",
+        !updatedOrder.workPerformed.trim() ? "work_performed" : "",
+        !updatedOrder.arrivalPhotos.length ? "arrival_photos" : "",
+        !updatedOrder.exitPhotos.length ? "exit_photos" : "",
+      ].filter(Boolean);
+      const entry = {
+        id: currentDataProvider().generateId("completion-override"),
+        serviceOrderId: updatedOrder.id,
+        company: updatedOrder.company,
+        actorUserId: currentProfileUserId(),
+        actorName: currentActorName(),
+        reason,
+        skippedRequirements,
+        createdAt: new Date().toISOString(),
+      };
+      const nextOverrides = [entry, ...completionOverrides];
+      auditHistoryRefreshed = await saveCollection(
+        "completionOverrides",
+        nextOverrides,
+        "o histórico da exceção de conclusão",
+        { record: entry, isUpdate: false },
+      );
+      if (auditHistoryRefreshed) completionOverrides = nextOverrides;
+    } else {
+      try {
+        await refreshCompletionOverrideHistory();
+      } catch (error) {
+        auditHistoryRefreshed = false;
+        console.error("A ordem foi concluída, mas o histórico de auditoria não pôde ser atualizado.", error);
+      }
     }
   }
 
@@ -2109,7 +2407,7 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
       return false;
     }
 
-    if (cloudMode) {
+    if (isCloudEnvironment()) {
       workflowRefreshSucceeded = await refreshFinancialWorkflowData();
     } else {
       renderFinance();
@@ -2177,6 +2475,40 @@ function getDefaultPage() {
       : hasPermission("clients.view") ? "clientes"
         : hasPermission("catalog.view") ? "catalogo"
           : hasPermission("finance.view") ? "financeiro" : "equipe";
+}
+
+function canAccessPage(page) {
+  const permissions = {
+    inicio: "dashboard.view",
+    ordens: "orders.view",
+    agenda: "orders.view",
+    orcamentos: "orders.view",
+    clientes: "clients.view",
+    catalogo: "catalog.view",
+    financeiro: "finance.view",
+  };
+  if (page === "equipe") {
+    return ["team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission);
+  }
+  return Boolean(permissions[page] && hasPermission(permissions[page]));
+}
+
+function navigateToInitialRoute() {
+  if (routeClientProfileHash()) return;
+
+  const knownPages = ["inicio", "ordens", "agenda", "orcamentos", "clientes", "catalogo", "equipe", "financeiro"];
+  const requestedPage = window.location.hash.slice(1);
+  const page = knownPages.includes(requestedPage) && canAccessPage(requestedPage)
+    ? requestedPage
+    : getDefaultPage();
+  const link = document.querySelector(`.nav-link[data-page="${page}"]`);
+
+  if (requestedPage !== page) replaceLocationHash(page);
+  if (!navigateToPage(page, link)) {
+    const defaultPage = getDefaultPage();
+    replaceLocationHash(defaultPage);
+    navigateToPage(defaultPage, document.querySelector(`.nav-link[data-page="${defaultPage}"]`));
+  }
 }
 
 function replaceLocationHash(hash) {
@@ -2633,6 +2965,9 @@ function renderQuoteCatalogSelectors(company) {
     const selectedId = selectedItem && selectedItem.company === company ? selectedItem.id : "";
     select.innerHTML = catalogItemOptionsMarkup(company, selectedId);
     select.value = selectedId;
+    if (selectedId !== select.closest("[data-quote-item]").dataset.originalCatalogItemId) {
+      select.closest("[data-quote-item]").dataset.catalogSelectionChanged = "true";
+    }
   });
 }
 
@@ -2815,7 +3150,15 @@ function currentActorName() {
     || "Usuário local";
 }
 
-function persistLocalWorkflowCollections(collections) {
+async function persistLocalWorkflowCollections(collections) {
+  const save = () => currentDataProvider().saveCollectionsAtomically(
+    collections,
+    isDemoEnvironment() ? { companyScope: demoCompanyScope() } : undefined,
+  );
+  return await (isDemoEnvironment() ? runDemoProviderOperation(save) : save());
+}
+
+function saveLegacyCollectionsAtomically(collections) {
   const previousValues = new Map();
   try {
     Object.keys(collections).forEach((key) => previousValues.set(key, window.localStorage.getItem(key)));
@@ -2839,7 +3182,9 @@ function postFinancialDeclarationLocally(declaration, nextTransactions, nextRece
   const receivedAmount = Number(declaration.confirmedReceivedAmount) || 0;
   const balanceAmount = Number(declaration.confirmedBalanceAmount) || 0;
   if (receivedAmount > 0) {
-    const transactionId = `OS-DECL-${declaration.id}`;
+    const transactionId = isDemoEnvironment()
+      ? createDemoRelatedId("financial-transaction", declaration.id)
+      : `OS-DECL-${declaration.id}`;
     if (!nextTransactions.some((entry) => entry.id === transactionId)) {
       nextTransactions.push(normalizeFinanceTransaction({
         id: transactionId,
@@ -2856,7 +3201,9 @@ function postFinancialDeclarationLocally(declaration, nextTransactions, nextRece
   }
   if (balanceAmount > 0 && !nextReceivables.some((entry) => entry.declarationId === declaration.id)) {
     nextReceivables.push({
-      id: `AR-${declaration.id}`,
+      id: isDemoEnvironment()
+        ? createDemoRelatedId("receivable", declaration.id)
+        : `AR-${declaration.id}`,
       declarationId: declaration.id,
       serviceOrderId: declaration.serviceOrderId,
       serviceOrderReference: declaration.serviceOrderReference,
@@ -2876,7 +3223,7 @@ function postFinancialDeclarationLocally(declaration, nextTransactions, nextRece
 
 async function saveFinancialClosure(order, financialData) {
   if (!financialData) throw new Error("Informe a situação financeira da ordem.");
-  if (cloudMode) {
+  if (isCloudEnvironment()) {
     const { data, error } = await supabaseClient.rpc("submit_service_order_financial_declaration", {
       p_service_order_id: order.id,
       p_declared_status: financialData.status,
@@ -2916,7 +3263,9 @@ async function saveFinancialClosure(order, financialData) {
   }
 
   const now = new Date().toISOString();
-  const id = `DECL-${Date.now()}-${createRequestUuid()}`;
+  const id = isDemoEnvironment()
+    ? currentDataProvider().generateId("declaration")
+    : `DECL-${Date.now()}-${createRequestUuid()}`;
   const actor = currentActorName();
   const canConfirm = canConfirmFinancialEntries() && hasCompanyAccess(order.company);
   const declaration = {
@@ -2946,11 +3295,19 @@ async function saveFinancialClosure(order, financialData) {
     confirmedPaymentMethod: canConfirm && receivedCents > 0 ? financialData.paymentMethod.trim() : "",
     confirmedDueDate: canConfirm && balanceCents > 0 ? financialData.dueDate : "",
   };
+  if (isDemoEnvironment() && !canConfirm) {
+    const result = await runDemoProviderOperation(() =>
+      currentDataProvider().submitPendingFinancialDeclaration(declaration, demoCompanyScope()));
+    if (!result.existing && hasPermission("finance.view")) {
+      financialDeclarations = [...financialDeclarations, declaration];
+    }
+    return result;
+  }
   const nextDeclarations = [...financialDeclarations, declaration];
   const nextTransactions = [...financialTransactions];
   const nextReceivables = [...accountsReceivable];
   if (canConfirm) postFinancialDeclarationLocally(declaration, nextTransactions, nextReceivables);
-  persistLocalWorkflowCollections({
+  await persistLocalWorkflowCollections({
     [FINANCIAL_DECLARATIONS_STORAGE_KEY]: nextDeclarations,
     [RECEIVABLES_STORAGE_KEY]: nextReceivables,
     [FINANCE_STORAGE_KEY]: nextTransactions,
@@ -2962,7 +3319,7 @@ async function saveFinancialClosure(order, financialData) {
 }
 
 async function refreshFinancialWorkflowData() {
-  if (!cloudMode) {
+  if (!isCloudEnvironment()) {
     renderFinance();
     return true;
   }
@@ -3077,7 +3434,7 @@ async function saveFinancialReview(decision) {
   }
 
   try {
-    if (cloudMode) {
+    if (isCloudEnvironment()) {
       const { error } = await supabaseClient.rpc("review_service_order_financial_declaration", {
         p_declaration_id: declaration.id,
         p_decision: decision,
@@ -3107,7 +3464,7 @@ async function saveFinancialReview(decision) {
       const nextTransactions = [...financialTransactions];
       const nextReceivables = [...accountsReceivable];
       if (decision === "approved") postFinancialDeclarationLocally(reviewed, nextTransactions, nextReceivables);
-      persistLocalWorkflowCollections({
+      await persistLocalWorkflowCollections({
         [FINANCIAL_DECLARATIONS_STORAGE_KEY]: nextDeclarations,
         [RECEIVABLES_STORAGE_KEY]: nextReceivables,
         [FINANCE_STORAGE_KEY]: nextTransactions,
@@ -3141,7 +3498,9 @@ function openReceivablePaymentModal(receivableId) {
   const form = elements.receivablePaymentForm;
   form.reset();
   form.elements.receivableId.value = receivable.id;
-  form.elements.requestId.value = createRequestUuid();
+  form.elements.requestId.value = isDemoEnvironment()
+    ? currentDataProvider().generateId("request")
+    : createRequestUuid();
   form.elements.amount.max = Number(receivable.balanceDue).toFixed(2);
   form.elements.amount.value = Number(receivable.balanceDue).toFixed(2);
   form.elements.paymentDate.value = todayDateValue();
@@ -3181,7 +3540,7 @@ async function saveReceivablePayment() {
   const requestId = form.elements.requestId.value;
 
   try {
-    if (cloudMode) {
+    if (isCloudEnvironment()) {
       const { error } = await supabaseClient.rpc("record_accounts_receivable_payment", {
         p_receivable_id: receivable.id,
         p_request_id: requestId,
@@ -3194,7 +3553,9 @@ async function saveReceivablePayment() {
     } else {
       const existing = receivablePayments.find((payment) => payment.requestId === requestId);
       if (!existing) {
-        const paymentId = `PAY-${requestId}`;
+        const paymentId = isDemoEnvironment()
+          ? createDemoRelatedId("payment", requestId)
+          : `PAY-${requestId}`;
         const remainingCents = balanceCents - amountCents;
         const nextReceivables = accountsReceivable.map((entry) => entry.id === receivable.id
           ? {
@@ -3208,6 +3569,7 @@ async function saveReceivablePayment() {
           id: paymentId,
           requestId,
           receivableId: receivable.id,
+          ...(isDemoEnvironment() ? { company: receivable.company } : {}),
           amount: amountCents / 100,
           paymentDate,
           paymentMethod,
@@ -3217,7 +3579,9 @@ async function saveReceivablePayment() {
         };
         const nextPayments = [...receivablePayments, payment];
         const nextTransactions = [...financialTransactions, normalizeFinanceTransaction({
-          id: `OS-PAY-${paymentId}`,
+          id: isDemoEnvironment()
+            ? createDemoRelatedId("financial-transaction", paymentId)
+            : `OS-PAY-${paymentId}`,
           kind: "receita",
           description: `Pagamento de saldo OS ${receivable.serviceOrderReference}`,
           category: "Serviço",
@@ -3227,7 +3591,7 @@ async function saveReceivablePayment() {
           serviceOrderId: receivable.serviceOrderId,
           clientId: receivable.clientId || null,
         })];
-        persistLocalWorkflowCollections({
+        await persistLocalWorkflowCollections({
           [RECEIVABLES_STORAGE_KEY]: nextReceivables,
           [RECEIVABLE_PAYMENTS_STORAGE_KEY]: nextPayments,
           [FINANCE_STORAGE_KEY]: nextTransactions,
@@ -3522,7 +3886,10 @@ function closeEntityModal(modal, form) {
 }
 
 function nextRecordId(records, prefix) {
-  if (cloudMode) {
+  if (isDemoEnvironment()) {
+    return currentDataProvider().generateId(prefix);
+  }
+  if (isCloudEnvironment()) {
     const uuid = window.crypto && typeof window.crypto.randomUUID === "function"
       ? window.crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -3564,7 +3931,12 @@ async function getFunctionErrorMessage(error, data) {
 }
 
 function renderAccountProfile(user = null, profile = null) {
-  const email = user && typeof user.email === "string" ? user.email.trim() : "";
+  const isDemoProfile = isDemoEnvironment() && Boolean(profile);
+  const email = user && typeof user.email === "string"
+    ? user.email.trim()
+    : isDemoProfile && typeof profile.email === "string"
+      ? profile.email.trim()
+      : "";
   const loginLabel = email.toLowerCase().endsWith(`@${TEAM_AUTH_DOMAIN}`)
     ? email.slice(0, -(TEAM_AUTH_DOMAIN.length + 1))
     : email;
@@ -3574,7 +3946,9 @@ function renderAccountProfile(user = null, profile = null) {
   const metadataName = [profile && profile.full_name, metadata.full_name, metadata.name, metadata.display_name]
     .find((value) => typeof value === "string" && value.trim());
   const displayName = metadataName ? metadataName.trim() : email || "Usuário conectado";
-  const secondaryText = user ? (loginLabel && loginLabel !== displayName ? loginLabel : "Conta conectada") : "Modo local";
+  const secondaryText = isDemoProfile
+    ? `Perfil fictício · ${profile.roles && profile.roles.name || "DEMO"}`
+    : user ? (loginLabel && loginLabel !== displayName ? loginLabel : "Conta conectada") : "Modo local";
   const avatarSource = metadataName || (email ? email.split("@")[0] : "AS");
   const initials = avatarSource
     .split(/[\s._-]+/)
@@ -3584,30 +3958,156 @@ function renderAccountProfile(user = null, profile = null) {
     .join("")
     .toUpperCase() || "AS";
 
-  elements.accountName.textContent = user ? displayName : "Acegua Security";
-  elements.accountName.title = user ? displayName : "";
+  elements.accountName.textContent = user || isDemoProfile ? displayName : "Acegua Security";
+  elements.accountName.title = user || isDemoProfile ? displayName : "";
   elements.accountEmail.textContent = secondaryText;
   elements.accountEmail.title = secondaryText;
   elements.accountAvatar.textContent = initials;
 }
 
+function showStartupScreen(message = "Verificando sua sessão...") {
+  document.querySelectorAll(".modal-backdrop").forEach((modal) => {
+    modal.hidden = true;
+  });
+  document.body.style.overflow = "";
+  elements.initializationScreen.hidden = false;
+  elements.initializationScreen.setAttribute("aria-busy", "true");
+  elements.initializationTitle.textContent = "Iniciando o sistema";
+  elements.initializationMessage.textContent = message;
+  elements.initializationError.hidden = true;
+  elements.initializationRetry.hidden = true;
+  elements.demoRetry.hidden = true;
+  elements.enterDemoStartup.hidden = true;
+  elements.authScreen.hidden = true;
+  elements.passwordChangeScreen.hidden = true;
+  elements.appShell.hidden = true;
+  elements.cloudSignOut.hidden = true;
+  elements.enterDemo.hidden = true;
+  elements.exitDemo.hidden = true;
+  elements.demoProfileSelect.hidden = true;
+  elements.demoCompanySelect.hidden = true;
+  elements.exportLocalData.hidden = true;
+  elements.importLocalData.hidden = true;
+}
+
+function showStartupError(errorMessage) {
+  showStartupScreen("A inicialização foi interrompida.");
+  elements.initializationScreen.setAttribute("aria-busy", "false");
+  elements.initializationTitle.textContent = "Não foi possível iniciar o sistema";
+  elements.initializationError.textContent = errorMessage;
+  elements.initializationError.hidden = false;
+  elements.initializationRetry.hidden = false;
+  elements.enterDemoStartup.hidden = false;
+}
+
+function showApplication() {
+  elements.initializationScreen.hidden = true;
+  elements.authScreen.hidden = true;
+  elements.passwordChangeScreen.hidden = true;
+  elements.appShell.hidden = false;
+  elements.appShell.inert = false;
+}
+
+function clearSessionUserState() {
+  currentAuthUser = null;
+  currentProfile = null;
+  currentPermissions = new Set();
+  currentCompanies = new Set(ALL_COMPANIES);
+  orders = [];
+  completionOverrides = [];
+  clients = [];
+  catalogItems = [];
+  financialTransactions = [];
+  financialDeclarations = [];
+  accountsReceivable = [];
+  receivablePayments = [];
+  teamUsers = [];
+  teamRoles = [];
+  demoProfiles = [];
+  demoViewCompany = null;
+  activeClientProfileId = null;
+  clientProfileReturnState = null;
+  activeFilter = "todas";
+  activeCatalogFilter = "todos";
+  activeCatalogStatus = "ativos";
+  activeCatalogCompany = defaultCompany();
+  activeTeamTab = "users";
+  agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  agendaSelectedDate = daysFromToday(0);
+  catalogSaveInProgress = false;
+  orderPhotoDraft = { arrival: [], exit: [] };
+  selectedCatalogImage = "";
+  quoteModalReadOnly = false;
+  financeModalReadOnly = false;
+  pendingFinancialCompletion = null;
+  financialReviewDecision = "approved";
+
+  document.querySelectorAll("#app-shell form, .modal-backdrop form").forEach((form) => form.reset());
+  elements.cloudLoginForm.reset();
+  elements.passwordChangeForm.reset();
+  elements.localDataFile.value = "";
+  elements.search.value = "";
+  elements.clientSearch.value = "";
+  elements.catalogSearch.value = "";
+  elements.financeMonth.value = currentMonthValue();
+  elements.financeKindFilter.value = "todas";
+  elements.financeCompanyFilter.value = "todas";
+  elements.passwordChangeError.hidden = true;
+  document.querySelectorAll(".modal-backdrop").forEach((modal) => {
+    modal.hidden = true;
+    modal.classList.remove("is-modal-stack");
+  });
+  document.body.style.overflow = "";
+  window.clearTimeout(toastTimeout);
+  elements.toast.classList.remove("is-visible");
+  elements.toast.textContent = "";
+  elements.dataModeLabel.textContent = "DADOS NESTE DISPOSITIVO";
+  elements.cloudSignOut.hidden = true;
+  elements.enterDemo.hidden = true;
+  elements.exitDemo.hidden = true;
+  elements.demoProfileSelect.hidden = true;
+  elements.demoCompanySelect.hidden = true;
+  elements.enterDemoAuth.hidden = true;
+  elements.exportLocalData.hidden = true;
+  elements.importLocalData.hidden = true;
+  syncCompanySelectors();
+  renderAccountProfile();
+  renderOrders();
+  renderClients();
+  renderCatalog();
+  renderFinance();
+  renderTeam();
+}
+
 function showAuthScreen(message) {
+  elements.initializationScreen.hidden = true;
   elements.appShell.hidden = true;
   elements.authScreen.hidden = false;
   elements.passwordChangeScreen.hidden = true;
   elements.cloudSignOut.hidden = true;
   elements.exportLocalData.hidden = true;
   elements.importLocalData.hidden = true;
+  elements.enterDemo.hidden = true;
+  elements.exitDemo.hidden = true;
+  elements.demoProfileSelect.hidden = true;
+  elements.demoCompanySelect.hidden = true;
+  elements.enterDemoAuth.hidden = false;
   showAuthError(message || "");
 }
 
 function showPasswordChangeScreen() {
+  elements.initializationScreen.hidden = true;
   elements.appShell.hidden = true;
   elements.authScreen.hidden = true;
   elements.passwordChangeScreen.hidden = false;
   elements.cloudSignOut.hidden = true;
   elements.exportLocalData.hidden = true;
   elements.importLocalData.hidden = true;
+  elements.enterDemo.hidden = true;
+  elements.exitDemo.hidden = true;
+  elements.demoProfileSelect.hidden = true;
+  elements.demoCompanySelect.hidden = true;
+  elements.enterDemoAuth.hidden = true;
   elements.passwordChangeForm.reset();
   elements.passwordChangeError.hidden = true;
 }
@@ -3624,6 +4124,24 @@ function loadSupabaseSdk() {
     script.onerror = () => reject(new Error("Não foi possível carregar a biblioteca do Supabase. Confira sua conexão."));
     document.head.appendChild(script);
   });
+}
+
+function initializeSupabaseClient(projectUrl, publishableKey) {
+  if (supabaseClient) return Promise.resolve(supabaseClient);
+  if (!supabaseClientInitialization) {
+    supabaseClientInitialization = loadSupabaseSdk()
+      .then(() => {
+        supabaseClient = window.supabase.createClient(projectUrl, publishableKey, {
+          auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: false },
+        });
+        return supabaseClient;
+      })
+      .catch((error) => {
+        supabaseClientInitialization = null;
+        throw error;
+      });
+  }
+  return supabaseClientInitialization;
 }
 
 function readLocalRecords(key) {
@@ -3652,7 +4170,65 @@ function hasImportableLocalData() {
   }
 }
 
+function demoRoleForApp(role) {
+  return {
+    ...role,
+    is_system: role.isSystem === true || role.is_system === true,
+  };
+}
+
+function demoRoleForStorage(role) {
+  const { is_system, ...storedRole } = role;
+  return { ...storedRole, isSystem: is_system === true };
+}
+
+function demoProfileForApp(profile, rolesById) {
+  const roleId = profile.roleId || profile.role_id;
+  const role = rolesById.get(roleId);
+  return {
+    ...profile,
+    user_id: profile.userId || profile.user_id || profile.id,
+    full_name: profile.full_name || profile.fullName || "Perfil DEMO",
+    email: profile.email || "",
+    role_id: roleId,
+    companies: Array.isArray(profile.companies) ? [...profile.companies] : [],
+    can_complete_orders_with_exception: profile.can_complete_orders_with_exception === true
+      || profile.canCompleteOrdersWithException === true,
+    is_demo_coordinator: isDemoEnvironment() && profile.email === "coordenacao@demo.invalid",
+    roles: role || null,
+  };
+}
+
+function demoProfileForStorage(profile, appUser) {
+  const storedProfile = { ...profile };
+  delete storedProfile.roles;
+  delete storedProfile.role_id;
+  delete storedProfile.user_id;
+  return {
+    ...storedProfile,
+    userId: appUser.user_id,
+    roleId: appUser.role_id,
+    companies: [...appUser.companies],
+    can_complete_orders_with_exception: appUser.can_complete_orders_with_exception === true,
+  };
+}
+
 async function loadTeamData() {
+  if (isDemoEnvironment()) {
+    const [storedRoles, storedProfiles] = await Promise.all([
+      runDemoProviderOperation(() => currentDataProvider().readCollection("roles")),
+      runDemoProviderOperation(() => currentDataProvider().readCollection("userProfiles")),
+    ]);
+    teamRoles = storedRoles.map(demoRoleForApp);
+    const rolesById = new Map(teamRoles.map((role) => [role.id, role]));
+    demoProfiles = storedProfiles.map((profile) => demoProfileForApp(profile, rolesById));
+    teamUsers = demoProfiles.filter((user) =>
+      user.companies.some((company) => currentCompanies.has(company)));
+    renderDemoProfileSelector();
+    renderTeam();
+    return;
+  }
+  if (!isCloudEnvironment()) throw new Error("A leitura da equipe cloud foi bloqueada fora do ambiente cloud.");
   const canViewUsers = ["team.view", "users.manage", "users.delete"].some(hasPermission);
   const [rolesResult, usersResult] = await Promise.all([
     supabaseClient.from("roles").select("id,name,description,permissions,is_system,hierarchy").order("hierarchy", { ascending: false }).order("name", { ascending: true }),
@@ -3687,45 +4263,52 @@ function applyPermissionsToInterface() {
     }
   });
 
-  elements.teamPasswordForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (!hasPermission("users.manage")) {
-      announce("Seu cargo não permite redefinir senhas de usuários.");
-      return;
-    }
-    const form = elements.teamPasswordForm;
-    const formData = new FormData(form);
-    const password = String(formData.get("password"));
-    const confirmation = String(formData.get("passwordConfirmation"));
-    if (password.length < 8 || password.length > 72) {
-      announce("A senha deve ter entre 8 e 72 caracteres.");
-      return;
-    }
-    if (password !== confirmation) {
-      announce("As senhas não coincidem.");
-      return;
-    }
+  if (!elements.teamPasswordForm.dataset.handlerBound) {
+    elements.teamPasswordForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (isDemoEnvironment()) {
+        announce("A redefinição de senha não está disponível no DEMO, que não possui contas de autenticação.");
+        return;
+      }
+      if (!isCloudEnvironment() || !hasPermission("users.manage")) {
+        announce("Seu cargo não permite redefinir senhas de usuários.");
+        return;
+      }
+      const form = elements.teamPasswordForm;
+      const formData = new FormData(form);
+      const password = String(formData.get("password"));
+      const confirmation = String(formData.get("passwordConfirmation"));
+      if (password.length < 8 || password.length > 72) {
+        announce("A senha deve ter entre 8 e 72 caracteres.");
+        return;
+      }
+      if (password !== confirmation) {
+        announce("As senhas não coincidem.");
+        return;
+      }
 
-    const submitButton = form.querySelector('button[type="submit"]');
-    submitButton.disabled = true;
-    try {
-      const { data, error } = await supabaseClient.functions.invoke("manage-team", {
-        body: {
-          action: "reset-user-password",
-          userId: String(formData.get("userId")),
-          password,
-        },
-      });
-      if (error) throw new Error(await getFunctionErrorMessage(error, data));
-      closeEntityModal(elements.teamPasswordModal, form);
-      announce("Senha redefinida. A pessoa deverá criar uma nova senha no próximo acesso.");
-    } catch (error) {
-      console.error("Não foi possível redefinir a senha do usuário.", error);
-      announce(error.message || "Não foi possível redefinir a senha.");
-    } finally {
-      submitButton.disabled = false;
-    }
-  });
+      const submitButton = form.querySelector('button[type="submit"]');
+      submitButton.disabled = true;
+      try {
+        const { data, error } = await supabaseClient.functions.invoke("manage-team", {
+          body: {
+            action: "reset-user-password",
+            userId: String(formData.get("userId")),
+            password,
+          },
+        });
+        if (error) throw new Error(await getFunctionErrorMessage(error, data));
+        closeEntityModal(elements.teamPasswordModal, form);
+        announce("Senha redefinida. A pessoa deverá criar uma nova senha no próximo acesso.");
+      } catch (error) {
+        console.error("Não foi possível redefinir a senha do usuário.", error);
+        announce(error.message || "Não foi possível redefinir a senha.");
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+    elements.teamPasswordForm.dataset.handlerBound = "true";
+  }
 
   document.querySelector("#new-order-button").hidden = !hasPermission("orders.create");
   elements.newOrderFromList.hidden = !hasPermission("orders.create");
@@ -3741,7 +4324,7 @@ function applyPermissionsToInterface() {
   document.querySelector("#new-client-button").hidden = !hasPermission("clients.create");
   document.querySelector("#new-catalog-item-button").hidden = !hasPermission("catalog.create");
   elements.newFinanceButton.hidden = !hasPermission("finance.create");
-  document.querySelector("#new-team-user-button").hidden = !hasPermission("users.manage");
+  document.querySelector("#new-team-user-button").hidden = isDemoEnvironment() || !hasPermission("users.manage");
   document.querySelector("#new-role-button").hidden = !hasPermission("roles.manage");
   document.querySelector(".command-banner").hidden = !hasPermission("dashboard.view");
   const statCards = Array.from(document.querySelectorAll("[data-stat-permission]"));
@@ -3751,13 +4334,17 @@ function applyPermissionsToInterface() {
   document.querySelector(".stats-grid").hidden = !hasPermission("dashboard.view") || !statCards.some((card) => !card.hidden);
   document.querySelector(".orders-panel").hidden = !hasPermission("orders.view");
   document.querySelector(".schedule-panel").hidden = !hasPermission("orders.view");
-  const importAllowed = ["orders.create", "clients.create", "catalog.create", "finance.create"].every(hasPermission);
+  const importAllowed = !isDemoEnvironment()
+    && ["orders.create", "clients.create", "catalog.create", "finance.create"].every(hasPermission);
   elements.importLocalData.hidden = !importAllowed || orders.length + clients.length + catalogItems.length + financialTransactions.length > 0;
   document.querySelector("#team-users-tab").hidden = !["team.view", "users.manage", "users.delete"].some(hasPermission);
   document.querySelector("#team-roles-tab").hidden = !["team.view", "roles.manage", "roles.delete"].some(hasPermission);
 }
 
 async function loadCloudData(user) {
+  if (!isCloudEnvironment()) {
+    throw new Error("Os dados cloud não podem ser carregados fora do ambiente cloud.");
+  }
   currentAuthUser = user;
   const { data: profile, error: profileError } = await supabaseClient
     .from("user_profiles")
@@ -3765,16 +4352,23 @@ async function loadCloudData(user) {
     .eq("user_id", user.id)
     .maybeSingle();
   if (profileError) throw profileError;
-  if (!profile || !profile.roles) {
+  if (!profile || profile.user_id !== user.id || !profile.role_id || !profile.roles) {
     throw new Error("Sua conta ainda não tem um cargo. Peça ao Developer para concluir seu cadastro.");
+  }
+  const rolePermissions = profile.roles.permissions;
+  if (!rolePermissions || typeof rolePermissions !== "object" || Array.isArray(rolePermissions)) {
+    throw new Error("Não foi possível validar as permissões do seu cargo.");
   }
 
   currentProfile = profile;
   currentCompanies = profile.role_id === DEVELOPER_ROLE_ID
     ? new Set(ALL_COMPANIES)
     : new Set(ALL_COMPANIES.filter((company) => Array.isArray(profile.companies) && profile.companies.includes(company)));
+  if (profile.role_id !== DEVELOPER_ROLE_ID && currentCompanies.size === 0) {
+    throw new Error("Sua conta não está vinculada a uma empresa autorizada.");
+  }
   currentPermissions = new Set(
-    Object.entries(profile.roles.permissions || {})
+    Object.entries(rolePermissions)
       .filter(([, allowed]) => allowed === true)
       .map(([permission]) => permission),
   );
@@ -3797,7 +4391,6 @@ async function loadCloudData(user) {
     "terms", "status", "created_at",
   ];
   if (hasPermission("clients.view")) receivableColumns.splice(4, 0, "client_id");
-  cloudMode = true;
   syncCompanySelectors();
   if (!["dashboard.view", "orders.view", "clients.view", "catalog.view", "finance.view", "team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission)) {
     throw new Error("Seu cargo ainda não tem acesso a nenhuma área do sistema.");
@@ -3845,11 +4438,13 @@ async function loadCloudData(user) {
   receivablePayments = paymentsResult.data.map(receivablePaymentFromCloud);
   if (["team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission)) await loadTeamData();
   applyPermissionsToInterface();
-  elements.appShell.hidden = false;
-  elements.authScreen.hidden = true;
-  elements.passwordChangeScreen.hidden = true;
   elements.dataModeLabel.textContent = "BANCO NA NUVEM";
   elements.cloudSignOut.hidden = false;
+  elements.enterDemo.hidden = false;
+  elements.exitDemo.hidden = true;
+  elements.demoProfileSelect.hidden = true;
+  elements.demoCompanySelect.hidden = true;
+  elements.enterDemoAuth.hidden = true;
   elements.exportLocalData.hidden = true;
   renderOrders();
   renderClients();
@@ -3857,7 +4452,279 @@ async function loadCloudData(user) {
   renderFinance();
 }
 
+async function loadDemoWorkspace(profileId, generation, selectedCompany = null) {
+  const provider = currentDataProvider();
+  const [storedRoles, storedProfiles] = await Promise.all([
+    runDemoProviderOperation(() => provider.readCollection("roles")),
+    runDemoProviderOperation(() => provider.readCollection("userProfiles")),
+  ]);
+  if (!isDemoEnvironment() || generation !== demoGeneration) {
+    throw new Error("A sessão DEMO mudou durante o carregamento.");
+  }
+  const roles = storedRoles.map(demoRoleForApp);
+  const rolesById = new Map(roles.map((role) => [role.id, role]));
+  const profiles = storedProfiles.map((profile) => demoProfileForApp(profile, rolesById));
+  const selectedProfile = profiles.find((profile) => profile.user_id === profileId)
+    || profiles.find((profile) => profile.email === "coordenacao@demo.invalid")
+    || profiles[0];
+  if (!selectedProfile) throw new Error("O seed DEMO não contém perfis fictícios disponíveis.");
+  const companies = new Set(selectedProfile.companies.filter(isCompany));
+  if (!companies.size) throw new Error("O perfil fictício selecionado não tem acesso a uma empresa válida.");
+  if (selectedCompany && !companies.has(selectedCompany)) {
+    throw new Error("O perfil selecionado não tem acesso à empresa solicitada.");
+  }
+  const visibleCompanies = selectedCompany ? [selectedCompany] : Array.from(companies);
+  const role = rolesById.get(selectedProfile.role_id);
+  if (!role) throw new Error("O cargo do perfil fictício não está disponível.");
+  const permissions = new Set(
+    Object.entries(role.permissions || {})
+      .filter(([, allowed]) => allowed === true)
+      .map(([permission]) => permission),
+  );
+  const can = (permission) => permissions.has(permission)
+    || (permission === "orders.complete_with_exception"
+      && selectedProfile.can_complete_orders_with_exception
+      && permissions.has("orders.complete"));
+  const read = (collection) => runDemoProviderOperation(() =>
+    provider.readCollection(collection, [], { company: visibleCompanies }));
+  const [loadedOrders, loadedClients, loadedCatalog, loadedTransactions, loadedDeclarations, loadedReceivables, loadedPayments, loadedOverrides] = await Promise.all([
+    can("orders.view")
+      ? runDemoProviderOperation(() => provider.readOrders({ company: visibleCompanies }))
+      : Promise.resolve([]),
+    can("clients.view") ? read(CLIENT_STORAGE_KEY) : Promise.resolve([]),
+    can("catalog.view") ? read(CATALOG_STORAGE_KEY) : Promise.resolve([]),
+    can("finance.view") ? read(FINANCE_STORAGE_KEY) : Promise.resolve([]),
+    can("finance.view") ? read(FINANCIAL_DECLARATIONS_STORAGE_KEY) : Promise.resolve([]),
+    can("finance.view") ? read(RECEIVABLES_STORAGE_KEY) : Promise.resolve([]),
+    can("finance.view") ? read(RECEIVABLE_PAYMENTS_STORAGE_KEY) : Promise.resolve([]),
+    can("orders.view") ? read("completionOverrides") : Promise.resolve([]),
+  ]);
+  if (!isDemoEnvironment() || generation !== demoGeneration) {
+    throw new Error("A sessão DEMO mudou durante o carregamento.");
+  }
+  return {
+    profile: { ...selectedProfile, roles: role },
+    permissions,
+    companies,
+    viewCompany: selectedCompany,
+    profiles,
+    roles,
+    teamUsers: profiles.filter((profile) =>
+      profile.companies.some((company) => visibleCompanies.includes(company))),
+    orders: loadedOrders.map(normalizeServiceOrder),
+    clients: loadedClients,
+    catalogItems: loadedCatalog.map(normalizeCatalogItem),
+    financialTransactions: loadedTransactions.map(normalizeFinanceTransaction),
+    financialDeclarations: loadedDeclarations,
+    accountsReceivable: loadedReceivables,
+    receivablePayments: loadedPayments,
+    completionOverrides: loadedOverrides,
+  };
+}
+
+function showDemoWorkspace(workspace) {
+  currentAuthUser = null;
+  currentProfile = workspace.profile;
+  currentPermissions = workspace.permissions;
+  currentCompanies = workspace.companies;
+  demoViewCompany = workspace.viewCompany;
+  demoProfiles = workspace.profiles;
+  teamRoles = workspace.roles;
+  teamUsers = workspace.teamUsers;
+  orders = workspace.orders;
+  clients = workspace.clients;
+  catalogItems = workspace.catalogItems;
+  financialTransactions = workspace.financialTransactions;
+  financialDeclarations = workspace.financialDeclarations;
+  accountsReceivable = workspace.accountsReceivable;
+  receivablePayments = workspace.receivablePayments;
+  completionOverrides = workspace.completionOverrides;
+  elements.dataModeLabel.textContent = "AMBIENTE DEMO";
+  elements.cloudSignOut.hidden = true;
+  elements.exportLocalData.hidden = true;
+  elements.importLocalData.hidden = true;
+  elements.enterDemo.hidden = true;
+  elements.enterDemoAuth.hidden = true;
+  elements.exitDemo.hidden = false;
+  elements.exitDemo.disabled = false;
+  elements.appShell.inert = false;
+  renderDemoProfileSelector();
+  renderDemoCompanySelector();
+  elements.financeMonth.value = currentMonthValue();
+  syncCompanySelectors();
+  applyPermissionsToInterface();
+  renderAccountProfile(null, currentProfile);
+  renderOrders();
+  renderClients();
+  renderCatalog();
+  renderFinance();
+  renderTeam();
+}
+
+function renderDemoProfileSelector() {
+  elements.demoProfileSelect.innerHTML = demoProfiles.map((profile) =>
+    `<option value="${escapeHtml(profile.user_id)}">${escapeHtml(profile.full_name)} · ${escapeHtml(profile.roles && profile.roles.name || "DEMO")}</option>`
+  ).join("");
+  elements.demoProfileSelect.value = currentProfileUserId() || "";
+  elements.demoProfileSelect.hidden = !isDemoEnvironment() || demoProfiles.length < 2;
+}
+
+function renderDemoCompanySelector() {
+  const companies = Array.from(currentCompanies);
+  const options = companies.length > 1
+    ? '<option value="all">Todas as empresas</option>'
+    : "";
+  elements.demoCompanySelect.innerHTML = options + companies.map((company) =>
+    `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`
+  ).join("");
+  elements.demoCompanySelect.value = demoViewCompany || "all";
+  elements.demoCompanySelect.hidden = !isDemoEnvironment() || companies.length < 2;
+}
+
+async function enterDemoEnvironment() {
+  if (isDemoEnvironment() || demoTransitioning) return;
+  demoTransitioning = true;
+  showStartupScreen("Preparando o ambiente DEMO local...");
+  clearSessionUserState();
+  const generation = ++demoGeneration;
+  try {
+    selectDataEnvironment(DATA_ENVIRONMENTS.DEMO);
+    demoTransitioning = false;
+    const provider = currentDataProvider();
+    await runDemoProviderOperation(() => provider.open());
+    if (!window.AceguaDemoSeed || typeof window.AceguaDemoSeed.initialize !== "function") {
+      throw new Error("O módulo de dados fictícios DEMO não foi carregado.");
+    }
+    await runDemoProviderOperation(() => window.AceguaDemoSeed.initialize({ provider }));
+    const workspace = await loadDemoWorkspace(null, generation);
+    if (generation !== demoGeneration || !isDemoEnvironment()) return;
+    showDemoWorkspace(workspace);
+    navigateToInitialRoute();
+    showApplication();
+  } catch (error) {
+    console.error("Não foi possível iniciar o ambiente DEMO.", error);
+    const provider = dataProviders[DATA_ENVIRONMENTS.DEMO];
+    if (provider) provider.close();
+    demoTransitioning = false;
+    dataEnvironment = null;
+    clearSessionUserState();
+    showStartupError(`Não foi possível iniciar o ambiente DEMO. ${error.message || "Tente novamente."}`);
+    elements.demoRetry.hidden = false;
+  }
+}
+
+async function switchDemoProfile(profileId) {
+  if (!isDemoEnvironment() || demoTransitioning || !demoProfiles.some((profile) => profile.user_id === profileId)) return;
+  const previousProfileId = currentProfile.user_id;
+  demoTransitioning = true;
+  elements.demoProfileSelect.disabled = true;
+  elements.appShell.inert = true;
+  try {
+    await waitForDemoProviderOperations();
+    const generation = ++demoGeneration;
+    demoTransitioning = false;
+    const workspace = await loadDemoWorkspace(profileId, generation);
+    if (generation !== demoGeneration || !isDemoEnvironment()) return;
+    showDemoWorkspace(workspace);
+    navigateToInitialRoute();
+  } catch (error) {
+    console.error("Não foi possível alternar o perfil DEMO.", error);
+    elements.demoProfileSelect.value = previousProfileId;
+    announce(`Não foi possível carregar o perfil fictício. ${error.message || "Tente novamente."}`);
+  } finally {
+    demoTransitioning = false;
+    elements.appShell.inert = false;
+    elements.demoProfileSelect.disabled = false;
+  }
+}
+
+async function switchDemoCompany(companyValue) {
+  if (!isDemoEnvironment() || demoTransitioning) return;
+  const previousValue = demoViewCompany || "all";
+  const selectedCompany = companyValue === "all" ? null : companyValue;
+  if (selectedCompany && !currentCompanies.has(selectedCompany)) return;
+  demoTransitioning = true;
+  elements.demoCompanySelect.disabled = true;
+  elements.appShell.inert = true;
+  try {
+    await waitForDemoProviderOperations();
+    const generation = ++demoGeneration;
+    demoTransitioning = false;
+    const workspace = await loadDemoWorkspace(currentProfileUserId(), generation, selectedCompany);
+    if (generation !== demoGeneration || !isDemoEnvironment()) return;
+    showDemoWorkspace(workspace);
+    navigateToInitialRoute();
+  } catch (error) {
+    console.error("Não foi possível alternar a empresa DEMO.", error);
+    elements.demoCompanySelect.value = previousValue;
+    announce(`Não foi possível carregar a empresa fictícia. ${error.message || "Tente novamente."}`);
+  } finally {
+    demoTransitioning = false;
+    elements.appShell.inert = false;
+    elements.demoCompanySelect.disabled = false;
+  }
+}
+
+async function exitDemoEnvironment() {
+  if (!isDemoEnvironment() || demoTransitioning) return;
+  if (!window.confirm("Sair do DEMO e excluir permanentemente os dados fictícios deste navegador? Esta ação não pode ser desfeita.")) return;
+  demoTransitioning = true;
+  elements.exitDemo.disabled = true;
+  elements.appShell.inert = true;
+  try {
+    showStartupScreen("Aguardando as operações do DEMO terminarem...");
+    await waitForDemoProviderOperations();
+    const provider = currentDataProvider();
+    showStartupScreen("Excluindo os dados locais do DEMO...");
+    await provider.deleteDatabase({
+      onBlocked: () => {
+        showStartupScreen("A exclusão está aguardando conexões abertas. Feche outras abas que ainda usam o DEMO; a saída será concluída quando a exclusão terminar.");
+      },
+    });
+    demoGeneration += 1;
+    elements.appShell.inert = false;
+    clearSessionUserState();
+    dataEnvironment = null;
+    demoTransitioning = false;
+    await initializeApp();
+  } catch (error) {
+    console.error("Não foi possível excluir o banco DEMO.", error);
+    const provider = dataProviders[DATA_ENVIRONMENTS.DEMO];
+    if (provider) provider.close();
+    demoTransitioning = true;
+    showStartupError(`Não foi possível confirmar a exclusão do banco DEMO. Por segurança, o ambiente foi bloqueado. Feche as outras abas e recarregue para verificar novamente; os dados não foram declarados apagados. ${error.message || ""}`);
+    elements.initializationRetry.hidden = true;
+    elements.enterDemoStartup.hidden = true;
+    elements.demoRetry.hidden = true;
+  }
+}
+
+function isInvalidSessionError(error) {
+  const invalidSessionCodes = ["PGRST301", "PGRST302"];
+  return Number(error && error.status) === 401
+    || invalidSessionCodes.includes(error && error.code)
+    || (error && error.name === "AuthSessionMissingError");
+}
+
+async function clearInvalidSession() {
+  if (!isCloudEnvironment() || !supabaseClient) return;
+  try {
+    const { error } = await supabaseClient.auth.signOut({ scope: "local" });
+    if (error) throw error;
+  } catch (error) {
+    console.error("Não foi possível limpar a sessão inválida do Supabase.", error);
+  }
+}
+
 async function enterCloud(user) {
+  if (!isCloudEnvironment()) throw new Error("Uma sessão cloud foi bloqueada fora do ambiente cloud.");
+  showStartupScreen("Sessão validada. Carregando perfil, permissões e empresas...");
+  clearSessionUserState();
+  if (!user || typeof user.id !== "string" || !user.id) {
+    await clearInvalidSession();
+    showAuthScreen("Sua sessão expirou. Entre novamente para continuar.");
+    return;
+  }
   currentAuthUser = user;
   if (user.app_metadata && user.app_metadata.must_change_password === true) {
     showPasswordChangeScreen();
@@ -3867,22 +4734,23 @@ async function enterCloud(user) {
     await loadCloudData(user);
     renderAccountProfile(user, currentProfile);
     showAuthError("");
-    elements.authRetry.hidden = true;
-    if (routeClientProfileHash()) return;
-    const defaultPage = getDefaultPage();
-    navigateToPage(defaultPage, document.querySelector(`.nav-link[data-page="${defaultPage}"]`));
+    navigateToInitialRoute();
+    showApplication();
   } catch (error) {
     console.error("Não foi possível carregar os dados do Supabase.", error);
-    cloudMode = false;
-    currentProfile = null;
-    currentPermissions.clear();
-    currentCompanies = new Set(ALL_COMPANIES);
-    showAuthScreen(`Não foi possível carregar os dados da nuvem. ${error.message}`);
-    elements.authRetry.hidden = false;
+    clearSessionUserState();
+    if (isInvalidSessionError(error)) {
+      await clearInvalidSession();
+      showAuthScreen("Sua sessão expirou. Entre novamente para continuar.");
+    } else {
+      showStartupError(`Não foi possível carregar os dados da nuvem. ${error.message || "Tente novamente."}`);
+    }
   }
 }
 
 async function initializeApp() {
+  showStartupScreen();
+  clearSessionUserState();
   updateDateHeading();
   initializeTheme();
   elements.financeMonth.value = currentMonthValue();
@@ -3891,18 +4759,23 @@ async function initializeApp() {
   const publishableKey = String(config.publishableKey || "").trim();
 
   if (!projectUrl && !publishableKey) {
-    orders = loadOrders();
-    clients = loadCollection(CLIENT_STORAGE_KEY, demoClients);
-    catalogItems = loadCollection(CATALOG_STORAGE_KEY, demoCatalog).map(normalizeCatalogItem);
+    selectDataEnvironment(DATA_ENVIRONMENTS.LEGACY_LOCAL);
+    orders = await loadOrders();
+    clients = await loadCollection(CLIENT_STORAGE_KEY, demoClients);
+    catalogItems = (await loadCollection(CATALOG_STORAGE_KEY, demoCatalog)).map(normalizeCatalogItem);
     attachLocalQuoteItems();
-    financialTransactions = loadCollection(FINANCE_STORAGE_KEY, []).map(normalizeFinanceTransaction);
-    financialDeclarations = loadCollection(FINANCIAL_DECLARATIONS_STORAGE_KEY, []);
-    accountsReceivable = loadCollection(RECEIVABLES_STORAGE_KEY, []);
-    receivablePayments = loadCollection(RECEIVABLE_PAYMENTS_STORAGE_KEY, []);
+    financialTransactions = (await loadCollection(FINANCE_STORAGE_KEY, [])).map(normalizeFinanceTransaction);
+    financialDeclarations = await loadCollection(FINANCIAL_DECLARATIONS_STORAGE_KEY, []);
+    accountsReceivable = await loadCollection(RECEIVABLES_STORAGE_KEY, []);
+    receivablePayments = await loadCollection(RECEIVABLE_PAYMENTS_STORAGE_KEY, []);
     elements.financeMonth.value = currentMonthValue();
     renderAccountProfile();
     elements.dataModeLabel.textContent = "DADOS NESTE DISPOSITIVO";
     elements.cloudSignOut.hidden = true;
+    elements.enterDemo.hidden = false;
+    elements.exitDemo.hidden = true;
+    elements.demoProfileSelect.hidden = true;
+    elements.enterDemoAuth.hidden = true;
     elements.exportLocalData.hidden = false;
     elements.importLocalData.hidden = true;
     syncCompanySelectors();
@@ -3910,30 +4783,42 @@ async function initializeApp() {
     renderClients();
     renderCatalog();
     renderFinance();
-    routeClientProfileHash();
-    if (!document.querySelector('.app-page[data-page="inicio"]').hidden
-      || !document.querySelector("#agenda").hidden) loadWeatherForecast();
+    navigateToInitialRoute();
+    showApplication();
     return;
   }
 
-  showAuthScreen("");
+  selectDataEnvironment(DATA_ENVIRONMENTS.CLOUD);
   if (!projectUrl || !publishableKey) {
-    showAuthError("Preencha a URL do projeto e a chave pública no arquivo assets/scripts/supabase-config.js.");
+    showStartupError("Preencha a URL do projeto e a chave pública no arquivo assets/scripts/supabase-config.js.");
     return;
   }
 
   try {
-    await loadSupabaseSdk();
-    supabaseClient = window.supabase.createClient(projectUrl, publishableKey, {
-      auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: false },
-    });
+    supabaseClient = await initializeSupabaseClient(projectUrl, publishableKey);
     const { data, error } = await supabaseClient.auth.getSession();
     if (error) throw error;
-    if (data.session) await enterCloud(data.session.user);
+    if (!data.session) {
+      clearSessionUserState();
+      showAuthScreen("");
+      return;
+    }
+    if (!data.session.user) {
+      await clearInvalidSession();
+      clearSessionUserState();
+      showAuthScreen("Sua sessão expirou. Entre novamente para continuar.");
+      return;
+    }
+    await enterCloud(data.session.user);
   } catch (error) {
     console.error("Não foi possível inicializar o Supabase.", error);
-    showAuthError(error.message);
-    elements.authRetry.hidden = true;
+    clearSessionUserState();
+    if (isInvalidSessionError(error)) {
+      await clearInvalidSession();
+      showAuthScreen("Sua sessão expirou. Entre novamente para continuar.");
+    } else {
+      showStartupError(`Não foi possível verificar sua sessão. ${error.message || "Confira sua conexão e tente novamente."}`);
+    }
   }
 }
 
@@ -4034,6 +4919,10 @@ function openModal(client = null, quote = null) {
     announce(quote.clientId && !hasPermission("clients.view")
       ? "É necessário ter acesso aos clientes para preservar o vínculo deste orçamento."
       : "Este orçamento não está aprovado, já gerou uma ordem ou seu cargo não permite a conversão.");
+    return;
+  }
+  if (!quote && !hasPermission("orders.create")) {
+    announce("Seu cargo não permite criar ordens de serviço.");
     return;
   }
   const form = elements.form;
@@ -4474,7 +5363,7 @@ elements.form.addEventListener("submit", async (event) => {
   renderOrders();
   if (sourceQuote) {
     let compositionLoaded = true;
-    if (cloudMode) {
+    if (isCloudEnvironment()) {
       try {
         await loadServiceOrderItems();
       } catch (error) {
@@ -4501,6 +5390,7 @@ elements.quoteItems.addEventListener("input", refreshQuoteFormSummary);
 elements.quoteItems.addEventListener("change", (event) => {
   if (event.target.matches("[data-quote-catalog-id]")) {
     const row = event.target.closest("[data-quote-item]");
+    row.dataset.catalogSelectionChanged = "true";
     const catalogItem = catalogItems.find((item) => item.id === event.target.value
       && item.company === elements.quoteForm.elements.company.value
       && item.isActive
@@ -4508,6 +5398,19 @@ elements.quoteItems.addEventListener("change", (event) => {
     if (catalogItem) {
       row.querySelector("[data-quote-item-name]").value = catalogItem.name;
       row.querySelector("[data-quote-item-price]").value = Number(catalogItem.price).toFixed(2);
+      row.dataset.originalCatalogItemId = catalogItem.id;
+      row.dataset.catalogDescription = catalogItem.description || "";
+      row.dataset.catalogKind = catalogItem.kind || "";
+      row.dataset.catalogUnit = catalogItem.unit || "";
+      row.dataset.catalogCostPrice = !isCloudEnvironment()
+        ? String(Number(catalogItem.costPrice) || 0)
+        : "";
+    } else {
+      row.dataset.originalCatalogItemId = "";
+      row.dataset.catalogDescription = "";
+      row.dataset.catalogKind = "";
+      row.dataset.catalogUnit = "";
+      row.dataset.catalogCostPrice = "";
     }
   }
   refreshQuoteFormSummary();
@@ -4518,6 +5421,12 @@ elements.quoteItems.addEventListener("input", (event) => {
   const selectedCatalogItem = catalogItems.find((item) => item.id === row.querySelector("[data-quote-catalog-id]").value);
   if (selectedCatalogItem && selectedCatalogItem.name !== event.target.value) {
     row.querySelector("[data-quote-catalog-id]").value = "";
+    row.dataset.catalogSelectionChanged = "true";
+    row.dataset.originalCatalogItemId = "";
+    row.dataset.catalogDescription = "";
+    row.dataset.catalogKind = "";
+    row.dataset.catalogUnit = "";
+    row.dataset.catalogCostPrice = "";
   }
 });
 elements.quoteItems.addEventListener("click", (event) => {
@@ -4879,7 +5788,7 @@ elements.themeToggle.addEventListener("click", () => {
 
 elements.cloudLoginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!supabaseClient) {
+  if (!isCloudEnvironment() || !supabaseClient) {
     showAuthError("A conexão com o Supabase não está configurada. Confira as instruções de configuração.");
     return;
   }
@@ -4906,6 +5815,11 @@ elements.cloudLoginForm.addEventListener("submit", async (event) => {
 
 elements.passwordChangeForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!isCloudEnvironment() || !supabaseClient) {
+    elements.passwordChangeError.textContent = "A alteração de senha só está disponível no ambiente cloud.";
+    elements.passwordChangeError.hidden = false;
+    return;
+  }
   const formData = new FormData(elements.passwordChangeForm);
   const password = String(formData.get("password"));
   const confirmation = String(formData.get("passwordConfirmation"));
@@ -4955,27 +5869,15 @@ elements.passwordChangeForm.addEventListener("submit", async (event) => {
 });
 
 elements.passwordChangeSignOut.addEventListener("click", async () => {
+  if (!isCloudEnvironment() || !supabaseClient) return;
   const button = elements.passwordChangeSignOut;
   button.disabled = true;
   elements.passwordChangeError.hidden = true;
   try {
     const { error } = await supabaseClient.auth.signOut({ scope: "local" });
     if (error) throw error;
-    cloudMode = false;
-    orders = [];
-    financialDeclarations = [];
-    accountsReceivable = [];
-    receivablePayments = [];
-    clients = [];
-    catalogItems = [];
-    teamUsers = [];
-    teamRoles = [];
-    currentAuthUser = null;
-    currentProfile = null;
-    currentPermissions.clear();
-    currentCompanies = new Set(ALL_COMPANIES);
+    clearSessionUserState();
     showAuthScreen("");
-    elements.cloudLoginForm.reset();
   } catch (error) {
     console.error("Não foi possível encerrar a sessão temporária.", error);
     elements.passwordChangeError.textContent = error.message || "Não foi possível sair da conta.";
@@ -4985,46 +5887,34 @@ elements.passwordChangeSignOut.addEventListener("click", async () => {
   }
 });
 
-elements.authRetry.addEventListener("click", async () => {
-  elements.authRetry.disabled = true;
-  try {
-    const { data, error } = await supabaseClient.auth.getSession();
-    if (error) throw error;
-    if (!data.session) {
-      showAuthError("Sua sessão expirou. Entre novamente para continuar.");
-      elements.authRetry.hidden = true;
-      return;
-    }
-    await enterCloud(data.session.user);
-  } catch (error) {
-    console.error("Não foi possível atualizar os dados da nuvem.", error);
-    showAuthError(`Não foi possível atualizar os dados. ${error.message}`);
-  } finally {
-    elements.authRetry.disabled = false;
-  }
+elements.initializationRetry.addEventListener("click", () => {
+  elements.initializationRetry.disabled = true;
+  initializeApp().finally(() => {
+    elements.initializationRetry.disabled = false;
+  });
+});
+
+elements.enterDemo.addEventListener("click", enterDemoEnvironment);
+elements.enterDemoAuth.addEventListener("click", enterDemoEnvironment);
+elements.enterDemoStartup.addEventListener("click", enterDemoEnvironment);
+elements.demoRetry.addEventListener("click", enterDemoEnvironment);
+elements.exitDemo.addEventListener("click", exitDemoEnvironment);
+elements.demoProfileSelect.addEventListener("change", (event) => {
+  void switchDemoProfile(event.target.value);
+});
+elements.demoCompanySelect.addEventListener("change", (event) => {
+  void switchDemoCompany(event.target.value);
 });
 
 elements.cloudSignOut.addEventListener("click", async () => {
+  if (!isCloudEnvironment()) return;
   if (!supabaseClient) return;
   elements.cloudSignOut.disabled = true;
   try {
     const { error } = await supabaseClient.auth.signOut();
     if (error) throw error;
-    cloudMode = false;
-    orders = [];
-    financialDeclarations = [];
-    accountsReceivable = [];
-    receivablePayments = [];
-    clients = [];
-    catalogItems = [];
-    teamUsers = [];
-    teamRoles = [];
-    currentAuthUser = null;
-    currentProfile = null;
-    currentPermissions.clear();
-    currentCompanies = new Set(ALL_COMPANIES);
+    clearSessionUserState();
     showAuthScreen("");
-    elements.cloudLoginForm.reset();
   } catch (error) {
     console.error("Não foi possível encerrar a sessão do Supabase.", error);
     announce("Não foi possível sair da conta. Tente novamente.");
@@ -5034,6 +5924,10 @@ elements.cloudSignOut.addEventListener("click", async () => {
 });
 
 elements.exportLocalData.addEventListener("click", () => {
+  if (isDemoEnvironment()) {
+    announce("A exportação de dados não está disponível no ambiente DEMO.");
+    return;
+  }
   const exportData = {
     format: "acegua-security-data-v1",
     exportedAt: new Date().toISOString(),
@@ -5056,6 +5950,9 @@ elements.exportLocalData.addEventListener("click", () => {
 });
 
 async function importRecordsToCloud(importedData) {
+  if (!isCloudEnvironment()) {
+    throw new Error("A importação para o banco da equipe está bloqueada fora do ambiente cloud.");
+  }
   const importedOrdersData = importedData.orders || [];
   const importedClients = importedData.clients || [];
   const importedCatalog = Array.isArray(importedData.catalogItems)
@@ -5208,7 +6105,7 @@ async function importRecordsToCloud(importedData) {
 }
 
 elements.importLocalData.addEventListener("click", async () => {
-  if (!cloudMode) return;
+  if (!isCloudEnvironment()) return;
   elements.importLocalData.disabled = true;
   try {
     if (hasImportableLocalData()) {
@@ -5233,6 +6130,11 @@ elements.importLocalData.addEventListener("click", async () => {
 });
 
 elements.localDataFile.addEventListener("change", async () => {
+  if (!isCloudEnvironment()) {
+    elements.localDataFile.value = "";
+    announce("A importação para a equipe não está disponível no ambiente DEMO.");
+    return;
+  }
   const [file] = elements.localDataFile.files;
   if (!file) return;
   try {
@@ -5247,17 +6149,7 @@ elements.localDataFile.addEventListener("change", async () => {
 });
 
 function navigateToPage(page, activeLink, clientId = null) {
-  const allowed = {
-    inicio: hasPermission("dashboard.view"),
-    ordens: hasPermission("orders.view"),
-    agenda: hasPermission("orders.view"),
-    orcamentos: hasPermission("orders.view"),
-    clientes: hasPermission("clients.view"),
-    catalogo: hasPermission("catalog.view"),
-    equipe: ["team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission),
-    financeiro: hasPermission("finance.view"),
-  };
-  if (!allowed[page]) {
+  if (!canAccessPage(page)) {
     announce("Seu cargo não permite acessar esta área.");
     return false;
   }
@@ -5346,7 +6238,9 @@ function updateTeamTabs() {
   rolesTab.setAttribute("aria-selected", String(!isUsersTab));
   document.querySelector("#team-users-panel").hidden = !isUsersTab;
   document.querySelector("#team-roles-panel").hidden = isUsersTab;
-  document.querySelector("#new-team-user-button").hidden = !isUsersTab || !hasPermission("users.manage");
+  const canCreateUsers = !isDemoEnvironment() && hasPermission("users.manage");
+  document.querySelector("#new-team-user-button").hidden = !isUsersTab || !canCreateUsers;
+  document.querySelector("#team-demo-user-notice").hidden = !isDemoEnvironment() || !isUsersTab;
   document.querySelector("#new-role-button").hidden = isUsersTab || !hasPermission("roles.manage");
 }
 
@@ -5388,7 +6282,8 @@ function syncTeamUserExceptionOption() {
   const roleHasExceptionPermission = Boolean(selectedRole
     && selectedRole.permissions
     && selectedRole.permissions["orders.complete_with_exception"] === true);
-  const canGrantIndividually = cloudMode && hasPermission("orders.complete_with_exception");
+  const canGrantIndividually = (isCloudEnvironment() || isDemoEnvironment())
+    && hasPermission("orders.complete_with_exception");
   elements.teamUserExceptionAccess.disabled = !canGrantIndividually || isDeveloperRole || !roleCanComplete;
   if (isDeveloperRole || !roleCanComplete) elements.teamUserExceptionAccess.checked = false;
 
@@ -5443,9 +6338,9 @@ function renderTeam() {
   const visibleRoles = teamRoles.filter((role) => canSeeDeveloper || role.id !== DEVELOPER_ROLE_ID);
   elements.teamUsersTable.innerHTML = userRows.map((user) => {
     const role = Array.isArray(user.roles) ? user.roles[0] : user.roles;
-    const canEdit = canManageUsers && user.user_id !== (currentAuthUser && currentAuthUser.id);
-    const canResetPassword = canEdit && role && !role.is_system && canAssignRole(role);
-    const canDelete = canDeleteUsers && user.user_id !== (currentAuthUser && currentAuthUser.id)
+    const canEdit = canManageUsers && user.user_id !== currentProfileUserId();
+    const canResetPassword = !isDemoEnvironment() && canEdit && role && !role.is_system && canAssignRole(role);
+    const canDelete = canDeleteUsers && user.user_id !== currentProfileUserId()
       && role && !role.is_system && user.role_id !== DEVELOPER_ROLE_ID;
     const userCompanies = role && role.id === DEVELOPER_ROLE_ID
       ? "Todas as empresas"
@@ -5497,6 +6392,10 @@ function renderTeam() {
 }
 
 function openTeamUserModal(user = null) {
+  if (isDemoEnvironment() && !user) {
+    announce("O DEMO não permite criar contas reais. Use os perfis fictícios disponíveis no seletor de perfil.");
+    return;
+  }
   if (!hasPermission("users.manage")) return;
   const assignableRoles = teamRoles.filter((role) =>
     (isDeveloper() || role.id !== DEVELOPER_ROLE_ID) && canAssignRole(role)
@@ -5547,7 +6446,11 @@ function openTeamUserModal(user = null) {
 }
 
 function openTeamPasswordModal(user) {
-  if (!hasPermission("users.manage") || user.user_id === (currentAuthUser && currentAuthUser.id)) return;
+  if (isDemoEnvironment()) {
+    announce("O DEMO não possui contas de autenticação para redefinir senhas.");
+    return;
+  }
+  if (!hasPermission("users.manage") || user.user_id === currentProfileUserId()) return;
   const form = elements.teamPasswordForm;
   form.reset();
   form.elements.userId.value = user.user_id;
@@ -5608,15 +6511,23 @@ elements.teamUsersTable.addEventListener("click", (event) => {
     if (!hasPermission("users.delete")) return;
     const user = teamUsers.find((record) => record.user_id === deleteButton.dataset.deleteTeamUser);
     const role = user && (Array.isArray(user.roles) ? user.roles[0] : user.roles);
-    if (!user || !role || role.is_system || user.user_id === (currentAuthUser && currentAuthUser.id)) return;
+    if (!user || !role || role.is_system || user.user_id === currentProfileUserId()) return;
     if (!window.confirm(`Excluir o usuário "${user.full_name}"? Esta ação não pode ser desfeita.`)) return;
     void (async () => {
       deleteButton.disabled = true;
       try {
-        const { data, error } = await supabaseClient.functions.invoke("manage-team", {
-          body: { action: "delete-user", userId: user.user_id },
-        });
-        if (error) throw new Error(await getFunctionErrorMessage(error, data));
+        if (isDemoEnvironment()) {
+          const nextProfiles = demoProfiles.filter((profile) => profile.user_id !== user.user_id);
+          if (!await saveCollection("userProfiles", nextProfiles, "o perfil fictício", { deletedId: user.user_id })) {
+            throw new Error("Não foi possível excluir o perfil fictício.");
+          }
+        } else {
+          if (!isCloudEnvironment()) throw new Error("A exclusão de usuários só está disponível no cloud e no DEMO.");
+          const { data, error } = await supabaseClient.functions.invoke("manage-team", {
+            body: { action: "delete-user", userId: user.user_id },
+          });
+          if (error) throw new Error(await getFunctionErrorMessage(error, data));
+        }
         await loadTeamData();
         announce("Usuário excluído.");
       } catch (error) {
@@ -5638,7 +6549,7 @@ elements.teamUsersTable.addEventListener("click", (event) => {
   const editButton = event.target.closest("[data-edit-team-user]");
   if (!editButton) return;
   const user = teamUsers.find((record) => record.user_id === editButton.dataset.editTeamUser);
-  if (user && user.user_id !== (currentAuthUser && currentAuthUser.id)) openTeamUserModal(user);
+  if (user && user.user_id !== currentProfileUserId()) openTeamUserModal(user);
 });
 elements.teamRolesGrid.addEventListener("click", (event) => {
   const deleteButton = event.target.closest("[data-delete-role]");
@@ -5650,10 +6561,17 @@ elements.teamRolesGrid.addEventListener("click", (event) => {
     void (async () => {
       deleteButton.disabled = true;
       try {
-        const { error } = await supabaseClient.from("roles").delete().eq("id", role.id);
-        if (error) {
-          if (error.code === "23503") throw new Error("Não é possível excluir este cargo enquanto houver usuários vinculados. Atribua outro cargo a essas pessoas e tente novamente.");
-          throw error;
+        if (isDemoEnvironment()) {
+          if (!await saveCollection("roles", teamRoles, "o cargo fictício", { deletedId: role.id })) {
+            throw new Error("Não foi possível excluir o cargo fictício.");
+          }
+        } else {
+          if (!isCloudEnvironment()) throw new Error("A exclusão de cargos só está disponível no cloud e no DEMO.");
+          const { error } = await supabaseClient.from("roles").delete().eq("id", role.id);
+          if (error) {
+            if (error.code === "23503") throw new Error("Não é possível excluir este cargo enquanto houver usuários vinculados. Atribua outro cargo a essas pessoas e tente novamente.");
+            throw error;
+          }
         }
         await loadTeamData();
         announce("Cargo excluído.");
@@ -5677,6 +6595,11 @@ elements.teamUserForm.elements.username.addEventListener("input", (event) => {
 elements.rolePermissions.addEventListener("change", syncRolePermissionDependencies);
 elements.teamUserForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (isDemoEnvironment() && !elements.teamUserForm.elements.userId.value) {
+    announce("O DEMO não cria contas ou novos perfis; altere os perfis fictícios disponíveis.");
+    return;
+  }
+  if (!isDemoEnvironment() && !isCloudEnvironment()) return;
   if (!hasPermission("users.manage")) {
     announce("Seu cargo não permite gerenciar usuários.");
     return;
@@ -5703,8 +6626,26 @@ elements.teamUserForm.addEventListener("submit", async (event) => {
       if (hasPermission("orders.complete_with_exception")) {
         updates.can_complete_orders_with_exception = elements.teamUserExceptionAccess.checked;
       }
-      const { error } = await supabaseClient.from("user_profiles").update(updates).eq("user_id", userId);
-      if (error) throw error;
+      if (isDemoEnvironment()) {
+        const existingProfile = demoProfiles.find((profile) => profile.user_id === userId);
+        if (!existingProfile) throw new Error("O perfil fictício não está mais disponível.");
+        const updatedProfile = {
+          ...existingProfile,
+          role_id: roleId,
+          companies,
+          can_complete_orders_with_exception: hasPermission("orders.complete_with_exception")
+            ? elements.teamUserExceptionAccess.checked
+            : existingProfile.can_complete_orders_with_exception,
+        };
+        const storedProfile = demoProfileForStorage(existingProfile, updatedProfile);
+        if (!await saveCollection("userProfiles", demoProfiles, "o perfil fictício", {
+          record: storedProfile,
+          isUpdate: true,
+        })) throw new Error("Não foi possível atualizar o perfil fictício.");
+      } else {
+        const { error } = await supabaseClient.from("user_profiles").update(updates).eq("user_id", userId);
+        if (error) throw error;
+      }
       announce("Acesso do usuário atualizado.");
     } else {
       const { data, error } = await supabaseClient.functions.invoke("manage-team", {
@@ -5733,6 +6674,7 @@ elements.teamUserForm.addEventListener("submit", async (event) => {
 
 elements.roleForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!isDemoEnvironment() && !isCloudEnvironment()) return;
   if (!hasPermission("roles.manage")) {
     announce("Seu cargo não permite gerenciar cargos.");
     return;
@@ -5786,15 +6728,31 @@ elements.roleForm.addEventListener("submit", async (event) => {
 
   submitButton.disabled = true;
   try {
-    const result = roleId
-      ? await supabaseClient.from("roles").update(roleData).eq("id", roleId).select("id,hierarchy").maybeSingle()
-      : await supabaseClient.from("roles").insert(roleData).select("id,hierarchy").single();
-    if (result.error) throw result.error;
-    if (!result.data) {
-      throw new Error("O banco não atualizou o cargo. Confira se você tem a permissão necessária e se o schema do Supabase está atualizado.");
-    }
-    if (Number(result.data.hierarchy) !== roleData.hierarchy) {
-      throw new Error(`O banco manteve o nível ${result.data.hierarchy} em vez do nível solicitado (${roleData.hierarchy}).`);
+    if (isDemoEnvironment()) {
+      const existingRole = teamRoles.find((role) => role.id === roleId);
+      const updatedRole = {
+        ...(existingRole || {}),
+        ...roleData,
+        id: roleId || currentDataProvider().generateId("role"),
+        is_system: existingRole ? existingRole.is_system === true : false,
+        updatedAt: new Date().toISOString(),
+        ...(existingRole ? {} : { createdAt: new Date().toISOString() }),
+      };
+      if (!await saveCollection("roles", teamRoles, "o cargo fictício", {
+        record: demoRoleForStorage(updatedRole),
+        isUpdate: Boolean(roleId),
+      })) throw new Error("Não foi possível atualizar o cargo fictício.");
+    } else {
+      const result = roleId
+        ? await supabaseClient.from("roles").update(roleData).eq("id", roleId).select("id,hierarchy").maybeSingle()
+        : await supabaseClient.from("roles").insert(roleData).select("id,hierarchy").single();
+      if (result.error) throw result.error;
+      if (!result.data) {
+        throw new Error("O banco não atualizou o cargo. Confira se você tem a permissão necessária e se o schema do Supabase está atualizado.");
+      }
+      if (Number(result.data.hierarchy) !== roleData.hierarchy) {
+        throw new Error(`O banco manteve o nível ${result.data.hierarchy} em vez do nível solicitado (${roleData.hierarchy}).`);
+      }
     }
     closeEntityModal(elements.roleModal, form);
     await loadTeamData();
@@ -5907,6 +6865,9 @@ elements.clientForm.addEventListener("submit", async (event) => {
     phone: String(formData.get("phone")).trim(),
     email: String(formData.get("email")).trim(),
     address: String(formData.get("address")).trim(),
+    ...(isDemoEnvironment()
+      ? { company: existingId ? clients.find((record) => record.id === existingId)?.company || defaultCompany() : defaultCompany() }
+      : {}),
   };
   if (!client.name) {
     announce("Informe o nome do cliente antes de salvar.");
@@ -6114,7 +7075,36 @@ elements.clientTable.addEventListener("click", async (event) => {
     const hasLinkedOrders = nextOrders.some((order, index) => order !== orders[index]);
     const hasLinkedTransactions = nextTransactions.some((transaction, index) => transaction !== financialTransactions[index]);
 
-    if (!cloudMode) {
+    if (isDemoEnvironment()) {
+      const nextDeclarations = financialDeclarations.map((declaration) =>
+        declaration.clientId === client.id ? { ...declaration, clientId: null } : declaration);
+      const nextReceivables = accountsReceivable.map((receivable) =>
+        receivable.clientId === client.id ? { ...receivable, clientId: null } : receivable);
+      try {
+        await persistLocalWorkflowCollections({
+          [CLIENT_STORAGE_KEY]: nextClients,
+          [STORAGE_KEY]: nextOrders,
+          [FINANCE_STORAGE_KEY]: nextTransactions,
+          [FINANCIAL_DECLARATIONS_STORAGE_KEY]: nextDeclarations,
+          [RECEIVABLES_STORAGE_KEY]: nextReceivables,
+        });
+      } catch (error) {
+        console.error("Não foi possível excluir o cliente e atualizar seus vínculos no DEMO.", error);
+        announce(error.message || "Não foi possível excluir o cliente e seus vínculos.");
+        return;
+      }
+      clients = nextClients;
+      orders = nextOrders;
+      financialTransactions = nextTransactions;
+      financialDeclarations = nextDeclarations;
+      accountsReceivable = nextReceivables;
+      renderClients();
+      renderFinance();
+      announce("Cadastro do cliente excluído.");
+      return;
+    }
+
+    if (!isCloudEnvironment()) {
       if (hasLinkedOrders) {
         orders = nextOrders;
         if (!await saveOrders(null)) {
@@ -6140,7 +7130,7 @@ elements.clientTable.addEventListener("click", async (event) => {
       clients = previousClients;
       orders = previousOrders;
       financialTransactions = previousTransactions;
-      if (!cloudMode) {
+      if (!isCloudEnvironment()) {
         let rollbackFailed = false;
         if (hasLinkedOrders && !await saveOrders(null)) rollbackFailed = true;
         if (hasLinkedTransactions
@@ -6153,7 +7143,7 @@ elements.clientTable.addEventListener("click", async (event) => {
       }
       return;
     }
-    if (cloudMode) {
+    if (isCloudEnvironment()) {
       orders = nextOrders;
       financialTransactions = nextTransactions;
     }
@@ -6178,12 +7168,36 @@ elements.catalogGrid.addEventListener("click", async (event) => {
     if (!item || !isDeveloper() || !hasCompanyAccess(item.company)) return;
     if (!window.confirm(`Excluir definitivamente "${item.name}" (${item.id})? O vínculo ao cadastro nas OS poderá ser removido, mas as cópias históricas de nome e valores serão preservadas. Esta ação não pode ser desfeita.`)) return;
     const previousItems = catalogItems;
-    catalogItems = catalogItems.filter((record) => record.id !== item.id);
     deleteButton.disabled = true;
-    if (!await saveCollection(CATALOG_STORAGE_KEY, catalogItems, "o item do catálogo", { deletedId: item.id, verifyDeleted: true })) {
-      catalogItems = previousItems;
-      renderCatalog();
-      return;
+    if (isDemoEnvironment()) {
+      const nextItems = catalogItems.filter((record) => record.id !== item.id);
+      const nextOrders = orders.map((order) => ({
+        ...order,
+        quoteItems: (order.quoteItems || []).map((quoteItem) =>
+          quoteItem.catalogItemId === item.id ? { ...quoteItem, catalogItemId: null } : quoteItem),
+        serviceOrderItems: (order.serviceOrderItems || []).map((orderItem) =>
+          orderItem.catalogItemId === item.id ? { ...orderItem, catalogItemId: null } : orderItem),
+      }));
+      try {
+        await runDemoProviderOperation(() => currentDataProvider().saveCollectionsAtomically({
+          [CATALOG_STORAGE_KEY]: nextItems,
+          [STORAGE_KEY]: nextOrders,
+        }, { companyScope: demoCompanyScope() }));
+        catalogItems = nextItems;
+        orders = nextOrders;
+      } catch (error) {
+        console.error("Não foi possível excluir o item e atualizar os vínculos no DEMO.", error);
+        announce(error.message || "Não foi possível excluir o item do catálogo.");
+        deleteButton.disabled = false;
+        return;
+      }
+    } else {
+      catalogItems = catalogItems.filter((record) => record.id !== item.id);
+      if (!await saveCollection(CATALOG_STORAGE_KEY, catalogItems, "o item do catálogo", { deletedId: item.id, verifyDeleted: true })) {
+        catalogItems = previousItems;
+        renderCatalog();
+        return;
+      }
     }
     renderCatalog();
     announce(`Item "${item.name}" excluído do catálogo.`);

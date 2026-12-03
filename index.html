@@ -18,9 +18,24 @@
     <link rel="apple-touch-icon" href="assets/images/pwa/apple-touch-icon.png" />
     <link rel="stylesheet" href="assets/styles/style.css" />
     <script src="assets/scripts/supabase-config.js" defer></script>
+    <script src="assets/scripts/demo-indexeddb.js" defer></script>
+    <script src="assets/scripts/demo-seed.js" defer></script>
     <script src="assets/scripts/app.js" defer></script>
   </head>
   <body>
+    <section class="initialization-screen" id="initialization-screen" aria-live="polite" aria-busy="true">
+      <div class="initialization-card">
+        <span class="initialization-spinner" aria-hidden="true"></span>
+        <span class="modal-kicker">SISTEMA OPERACIONAL</span>
+        <h1 id="initialization-title">Iniciando o sistema</h1>
+        <p id="initialization-message">Verificando sua sessão...</p>
+        <p class="auth-error" id="initialization-error" role="alert" hidden></p>
+        <button class="button button-secondary auth-retry" id="initialization-retry" type="button" hidden>Tentar novamente</button>
+        <button class="button button-secondary auth-retry" id="enter-demo-startup" type="button" hidden>Acessar ambiente DEMO</button>
+        <button class="button button-secondary auth-retry" id="demo-retry" type="button" hidden>Tentar iniciar o DEMO novamente</button>
+      </div>
+    </section>
+
     <section class="auth-screen" id="auth-screen" hidden>
       <div class="auth-card">
         <img src="assets/images/logosVariants/Logo%20padr%C3%A3o.png" alt="Acegua Security" />
@@ -32,9 +47,9 @@
           <label class="form-field">Senha<input name="password" type="password" autocomplete="current-password" required /></label>
           <button class="button button-primary" type="submit">Entrar</button>
         </form>
+        <button class="button button-secondary auth-install-button" id="enter-demo-auth" type="button">Acessar ambiente DEMO (dados fictícios)</button>
         <button class="button button-secondary auth-install-button" type="button" data-pwa-install>Instalar aplicativo</button>
         <p class="auth-error" id="auth-error" role="alert" hidden></p>
-        <button class="button button-secondary auth-retry" id="auth-retry" type="button" hidden>Tentar novamente</button>
       </div>
     </section>
 
@@ -54,7 +69,7 @@
       </div>
     </section>
 
-    <div class="app-shell" id="app-shell">
+    <div class="app-shell" id="app-shell" hidden>
       <aside class="sidebar" id="sidebar">
         <a class="brand" href="#inicio" aria-label="Acegua Security, início">
           <img
@@ -124,11 +139,15 @@
           <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false">☰</button>
           <div class="breadcrumbs"><span class="breadcrumb-brand">ACEGUA SECURITY</span><span class="crumb-divider">/</span><strong id="current-page-label">CENTRAL</strong></div>
           <div class="topbar-right">
+            <button class="cloud-action" id="enter-demo" type="button" hidden>Entrar no DEMO</button>
+            <select class="demo-profile-select" id="demo-profile-select" aria-label="Perfil fictício do DEMO" hidden></select>
+            <select class="demo-profile-select" id="demo-company-select" aria-label="Empresa fictícia do DEMO" hidden></select>
+            <button class="cloud-action" id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button class="cloud-action" id="export-local-data" type="button" hidden>Baixar cópia</button>
             <button class="cloud-action" id="import-local-data" type="button" hidden>Importar dados</button>
             <button class="cloud-action pwa-install-button" type="button" data-pwa-install>Instalar</button>
             <input id="local-data-file" type="file" accept="application/json,.json" hidden />
-            <span class="demo-label"><span></span><span id="data-mode-label">MODO DEMONSTRAÇÃO</span></span>
+            <span class="demo-label"><span></span><span id="data-mode-label">DADOS NESTE DISPOSITIVO</span></span>
             <button class="cloud-action" id="cloud-sign-out" type="button" hidden>Sair</button>
             <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Ativar tema escuro" aria-pressed="false">
               <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.1A8.4 8.4 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z"/></svg>
@@ -550,7 +569,7 @@
             <button class="team-tab" id="team-roles-tab" type="button" role="tab" aria-selected="false" aria-controls="team-roles-panel" data-team-tab="roles">Cargos e permissões</button>
           </div>
           <section class="panel team-panel" id="team-users-panel" role="tabpanel" aria-labelledby="team-users-tab">
-            <div class="panel-heading"><div><h2>Usuários cadastrados</h2><p>Atribua o cargo e as empresas autorizadas para cada pessoa.</p></div><span class="team-count" id="team-user-count">0 usuários</span></div>
+            <div class="panel-heading"><div><h2>Usuários cadastrados</h2><p>Atribua o cargo e as empresas autorizadas para cada pessoa.</p><p class="form-hint" id="team-demo-user-notice" hidden>Contas reais não podem ser criadas no DEMO. Selecione um dos perfis fictícios disponíveis no topo da tela.</p></div><span class="team-count" id="team-user-count">0 usuários</span></div>
             <div class="team-table-wrap">
               <table class="team-table">
                 <thead><tr><th>USUÁRIO</th><th>CARGO</th><th>EMPRESAS</th><th>EXCEÇÃO OS</th><th><span class="sr-only">Ações</span></th></tr></thead>

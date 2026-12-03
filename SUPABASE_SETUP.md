@@ -41,6 +41,8 @@ Use somente a publishable key/anon key. **Nunca** coloque a `service_role` key, 
 
 Abra o aplicativo por um servidor web (por exemplo, extensão Live Server no VS Code) ou publique os arquivos em uma hospedagem HTTPS estática. Não use `file://` para testar a conexão com a nuvem. Depois, entre com o usuário criado no Supabase.
 
+Na inicialização, o aplicativo verifica primeiro a sessão existente e só abre as áreas protegidas depois de carregar e validar o perfil, as permissões e as empresas autorizadas. Sem uma sessão válida, apresenta o login; se a conexão ou o carregamento falhar, mostra uma opção para tentar novamente. Essa mudança não exige alteração no banco nem migration.
+
 ## Instalar no celular
 
 O sistema pode ser instalado como um PWA (aplicativo web progressivo), com ícone na tela inicial e abertura em janela própria. Ele não é um APK/IPA e não exige publicação em loja. A instalação e o service worker exigem HTTPS; `localhost` também funciona para testes.
@@ -172,7 +174,7 @@ Com o banco vazio, **Importar dados** aceita o arquivo JSON baixado e envia orde
 
 O arquivo de cópia inclui dados de clientes, movimentações financeiras, declarações de encerramento, recebíveis, pagamentos e fotos; mantenha-o em local protegido e remova-o quando não precisar mais dele. A importação inicial para o Supabase ainda não migra declarações, recebíveis ou pagamentos de saldo; o aplicativo interrompe essa importação antes de gravar os demais registros para evitar perder a trilha ou contabilizar valores sem conferência.
 
-Sem URL e chave configuradas, o sistema continua funcionando em modo local, com os dados neste navegador. O acesso em nuvem usa o banco e exige login.
+Sem URL e chave configuradas, o sistema continua funcionando em `legacy-local`, com os dados existentes neste navegador e em `localStorage`. Com as duas configurações, o ambiente é `cloud`, usa o Supabase e exige login; uma configuração incompleta interrompe a inicialização em vez de usar o armazenamento local. A camada de provedores desta etapa centraliza as operações de coleções e ordens já encapsuladas, sem copiar dados entre ambientes. O identificador `demo` ainda não tem provedor disponível, interface de alternância ou armazenamento IndexedDB.
 
 ## Segurança e armazenamento
 
