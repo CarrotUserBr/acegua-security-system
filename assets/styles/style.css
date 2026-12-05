@@ -1280,6 +1280,30 @@ html[data-theme="dark"] .quick-access-icon { border-color: #414b56; color: #ff85
 .finance-note { margin: 0 0 15px; padding: 11px 13px; border: 1px solid #f0d7d8; border-left: 3px solid #c80008; border-radius: 4px; background: #fffafa; color: #6d5556; font-size: 9px; line-height: 1.5; }
 .finance-company-summaries { display: grid; grid-template-columns: repeat(auto-fit,minmax(260px,1fr)); gap: 13px; margin-bottom: 16px; }
 .finance-company-summary { min-width: 0; padding: 16px; border: 1px solid #ececf0; border-radius: 6px; background: #fff; }
+.finance-wallet-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(240px,1fr)); gap: 12px; }
+.finance-wallet-consolidated { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.finance-wallet-consolidated span { padding: 8px 10px; border: 1px solid #e8e9ed; border-radius: 4px; background: #fafafb; color: #555b64; font-size: 9px; font-weight: 700; }
+.finance-wallet-card { min-width: 0; padding: 14px; border: 1px solid #ececf0; border-top: 3px solid var(--wallet-color,#a40a10); border-radius: 6px; background: #fff; }
+.finance-wallet-card.is-archived { opacity: .72; }
+.finance-wallet-card-heading { display: flex; align-items: center; gap: 9px; }
+.finance-wallet-icon { width: 34px; height: 34px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 50%; background: color-mix(in srgb,var(--wallet-color,#a40a10) 13%,white); color: var(--wallet-color,#a40a10); font-size: 11px; font-weight: 800; }
+.finance-wallet-card-heading h3 { margin: 0; color: #252a30; font-size: 11px; }
+.finance-wallet-card-heading div > span,.finance-wallet-meta,.finance-wallet-description { color: #858791; font-size: 8px; }
+.finance-wallet-status { margin-left: auto; padding: 4px 6px; border-radius: 10px; background: #eaf7ef; color: #267c48; font-size: 8px; font-weight: 700; }
+.finance-wallet-card.is-archived .finance-wallet-status { background: #f0f1f3; color: #646a73; }
+.finance-wallet-description { margin: 10px 0 0; }
+.finance-wallet-balance { display: block; margin-top: 14px; color: #252a30; font-family: "Manrope","Segoe UI",sans-serif; font-size: 20px; overflow-wrap: anywhere; }
+.finance-wallet-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 7px; padding-bottom: 10px; }
+.finance-wallet-card .module-row-actions { padding-top: 8px; border-top: 1px solid #ececf0; }
+.finance-current-rate { color: #267c48; font-size: 11px; }
+.finance-exchange-form { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); align-items: end; gap: 10px; }
+.finance-exchange-form .form-field { gap: 4px; font-size: 8px; }
+.finance-exchange-form input,.finance-exchange-form select { min-height: 36px; padding: 0 9px; border: 1px solid #e1e3e7; border-radius: 4px; background: #fff; color: #343840; font-size: 10px; }
+.finance-exchange-form button { min-height: 36px; }
+.finance-rate-history { display: grid; gap: 7px; margin-top: 13px; }
+.finance-rate-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid #ececf0; }
+.finance-rate-row span,.finance-rate-row small { display: grid; gap: 3px; color: #858791; font-size: 8px; }
+.finance-rate-row strong { color: #343840; font-size: 9px; }
 .finance-company-summary-heading { display: flex; align-items: center; gap: 10px; }
 .finance-company-summary-heading h2 { margin: 0; color: #252a30; font-family: "Manrope", "Segoe UI", sans-serif; font-size: 13px; }
 .finance-company-summary-heading p { margin: 3px 0 0; color: #858791; font-size: 8px; }
@@ -1323,11 +1347,37 @@ html[data-theme="dark"] .quick-access-icon { border-color: #414b56; color: #ff85
 .financial-closure-notice { margin: 13px 0 0; color: #747982; font-size: 9px; line-height: 1.5; }
 .financial-review-summary { margin-bottom: 16px; padding: 12px; border: 1px solid #e8e9ed; border-radius: 5px; background: #fafafb; color: #4a4e55; font-size: 9px; line-height: 1.55; white-space: pre-line; }
 .financial-review-rejection { margin-top: 14px; }
+.financial-transfer-filters { flex-wrap: wrap; margin: 0 0 12px; }
+.financial-transfer-preview { display: flex; flex-direction: column; gap: 5px; padding: 12px; border: 1px solid #dcebe1; border-radius: 5px; background: #f5fbf7; color: #53725e; font-size: 9px; }
+.financial-transfer-preview strong { color: #267c48; font-family: "Manrope","Segoe UI",sans-serif; font-size: 18px; }
+.financial-transfer-fx-fields { padding: 12px; border: 1px solid #e8e9ed; border-radius: 5px; }
+.financial-transfer-fx-fields .form-grid { margin-top: 10px; }
+.finance-transfer-status { display: inline-flex; padding: 5px 8px; border-radius: 12px; background: #eaf7ef; color: #267c48; font-size: 8px; font-weight: 700; white-space: nowrap; }
+.finance-transfer-status.is-reversed { background: #fbe9ea; color: #a40a10; }
+.financial-transfer-detail-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 0 0 14px; }
+.financial-transfer-detail-grid > div { min-width: 0; padding: 10px; border: 1px solid #ececf0; border-radius: 4px; }
+.financial-transfer-detail-grid dt { margin-bottom: 5px; color: #858791; font-size: 8px; font-weight: 700; text-transform: uppercase; }
+.financial-transfer-detail-grid dd { margin: 0; color: #343840; font-size: 10px; overflow-wrap: anywhere; }
+.financial-transfer-detail-grid dd small { display: block; margin-top: 4px; color: #858791; font-size: 8px; }
+.financial-transfer-fee-note { margin: 8px 0; line-height: 1.5; }
+.button-danger { min-height: 36px; padding: 0 13px; border: 1px solid #a40a10; border-radius: 4px; background: #a40a10; color: #fff; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; }
+.button-danger:hover { background: #820007; }
 html[data-theme="dark"] .finance-note { border-color: #674346; border-left-color: #ff686d; background: #282126; color: #e0bfc1; }
 html[data-theme="dark"] .finance-filters input,
 html[data-theme="dark"] .finance-filters select { border-color: #414b56; background: #151c23; color: #edf0f3; }
 html[data-theme="dark"] .finance-description { color: #edf0f3; }
 html[data-theme="dark"] .finance-company-summary { border-color: #343e49; background: #1c242d; }
+html[data-theme="dark"] .finance-wallet-card { border-color: #343e49; background: #1c242d; }
+html[data-theme="dark"] .finance-wallet-consolidated span { border-color: #414b56; background: #151c23; color: #d4d9de; }
+html[data-theme="dark"] .finance-wallet-card-heading h3,
+html[data-theme="dark"] .finance-wallet-balance,
+html[data-theme="dark"] .finance-rate-row strong { color: #edf0f3; }
+html[data-theme="dark"] .finance-wallet-card .module-row-actions,
+html[data-theme="dark"] .finance-rate-row { border-color: #414b56; }
+html[data-theme="dark"] .finance-exchange-form input,
+html[data-theme="dark"] .finance-exchange-form select { border-color: #414b56; background: #151c23; color: #edf0f3; }
+html[data-theme="dark"] .finance-wallet-status { background: #20372a; color: #8bd1a2; }
+html[data-theme="dark"] .finance-wallet-card.is-archived .finance-wallet-status { background: #303943; color: #c4cbd3; }
 html[data-theme="dark"] .finance-company-summary-heading h2,
 html[data-theme="dark"] .finance-company-balance,
 html[data-theme="dark"] .finance-company-totals strong { color: #edf0f3; }
@@ -1354,6 +1404,15 @@ html[data-theme="dark"] .finance-review-status.is-approved { background: #20372a
 html[data-theme="dark"] .finance-review-status.is-rejected { background: #3a2529; color: #ff858a; }
 html[data-theme="dark"] .financial-review-summary { border-color: #414b56; background: #151c23; color: #d4d9de; }
 html[data-theme="dark"] .financial-closure-notice { color: #a6adb6; }
+html[data-theme="dark"] .financial-transfer-preview { border-color: #31523d; background: #20372a; color: #abd8b7; }
+html[data-theme="dark"] .financial-transfer-preview strong { color: #8bd1a2; }
+html[data-theme="dark"] .financial-transfer-fx-fields,
+html[data-theme="dark"] .financial-transfer-detail-grid > div { border-color: #414b56; }
+html[data-theme="dark"] .financial-transfer-detail-grid dd { color: #edf0f3; }
+html[data-theme="dark"] .financial-transfer-detail-grid dt,
+html[data-theme="dark"] .financial-transfer-detail-grid dd small { color: #a6adb6; }
+html[data-theme="dark"] .finance-transfer-status { background: #20372a; color: #8bd1a2; }
+html[data-theme="dark"] .finance-transfer-status.is-reversed { background: #3a2529; color: #ff858a; }
 
 @media (max-width: 580px) {
   .finance-company-summaries { grid-template-columns: 1fr; gap: 9px; }
@@ -1361,6 +1420,7 @@ html[data-theme="dark"] .financial-closure-notice { color: #a6adb6; }
   .finance-company-balance { margin-top: 11px; font-size: 20px; }
   .finance-panel-heading { align-items: stretch; }
   .finance-filters { width: 100%; }
+  .financial-transfer-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .finance-filters .form-field { min-width: 0; flex: 1; }
   .finance-filters input,.finance-filters select { width: 100%; min-width: 0; min-height: 40px; }
   .finance-table-wrap { min-height: 0; overflow: visible; }

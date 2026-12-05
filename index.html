@@ -18,6 +18,9 @@
     <link rel="apple-touch-icon" href="assets/images/pwa/apple-touch-icon.png" />
     <link rel="stylesheet" href="assets/styles/style.css" />
     <script src="assets/scripts/supabase-config.js" defer></script>
+    <script src="assets/scripts/accounts-payable-rules.js" defer></script>
+    <script src="assets/scripts/financial-workflows.js" defer></script>
+    <script src="assets/scripts/legacy-storage.js" defer></script>
     <script src="assets/scripts/demo-indexeddb.js" defer></script>
     <script src="assets/scripts/demo-seed.js" defer></script>
     <script src="assets/scripts/app.js" defer></script>
@@ -498,15 +501,265 @@
           </div>
           <section class="finance-company-summaries" aria-label="Resumo mensal separado por empresa">
             <article class="finance-company-summary" data-company-summary="cenoura_tech_solutions">
-              <div class="finance-company-summary-heading"><span class="finance-company-symbol">CT</span><div><h2>Cenoura Tech Solutions</h2><p>Caixa do período</p></div></div>
+              <div class="finance-company-summary-heading"><span class="finance-company-symbol">CT</span><div><h2>Cenoura Tech Solutions</h2><p>Consolidado do período (BRL)</p></div></div>
               <strong class="finance-company-balance" id="finance-cenoura-balance">R$ 0,00</strong>
               <div class="finance-company-totals"><span>Receitas <strong id="finance-cenoura-income">R$ 0,00</strong></span><span>Despesas <strong id="finance-cenoura-expenses">R$ 0,00</strong></span></div>
             </article>
             <article class="finance-company-summary" data-company-summary="acegua_security">
-              <div class="finance-company-summary-heading"><span class="finance-company-symbol finance-company-symbol-acegua">AS</span><div><h2>Acegua Security</h2><p>Caixa do período</p></div></div>
+              <div class="finance-company-summary-heading"><span class="finance-company-symbol finance-company-symbol-acegua">AS</span><div><h2>Acegua Security</h2><p>Consolidado do período (BRL)</p></div></div>
               <strong class="finance-company-balance" id="finance-acegua-balance">R$ 0,00</strong>
               <div class="finance-company-totals"><span>Receitas <strong id="finance-acegua-income">R$ 0,00</strong></span><span>Despesas <strong id="finance-acegua-expenses">R$ 0,00</strong></span></div>
             </article>
+          </section>
+          <section class="panel directory-panel finance-workflow-panel" id="finance-wallets-section">
+            <div class="panel-heading">
+              <div><h2>Carteiras</h2><p>Saldo disponível por carteira, mantendo BRL e UYU separados.</p></div>
+              <button class="button button-secondary" id="new-finance-wallet" type="button">Nova carteira</button>
+            </div>
+            <div class="finance-wallet-consolidated" aria-label="Saldo consolidado em reais">
+              <span id="finance-cenoura-wallet-total">Cenoura Tech Solutions · Total em BRL: —</span>
+              <span id="finance-acegua-wallet-total">Aceguá Security · Total em BRL: —</span>
+            </div>
+            <div class="finance-wallet-grid" id="finance-wallet-list"></div>
+            <p class="module-muted" id="finance-wallets-empty" hidden>Nenhuma carteira cadastrada para as empresas disponíveis.</p>
+            <section class="finance-payment-history" id="finance-wallet-history" hidden aria-labelledby="finance-wallet-history-title">
+              <div class="panel-heading"><div><h3 id="finance-wallet-history-title">Histórico da carteira</h3><p id="finance-wallet-history-description"></p></div><button class="button button-secondary" type="button" id="close-finance-wallet-history">Fechar</button></div>
+              <div class="finance-filters financial-transfer-filters">
+                <label class="form-field">De<input type="date" id="wallet-history-from" /></label>
+                <label class="form-field">Até<input type="date" id="wallet-history-to" /></label>
+                <label class="form-field">Tipo<select id="wallet-history-kind"><option value="all">Todos</option><option value="income">Entradas</option><option value="expense">Saídas</option><option value="transfer">Transferências</option></select></label>
+              </div>
+              <div class="module-table-wrap finance-table-wrap">
+                <table class="module-table finance-table" id="wallet-history-table">
+                  <thead><tr><th>DATA</th><th>TIPO</th><th>DESCRIÇÃO</th><th>VALOR</th><th>ORIGEM</th></tr></thead>
+                  <tbody id="wallet-history-list"></tbody>
+                </table>
+                <p class="module-muted" id="wallet-history-empty" hidden>Nenhuma movimentação encontrada para os filtros selecionados.</p>
+              </div>
+            </section>
+          </section>
+          <section class="panel directory-panel finance-workflow-panel" id="financial-reconciliation-section" hidden>
+            <div class="panel-heading"><div><h2>Conciliação por carteira</h2><p>Compare o extrato com as movimentações registradas. Diferenças e ajustes ficam auditados; nenhum lançamento artificial é criado.</p></div></div>
+            <div class="form-grid finance-filter-grid">
+              <label class="form-field">Empresa<select id="reconciliation-company"></select></label>
+              <label class="form-field">Carteira<select id="reconciliation-wallet"></select></label>
+              <label class="form-field">Início do período<input id="reconciliation-from" type="date" required /></label>
+              <label class="form-field">Fim do período<input id="reconciliation-to" type="date" required /></label>
+              <label class="form-field">Saldo inicial informado<input id="reconciliation-opening" type="number" step="0.01" required /></label>
+              <label class="form-field">Saldo final informado<input id="reconciliation-closing" type="number" step="0.01" required /></label>
+            </div>
+            <div class="finance-reconciliation-summary" id="reconciliation-summary" aria-live="polite"></div>
+            <h3>Movimentações do período</h3>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table"><thead><tr><th>CONCILIADA</th><th>DATA</th><th>TIPO</th><th>DESCRIÇÃO</th><th>VALOR</th></tr></thead><tbody id="reconciliation-movements"></tbody></table>
+              <p class="module-muted" id="reconciliation-empty" hidden>Nenhuma movimentação na carteira neste período.</p>
+            </div>
+            <div class="form-grid finance-filter-grid">
+              <label class="form-field">Ajuste documentado (não altera o saldo)<input id="reconciliation-adjustment-amount" type="number" step="0.01" value="0" /></label>
+              <label class="form-field">Justificativa do ajuste<textarea id="reconciliation-adjustment-reason" minlength="10" maxlength="500"></textarea></label>
+            </div>
+            <p class="form-hint" id="reconciliation-status-note"></p>
+            <div class="form-actions">
+              <button class="button button-secondary" type="button" id="save-reconciliation">Salvar conciliação</button>
+              <button class="button button-primary" type="button" id="finalize-reconciliation">Concluir conciliação</button>
+              <button class="button button-secondary" type="button" id="reopen-reconciliation" hidden>Reabrir selecionada</button>
+            </div>
+            <label class="form-field">Motivo para reabrir<textarea id="reconciliation-reopen-reason" minlength="10" maxlength="500"></textarea></label>
+            <h3>Histórico de conciliações</h3>
+            <div id="reconciliation-history"></div>
+          </section>
+          <section class="panel directory-panel finance-workflow-panel" id="financial-period-closing-section" hidden>
+            <div class="panel-heading"><div><h2>Fechamento mensal</h2><p>Salva um snapshot por empresa, preservando moedas originais, saldos por carteira e cotações usadas.</p></div></div>
+            <div class="form-grid finance-filter-grid">
+              <label class="form-field">Empresa<select id="period-close-company"></select></label>
+              <label class="form-field">Competência<input id="period-close-month" type="month" required /></label>
+            </div>
+            <div id="period-close-preview" class="finance-reconciliation-summary"></div>
+            <div class="form-actions"><button class="button button-primary" type="button" id="close-financial-period">Fechar competência</button></div>
+            <div class="form-grid finance-filter-grid">
+              <label class="form-field">Justificativa para reabertura<textarea id="period-reopen-reason" minlength="10" maxlength="500"></textarea></label>
+            </div>
+            <h3>Histórico de fechamentos e reaberturas</h3>
+            <div id="period-closures-history"></div>
+          </section>
+          <section class="panel directory-panel finance-workflow-panel" id="financial-reports-section" hidden>
+            <div class="panel-heading"><div><h2>Relatórios financeiros</h2><p>Valores são agrupados por moeda; conversões para BRL usam o snapshot de cada lançamento.</p></div><button class="button button-secondary" type="button" id="export-financial-report">Exportar CSV</button></div>
+            <div class="form-grid finance-filter-grid">
+              <label class="form-field">De<input id="report-from" type="date" /></label>
+              <label class="form-field">Até<input id="report-to" type="date" /></label>
+              <label class="form-field">Empresa<select id="report-company"></select></label>
+              <label class="form-field">Carteira<select id="report-wallet"></select></label>
+              <label class="form-field">Moeda<select id="report-currency"><option value="todas">Todas</option><option value="BRL">BRL</option><option value="UYU">UYU</option></select></label>
+              <label class="form-field">Comparar de<input id="report-compare-from" type="date" /></label>
+              <label class="form-field">Comparar até<input id="report-compare-to" type="date" /></label>
+            </div>
+            <p class="form-hint" id="financial-report-notice" aria-live="polite"></p>
+            <h3>Receitas, despesas e resultado por empresa/moeda</h3><div id="financial-report-totals"></div>
+            <h3>Despesas e receitas por categoria</h3><div id="financial-report-categories"></div>
+            <h3>Movimentações por carteira</h3><div id="financial-report-wallet-movements"></div>
+            <h3>Saldos atuais por carteira</h3><div id="financial-report-wallets"></div>
+            <h3>Tarifas e custos financeiros</h3><div id="financial-report-fees"></div>
+            <h3>Contas pendentes por vencimento</h3><div id="financial-report-forecasts"></div>
+            <h3>Transferências e estornos internos (fora do resultado operacional)</h3><div id="financial-report-transfers"></div>
+            <h3>Comparativo de períodos</h3><div id="financial-report-comparison"></div>
+          </section>
+          <section class="panel directory-panel finance-workflow-panel" id="cash-flow-section" hidden>
+            <div class="panel-heading"><div><h2>Fluxo de caixa</h2><p>Realizado e previsto por empresa e moeda. Transferências internas aparecem separadamente.</p></div></div>
+            <div class="finance-filters financial-transfer-filters">
+              <label class="form-field">De<input id="cash-flow-from" type="date" /></label>
+              <label class="form-field">Até<input id="cash-flow-to" type="date" /></label>
+              <label class="form-field">Empresa<select id="cash-flow-company"><option value="todas">Todas</option><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Aceguá Security</option></select></label>
+              <label class="form-field">Carteira<select id="cash-flow-wallet"><option value="todas">Todas</option></select></label>
+              <label class="form-field">Moeda<select id="cash-flow-currency"><option value="todas">Todas</option><option value="BRL">BRL</option><option value="UYU">UYU</option></select></label>
+            </div>
+            <p class="form-hint" id="cash-flow-notice"></p>
+            <h3>Realizado · lançamentos do período</h3>
+            <div id="cash-flow-totals"></div>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table"><thead><tr><th>DATA</th><th>EMPRESA</th><th>TIPO</th><th>DESCRIÇÃO</th><th>CARTEIRA</th><th>VALOR</th></tr></thead><tbody id="cash-flow-realized"></tbody></table>
+              <p class="module-muted" id="cash-flow-realized-empty" hidden>Nenhum lançamento no período.</p>
+            </div>
+            <h3>Previsto · saldos atualmente em aberto, por vencimento</h3>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table"><thead><tr><th>VENCIMENTO</th><th>EMPRESA</th><th>TIPO</th><th>DESCRIÇÃO</th><th>VALOR</th></tr></thead><tbody id="cash-flow-forecast"></tbody></table>
+              <p class="module-muted" id="cash-flow-forecast-empty" hidden>Nenhuma previsão disponível para os filtros.</p>
+            </div>
+            <h3>Transferências internas do período</h3>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table"><thead><tr><th>DATA</th><th>EMPRESA</th><th>ORIGEM</th><th>DESTINO</th><th>TIPO</th></tr></thead><tbody id="cash-flow-transfers"></tbody></table>
+              <p class="module-muted" id="cash-flow-transfers-empty" hidden>Nenhuma transferência no período.</p>
+            </div>
+          </section>
+          <section class="panel directory-panel finance-workflow-panel" id="finance-exchange-section">
+            <div class="panel-heading">
+              <div><h2>Câmbio manual</h2><p>A cotação sempre indica quantos pesos uruguaios equivalem a 1 real.</p></div>
+              <strong class="finance-current-rate" id="finance-current-rate">Cotação não configurada</strong>
+            </div>
+            <form id="finance-exchange-rate-form" class="finance-exchange-form">
+              <label class="form-field">Moeda de origem<input type="text" value="BRL — Real brasileiro" readonly /></label>
+              <label class="form-field">Moeda de destino<input type="text" value="UYU — Peso uruguaio" readonly /></label>
+              <label class="form-field">Empresa<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Aceguá Security</option></select></label>
+              <label class="form-field">Pesos por real (1 BRL = X UYU)<input name="rate" type="number" min="0.000001" max="99999999.999999" step="0.000001" required /></label>
+              <label class="form-field">Vigência<input name="effectiveAt" type="date" required /></label>
+              <button class="button button-secondary" type="submit">Registrar cotação</button>
+            </form>
+            <div class="finance-rate-history" id="finance-rate-history"></div>
+          </section>
+          <section class="panel directory-panel finance-workflow-panel" id="financial-transfers-section">
+            <div class="panel-heading">
+              <div><h2>Transferências entre carteiras</h2><p>Movimente valores entre carteiras da mesma empresa sem contabilizar o principal como receita ou despesa.</p></div>
+              <button class="button button-primary" id="new-financial-transfer" type="button">Nova transferência</button>
+            </div>
+            <div class="finance-filters financial-transfer-filters">
+              <label class="form-field">De<input id="financial-transfer-from-filter" type="date" /></label>
+              <label class="form-field">Até<input id="financial-transfer-to-filter" type="date" /></label>
+              <label class="form-field">Empresa<select id="financial-transfer-company-filter"><option value="todas">Todas</option><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Aceguá Security</option></select></label>
+              <label class="form-field">Carteira<select id="financial-transfer-wallet-filter"><option value="todas">Todas</option></select></label>
+              <label class="form-field">Moeda<select id="financial-transfer-currency-filter"><option value="todas">Todas</option><option value="BRL">BRL</option><option value="UYU">UYU</option></select></label>
+            </div>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table" id="financial-transfers-table">
+                <thead><tr><th>DATA / RESPONSÁVEL</th><th>EMPRESA</th><th>SAIU DA ORIGEM</th><th>ENTROU NO DESTINO</th><th>CÂMBIO / TARIFA</th><th>SITUAÇÃO</th><th><span class="sr-only">Ações</span></th></tr></thead>
+                <tbody id="financial-transfers-list"></tbody>
+              </table>
+              <div class="empty-state" id="financial-transfers-empty" hidden><strong>Nenhuma transferência encontrada</strong><p>As transferências da empresa aparecerão neste histórico.</p></div>
+            </div>
+          </section>
+          <section class="panel directory-panel finance-workflow-panel" id="demo-payables-section" hidden>
+            <div class="panel-heading"><div><h2>Contas a pagar</h2><p>Contas previstas, pagamentos, tarifas e histórico por empresa e carteira.</p></div><button class="button button-secondary" type="button" id="demo-payable-new">Nova conta</button></div>
+            <form id="demo-payable-form" hidden>
+              <h3 id="demo-payable-form-title">Nova conta</h3>
+              <input name="payableId" type="hidden" />
+              <div class="form-grid">
+                <label class="form-field">Empresa<select name="company" required></select></label>
+                <label class="form-field">Descrição<input name="description" maxlength="200" required /></label>
+                <label class="form-field">Categoria<input name="category" maxlength="100" required /></label>
+                <label class="form-field">Fornecedor (cliente cadastrado)<select name="supplierId"><option value="">Sem fornecedor</option></select></label>
+                <label class="form-field">Moeda<select name="currency"><option value="BRL">BRL</option><option value="UYU">UYU</option></select></label>
+                <label class="form-field">Valor original<input name="amount" type="number" min="0.01" step="0.01" max="9999999999.99" required /></label>
+                <label class="form-field">Emissão<input name="issueDate" type="date" required /></label>
+                <label class="form-field">Vencimento<input name="dueDate" type="date" required /></label>
+                <label class="form-field" id="demo-payable-recurrence-field">Recorrência<select name="frequency"><option value="">Não repetir</option><option value="weekly">Semanal</option><option value="monthly">Mensal</option><option value="yearly">Anual</option></select></label>
+                <label class="form-field" id="demo-payable-recurrence-end-field">Fim da recorrência (opcional)<input name="recurrenceEnd" type="date" /></label>
+                <label class="form-field">Documento<input name="documentNumber" maxlength="100" /></label>
+                <label class="form-field form-full">Observações<textarea name="notes" maxlength="500"></textarea></label>
+              </div>
+              <div class="form-actions"><button class="button button-secondary" type="button" id="demo-payable-cancel">Cancelar</button><button class="button button-primary" type="submit">Cadastrar conta</button></div>
+            </form>
+            <div class="form-grid finance-filter-grid">
+              <label class="form-field">Vencimento desde<input id="payable-filter-from" type="date" /></label>
+              <label class="form-field">Vencimento até<input id="payable-filter-to" type="date" /></label>
+              <label class="form-field">Empresa<select id="payable-filter-company"><option value="todas">Todas</option></select></label>
+              <label class="form-field">Situação<select id="payable-filter-status"><option value="todos">Todas</option><option value="pending">Pendente</option><option value="partial">Parcial</option><option value="paid">Paga</option><option value="overdue">Vencida</option><option value="cancelled">Cancelada</option></select></label>
+              <label class="form-field">Fornecedor<select id="payable-filter-supplier"><option value="todos">Todos</option></select></label>
+              <label class="form-field">Carteira<select id="payable-filter-wallet"><option value="todas">Todas</option></select></label>
+              <label class="form-field">Moeda<select id="payable-filter-currency"><option value="todas">Todas</option><option value="BRL">BRL</option><option value="UYU">UYU</option></select></label>
+            </div>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table"><thead><tr><th>VENCIMENTO</th><th>DESCRIÇÃO</th><th>EMPRESA</th><th>VALOR</th><th>SALDO</th><th>SITUAÇÃO</th><th>AÇÕES</th></tr></thead><tbody id="demo-payable-list"></tbody></table>
+              <p class="module-muted" id="demo-payable-empty">Nenhuma conta cadastrada.</p>
+            </div>
+            <section id="demo-recurrences-section">
+              <h3>Recorrências</h3>
+              <p class="form-hint">O vencimento é a data inicial. Gere explicitamente as ocorrências desejadas; nenhuma é paga automaticamente. Alterações na conta gerada não alteram a série.</p>
+              <div id="demo-recurrences-list"></div>
+              <form id="demo-recurrence-action-form" hidden>
+                <h4 id="demo-recurrence-action-title"></h4>
+                <input name="recurrenceId" type="hidden" /><input name="action" type="hidden" />
+                <label class="form-field" id="demo-recurrence-through-field">Gerar até<input name="throughDate" type="date" /></label>
+                <label class="form-field" id="demo-recurrence-reason-field">Justificativa<textarea name="reason" minlength="10" maxlength="500"></textarea></label>
+                <div class="form-actions"><button class="button button-secondary" type="button" id="demo-recurrence-action-close">Voltar</button><button class="button button-primary" type="submit">Confirmar</button></div>
+              </form>
+              <form id="demo-recurrence-edit-form" class="finance-workflow-form" hidden>
+                <h4 id="demo-recurrence-edit-title">Editar ocorrências futuras</h4>
+                <input name="recurrenceId" type="hidden" /><input name="scope" type="hidden" />
+                <div class="form-grid">
+                  <label class="form-field">Descrição<input name="description" maxlength="200" required /></label>
+                  <label class="form-field">Categoria<input name="category" maxlength="100" required /></label>
+                  <label class="form-field">Valor<input name="amount" type="number" min="0.01" step="0.01" max="9999999999.99" required /></label>
+                  <label class="form-field">Fornecedor<select name="supplierId"><option value="">Sem fornecedor</option></select></label>
+                  <label class="form-field">Documento<input name="documentNumber" maxlength="100" /></label>
+                  <label class="form-field form-full">Observações<textarea name="notes" maxlength="500"></textarea></label>
+                </div>
+                <p class="form-hint">Somente contas futuras pendentes são alteradas. Pagamentos e ocorrências anteriores permanecem intactos.</p>
+                <div class="form-actions"><button class="button button-secondary" type="button" id="demo-recurrence-edit-close">Voltar</button><button class="button button-primary" type="submit">Salvar alterações</button></div>
+              </form>
+            </section>
+            <form id="demo-payable-payment-form" hidden>
+              <h3>Registrar pagamento</h3><p id="demo-payable-payment-description"></p>
+              <input name="payableId" type="hidden" /><input name="requestId" type="hidden" />
+              <div class="form-grid">
+                <label class="form-field">Carteira<select name="walletId" required></select></label>
+                <label class="form-field">Principal na moeda da conta<input name="principal" type="number" min="0.01" step="0.01" required /></label>
+                <label class="form-field">Juros / multa na moeda da conta<input name="interest" type="number" min="0" step="0.01" value="0" required /></label>
+                <label class="form-field">Desconto na moeda da conta<input name="discount" type="number" min="0" step="0.01" value="0" required /></label>
+                <label class="form-field">Tarifa na moeda da carteira<input name="fee" type="number" min="0" step="0.01" value="0" required /></label>
+                <label class="form-field">Data<input name="paymentDate" type="date" required /></label>
+                <label class="form-field">Forma<input name="paymentMethod" maxlength="100" required /></label>
+                <label class="form-field">Justificativa da conversão<textarea name="conversionReason" maxlength="500"></textarea></label>
+                <label class="form-field form-full">Observações<textarea name="notes" maxlength="500"></textarea></label>
+              </div>
+              <p class="form-hint">Conversões usam a cotação vigente na data e exigem justificativa de pelo menos 10 caracteres.</p>
+              <div class="form-actions"><button class="button button-secondary" type="button" id="demo-payable-payment-cancel">Cancelar</button><button class="button button-primary" type="submit">Confirmar pagamento</button></div>
+            </form>
+            <div id="demo-payable-history"></div>
+            <form id="demo-payable-cancellation-form" hidden>
+              <h3>Cancelar saldo pendente</h3>
+              <p class="form-hint">O histórico de pagamentos e os lançamentos da carteira serão preservados.</p>
+              <input name="payableId" type="hidden" />
+              <label class="form-field">Justificativa<textarea name="reason" minlength="10" maxlength="500" required></textarea></label>
+              <div class="form-actions"><button class="button button-secondary" type="button" id="demo-payable-cancellation-close">Voltar</button><button class="button button-primary" type="submit">Confirmar cancelamento</button></div>
+            </form>
+            <form id="demo-payable-reversal-form" hidden>
+              <h3>Estornar pagamento</h3>
+              <p class="form-hint">O valor pago retorna à carteira e o saldo da conta é restaurado. A tarifa já cobrada permanece como despesa.</p>
+              <input name="paymentId" type="hidden" /><input name="requestId" type="hidden" />
+              <div class="form-grid">
+                <label class="form-field">Data do estorno<input name="reversalDate" type="date" required /></label>
+                <label class="form-field form-full">Justificativa<textarea name="reason" minlength="10" maxlength="500" required></textarea></label>
+              </div>
+              <div class="form-actions"><button class="button button-secondary" type="button" id="demo-payable-reversal-cancel">Cancelar</button><button class="button button-primary" type="submit">Confirmar estorno</button></div>
+            </form>
           </section>
           <section class="finance-note" role="note">Declarações aguardando conferência não entram no caixa. Receitas são contabilizadas somente após confirmação financeira.</section>
           <section class="panel directory-panel finance-workflow-panel" id="financial-declarations-section">
@@ -532,7 +785,7 @@
               <h3>Pagamentos registrados</h3>
               <div class="module-table-wrap finance-table-wrap">
                 <table class="module-table finance-table" id="receivable-payments-table">
-                  <thead><tr><th>DATA</th><th>ORDEM</th><th>EMPRESA</th><th>FORMA</th><th>RESPONSÁVEL</th><th>VALOR</th></tr></thead>
+                  <thead><tr><th>DATA</th><th>ORDEM</th><th>EMPRESA</th><th>CARTEIRA</th><th>FORMA</th><th>RESPONSÁVEL</th><th>VALOR</th></tr></thead>
                   <tbody id="receivable-payments-list"></tbody>
                 </table>
                 <div class="empty-state" id="receivable-payments-empty" hidden><strong>Nenhum pagamento futuro registrado</strong><p>Os pagamentos lançados para os saldos aparecerão aqui.</p></div>
@@ -760,6 +1013,7 @@
             <label class="form-field">Situação financeira<select name="status" required><option value="">Selecione</option><option value="paid_in_full">Pagamento integral</option><option value="partially_paid">Pagamento parcial</option><option value="unpaid">Pagamento não realizado</option></select></label>
             <label class="form-field">Valor recebido (R$)<input name="receivedAmount" type="number" min="0" step="0.01" required /></label>
             <label class="form-field">Saldo pendente (R$)<input name="balanceAmount" type="number" readonly /></label>
+            <label class="form-field form-full" id="financial-closure-wallet-field">Carteira do recebimento (BRL)<select name="walletId"></select></label>
             <label class="form-field">Data do recebimento<input name="receivedDate" type="date" /></label>
             <label class="form-field">Forma de pagamento<input name="paymentMethod" type="text" maxlength="60" placeholder="Pix, dinheiro, cartão..." /></label>
             <label class="form-field">Previsão para quitar o saldo<input name="dueDate" type="date" /></label>
@@ -824,13 +1078,79 @@
             <label class="form-field">Data<input name="date" type="date" required /></label>
             <label class="form-field form-full">Descrição<input name="description" type="text" placeholder="Ex.: Instalação de câmeras" required maxlength="120" /></label>
             <label class="form-field">Categoria<input name="category" type="text" placeholder="Ex.: Serviço ou material" required maxlength="60" /></label>
-            <label class="form-field">Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" placeholder="0,00" required /></label>
+            <label class="form-field">Carteira<select name="walletId" id="finance-wallet-select"></select></label>
+            <label class="form-field">Moeda<input id="finance-transaction-currency" type="text" value="BRL" readonly /></label>
+            <label class="form-field">Valor<input name="amount" type="number" min="0.01" step="0.01" placeholder="0,00" required /></label>
             <label class="form-field form-full">Empresa<select name="company" id="finance-company-select" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security" selected>Acegua Security</option></select><small class="form-hint">Ao vincular uma ordem, a empresa dela será usada automaticamente.</small></label>
             <label class="form-field form-full" id="finance-order-field">Ordem de serviço vinculada (opcional)<select name="serviceOrderId" id="finance-order-select"><option value="">Não vincular</option></select></label>
             <label class="form-field form-full" data-client-link-field hidden>Cliente vinculado (opcional)<select name="clientId" id="finance-client-select" data-client-selector><option value="">Não vincular</option></select></label>
           </div>
           <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar movimentação</button></div>
         </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="finance-wallet-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="finance-wallet-modal-title">
+        <div class="modal-heading"><div><span class="modal-kicker">CARTEIRA FINANCEIRA</span><h2 id="finance-wallet-modal-title">Nova carteira</h2><p>O saldo inicial fica preservado como referência histórica.</p></div><button class="modal-close" type="button" data-close-wallet-modal aria-label="Fechar">×</button></div>
+        <form id="finance-wallet-form">
+          <input name="id" type="hidden" />
+          <div class="form-grid">
+            <label class="form-field form-full">Nome<input name="name" type="text" maxlength="80" required /></label>
+            <label class="form-field">Empresa<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Aceguá Security</option></select></label>
+            <label class="form-field">Moeda<select name="currency" required><option value="BRL">BRL — Real brasileiro</option><option value="UYU">UYU — Peso uruguaio</option></select></label>
+            <label class="form-field">Tipo (opcional)<input name="kind" type="text" maxlength="40" /></label>
+            <label class="form-field">Ícone<input name="icon" type="text" maxlength="8" placeholder="Ex.: 💳" /></label>
+            <label class="form-field">Cor<input name="color" type="color" value="#a40a10" /></label>
+            <label class="form-field">Saldo inicial<input name="openingBalance" type="number" step="0.01" required value="0" /></label>
+            <label class="form-field">Data do saldo inicial<input name="openingDate" type="date" required /></label>
+            <label class="form-field form-full">Descrição (opcional)<input name="description" type="text" maxlength="200" /></label>
+          </div>
+          <div class="form-actions"><button class="button button-secondary" type="button" data-close-wallet-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar carteira</button></div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="financial-transfer-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="financial-transfer-modal-title">
+        <div class="modal-heading"><div><span class="modal-kicker">MOVIMENTAÇÃO INTERNA</span><h2 id="financial-transfer-modal-title">Nova transferência</h2><p>O valor principal não é receita nem despesa. Confira com atenção o débito e o crédito.</p></div><button class="modal-close" type="button" data-close-financial-transfer aria-label="Fechar">×</button></div>
+        <form id="financial-transfer-form">
+          <input name="requestId" type="hidden" />
+          <div class="form-grid">
+            <label class="form-field form-full">Empresa<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Aceguá Security</option></select></label>
+            <label class="form-field">Carteira de origem<select name="sourceWalletId" required></select></label>
+            <label class="form-field">Carteira de destino<select name="destinationWalletId" required></select></label>
+            <label class="form-field">Moeda de origem<input name="sourceCurrency" type="text" readonly /></label>
+            <label class="form-field">Moeda de destino<input name="destinationCurrency" type="text" readonly /></label>
+            <label class="form-field">Valor retirado<input name="sourceAmount" type="number" min="0.01" step="0.01" placeholder="0,00" required /></label>
+            <label class="form-field">Tarifa da origem<input name="feeAmount" type="number" min="0" step="0.01" value="0.00" required /></label>
+            <div class="financial-transfer-preview form-full" aria-live="polite">
+              <span>Total debitado da origem</span><strong id="financial-transfer-source-preview">—</strong>
+              <span>Valor recebido no destino</span><strong id="financial-transfer-destination-preview">—</strong>
+            </div>
+            <div class="form-field form-full financial-transfer-fx-fields" id="financial-transfer-fx-fields" hidden>
+              <label class="permission-option"><input name="manualFxRate" type="checkbox" /><span>Ajustar manualmente a cotação (exige permissão financeira)</span></label>
+              <div class="form-grid">
+                <label class="form-field">Cotação aplicada (1 BRL = X UYU)<input name="fxRate" type="number" min="0.000001" step="0.000001" /></label>
+                <label class="form-field form-full" id="financial-transfer-fx-reason-field" hidden>Justificativa do ajuste (mínimo 10 caracteres)<textarea name="fxOverrideReason" rows="2" minlength="10" maxlength="500"></textarea></label>
+              </div>
+              <small class="form-hint" id="financial-transfer-rate-hint"></small>
+            </div>
+            <label class="form-field">Data e hora<input name="transferredAt" type="datetime-local" required /></label>
+            <label class="form-field form-full">Descrição ou justificativa<input name="description" type="text" maxlength="500" required /></label>
+          </div>
+          <div class="form-actions"><button class="button button-secondary" type="button" data-close-financial-transfer>Cancelar</button><button class="button button-primary" type="submit">Confirmar transferência</button></div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="financial-transfer-detail-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="financial-transfer-detail-title">
+        <div class="modal-heading"><div><span class="modal-kicker">HISTÓRICO IMUTÁVEL</span><h2 id="financial-transfer-detail-title">Detalhe da transferência</h2><p>O histórico original é preservado. Cancelamentos geram um lançamento compensatório auditável.</p></div><button class="modal-close" type="button" data-close-financial-transfer-detail aria-label="Fechar">×</button></div>
+        <div id="financial-transfer-detail" class="financial-transfer-detail"></div>
+        <label class="form-field" id="financial-transfer-reversal-field" hidden>Motivo do estorno (mínimo 10 caracteres)<textarea id="financial-transfer-reversal-reason" rows="3" minlength="10" maxlength="500"></textarea></label>
+        <p class="form-hint financial-transfer-fee-note">Tarifas já cobradas permanecem como despesas financeiras e não são reembolsadas pelo estorno.</p>
+        <div class="form-actions"><button class="button button-secondary" type="button" data-close-financial-transfer-detail>Fechar</button><button class="button button-danger" id="reverse-financial-transfer" type="button" hidden>Estornar transferência</button></div>
       </section>
     </div>
 
@@ -843,6 +1163,7 @@
           <div id="financial-review-approval-fields" class="form-grid">
             <label class="form-field">Valor confirmado como recebido (R$)<input name="confirmedReceivedAmount" type="number" min="0" step="0.01" required /></label>
             <label class="form-field">Saldo confirmado (R$)<input name="confirmedBalanceAmount" type="number" readonly /></label>
+            <label class="form-field">Carteira do recebimento<select name="walletId"></select></label>
             <label class="form-field">Data confirmada<input name="confirmedReceivedDate" type="date" /></label>
             <label class="form-field">Forma de pagamento confirmada<input name="confirmedPaymentMethod" type="text" maxlength="60" /></label>
             <label class="form-field form-full">Data prevista para quitar o saldo<input name="confirmedDueDate" type="date" /></label>
@@ -867,6 +1188,7 @@
           <input name="requestId" type="hidden" />
           <label class="form-field">Valor recebido (R$)<input name="amount" type="number" min="0.01" step="0.01" required /></label>
           <div class="form-grid">
+            <label class="form-field form-full">Carteira de recebimento (BRL)<select name="walletId" required></select></label>
             <label class="form-field">Data do recebimento<input name="paymentDate" type="date" required /></label>
             <label class="form-field">Forma de pagamento<input name="paymentMethod" type="text" maxlength="60" required /></label>
             <label class="form-field form-full">Observações<textarea name="notes" rows="2" maxlength="1000"></textarea></label>

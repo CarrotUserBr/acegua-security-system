@@ -1,0 +1,200 @@
+(function initializeFinancialWorkflows(global) {
+  "use strict";
+
+  function cents(value) {
+    const amount = Number(value);
+    if (!Number.isFinite(amount)) throw new TypeError("Valor financeiro inválido.");
+    return Math.round(amount * 100);
+  }
+
+  function validDate(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ""))) return false;
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }
+
+  function walletMovements(wallet, data, from, to) {
+    if (!wallet || !validDate(from) || !validDate(to) || from > to) {
+      throw new TypeError("Carteira ou período de conciliação inválido.");
+    }
+    const movements = [];
+    (data.transactions || []).forEach((entry) => {
+      if (entry.company !== wallet.company || entry.walletId !== wallet.id || !validDate(entry.date)
+        || entry.date < wallet.openingDate || entry.date < from || entry.date > to) return;
+      const isReversal = Boolean(entry.payableReversalOf);
+      const sign = entry.kind === "receita" ? 1 : -1;
+      movements.push({
+        id: `transaction:${entry.id}`,
+        date: entry.date,
+        description: entry.description || "Movimentação financeira",
+        amount: cents(entry.amount) * sign,
+        currency: entry.currency || wallet.currency,
+        type: isReversal ? "Estorno de despesa" : entry.financialTransferId || entry.payableFee
+          ? "Tarifa de transferência" : entry.kind === "receita" ? "Receita" : "Despesa",
+        sourceId: entry.id,
+      });
+    });
+    (data.transfers || []).forEach((entry) => {
+      if (entry.company !== wallet.company || !["completed", "reversed"].includes(entry.status)
+        || !validDate(entry.transferDate) || entry.transferDate < wallet.openingDate
+        || entry.transferDate < from || entry.transferDate > to) return;
+      if (entry.sourceWalletId === wallet.id) movements.push({
+        id: `transfer:${entry.id}:source`,
+        date: entry.transferDate,
+        description: `${entry.transferType === "reversal" ? "Estorno de transferência" : "Transferência enviada"} · ${entry.description || entry.id}`,
+        amount: -cents(entry.sourceAmount),
+        currency: entry.sourceCurrency,
+        type: entry.transferType === "reversal" ? "Estorno de transferência" : "Transferência enviada",
+        sourceId: entry.id,
+      });
+      if (entry.destinationWalletId === wallet.id) movements.push({
+        id: `transfer:${entry.id}:destination`,
+        date: entry.transferDate,
+        description: `${entry.transferType === "reversal" ? "Estorno de transferência" : "Transferência recebida"} · ${entry.description || entry.id}`,
+        amount: cents(entry.destinationAmount),
+        currency: entry.destinationCurrency,
+        type: entry.transferType === "reversal" ? "Estorno de transferência" : "Transferência recebida",
+        sourceId: entry.id,
+      });
+    });
+    return movements.sort((left, right) => left.date.localeCompare(right.date)
+      || left.id.localeCompare(right.id));
+  }
+
+  function walletBalanceAt(wallet, date, data) {
+    if (!wallet || !validDate(date) || !validDate(wallet.openingDate)) {
+      throw new TypeError("Carteira ou data de saldo inválida.");
+    }
+    if (date < wallet.openingDate) return 0;
+    const opening = cents(wallet.openingBalance || 0);
+    const movements = walletMovements(wallet, data, wallet.openingDate, date);
+    return opening + movements.reduce((total, entry) => total + entry.amount, 0);
+  }
+
+  function reconcile(wallet, input, data) {
+    if (!input || !validDate(input.periodStart) || !validDate(input.periodEnd)
+      || input.periodStart > input.periodEnd) {
+      throw new TypeError("Período de conciliação inválido.");
+    }
+    const movements = walletMovements(wallet, data, input.periodStart, input.periodEnd);
+    const previousDate = new Date(`${input.periodStart}T00:00:00.000Z`);
+    previousDate.setUTCDate(previousDate.getUTCDate() - 1);
+    const openingDate = previousDate.toISOString().slice(0, 10);
+    const calculatedOpening = openingDate < wallet.openingDate
+      ? 0
+      : walletBalanceAt(wallet, openingDate, data);
+    const calculatedClosing = walletBalanceAt(wallet, input.periodEnd, data);
+    const matched = new Set(Array.isArray(input.matchedMovementIds) ? input.matchedMovementIds : []);
+    const statementOpening = cents(input.statementOpening);
+    const statementClosing = cents(input.statementClosing);
+    return {
+      movements,
+      calculatedOpening,
+      calculatedClosing,
+      openingDifference: statementOpening - calculatedOpening,
+      closingDifference: statementClosing - calculatedClosing,
+      matchedCount: movements.filter((entry) => matched.has(entry.id)).length,
+      pendingCount: movements.filter((entry) => !matched.has(entry.id)).length,
+    };
+  }
+
+  function accountPayableBalance(account, payments, reversedPaymentIds) {
+    const paid = (payments || []).filter((entry) => entry.payableId === account.id
+      && !reversedPaymentIds.has(entry.id))
+      .reduce((sum, entry) => sum + cents(entry.principal), 0);
+    return Math.max(0, cents(account.amount) - paid);
+  }
+
+  function summarize(input) {
+    const byCompanyCurrency = new Map();
+    const categories = new Map();
+    const walletTotals = new Map();
+    const convertedByCompany = new Map();
+    const missingRate = new Set();
+    const reversalIds = new Set((input.transactions || [])
+      .filter((entry) => entry.payableReversalOf).map((entry) => entry.payableReversalOf));
+    const range = (date) => validDate(date) && (!input.from || date >= input.from)
+      && (!input.to || date <= input.to);
+    const companyAllowed = (company) => (!input.company || input.company === "todas"
+      || company === input.company);
+
+    (input.transactions || []).filter((entry) => range(entry.date) && companyAllowed(entry.company))
+      .forEach((entry) => {
+        const currency = entry.currency || "BRL";
+        const isReversal = Boolean(entry.payableReversalOf);
+        const type = isReversal ? "expenseReversal" : entry.kind === "receita" ? "income" : "expense";
+        const key = `${entry.company}|${currency}`;
+        if (!byCompanyCurrency.has(key)) {
+          byCompanyCurrency.set(key, { company: entry.company, currency, income: 0, expense: 0, expenseReversal: 0 });
+        }
+        const amount = cents(entry.amount);
+        const group = byCompanyCurrency.get(key);
+        if (type === "income") group.income += amount;
+        if (type === "expense") group.expense += amount;
+        if (type === "expenseReversal") group.expenseReversal += amount;
+        const categoryKey = `${entry.company}|${currency}|${isReversal ? "Estorno de despesa" : entry.category || "Sem categoria"}`;
+        categories.set(categoryKey, (categories.get(categoryKey) || 0) + amount * (isReversal ? -1 : entry.kind === "receita" ? 1 : -1));
+        if (entry.walletId) {
+          const walletKey = `${entry.company}|${entry.walletId}|${currency}`;
+          walletTotals.set(walletKey, (walletTotals.get(walletKey) || 0)
+            + amount * (entry.kind === "receita" ? 1 : -1));
+        }
+        const rate = currency === "BRL" ? 1 : Number(entry.fxSnapshotRate);
+        if (!Number.isFinite(rate) || rate <= 0) {
+          missingRate.add(entry.company);
+        } else {
+          const converted = currency === "BRL" ? amount : Math.round(amount / rate);
+          convertedByCompany.set(entry.company, (convertedByCompany.get(entry.company) || 0)
+            + converted * (entry.kind === "receita" ? 1 : -1));
+        }
+      });
+
+    const transfers = (input.transfers || []).filter((entry) => range(entry.transferDate)
+      && companyAllowed(entry.company) && ["completed", "reversed"].includes(entry.status));
+    const forecasts = [];
+    (input.payables || []).filter((entry) => companyAllowed(entry.company) && !entry.cancelled
+      && entry.status !== "cancelled" && range(entry.dueDate)).forEach((entry) => {
+      const balance = accountPayableBalance(entry, input.payablePayments || [], reversalIds);
+      if (balance > 0) forecasts.push({
+        company: entry.company, date: entry.dueDate, type: "A pagar",
+        description: entry.description, currency: entry.currency, amount: balance,
+      });
+    });
+    (input.receivables || []).filter((entry) => companyAllowed(entry.company)
+      && Number(entry.balanceDue) > 0 && range(entry.dueDate)).forEach((entry) => forecasts.push({
+      company: entry.company, date: entry.dueDate, type: "A receber",
+      description: entry.serviceOrderReference || entry.id, currency: "BRL",
+      amount: cents(entry.balanceDue),
+    }));
+
+    return {
+      totals: Array.from(byCompanyCurrency.values()).map((entry) => ({
+        ...entry,
+        result: entry.income - entry.expense + entry.expenseReversal,
+      })),
+      categories: Array.from(categories, ([key, amount]) => {
+        const [company, currency, category] = key.split("|");
+        return { company, currency, category, amount };
+      }),
+      walletTotals: Array.from(walletTotals, ([key, amount]) => {
+        const [company, walletId, currency] = key.split("|");
+        return { company, walletId, currency, amount };
+      }),
+      consolidatedBRL: Array.from(convertedByCompany, ([company, amount]) => ({
+        company, amount, available: !missingRate.has(company),
+      })).map((entry) => ({ ...entry, available: !missingRate.has(entry.company) })),
+      missingRateCompanies: Array.from(missingRate),
+      transfers,
+      forecasts,
+    };
+  }
+
+  global.AceguaFinancialWorkflows = Object.freeze({
+    cents,
+    validDate,
+    walletMovements,
+    walletBalanceAt,
+    reconcile,
+    summarize,
+  });
+})(globalThis);

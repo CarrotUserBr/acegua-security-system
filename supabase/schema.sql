@@ -1859,6 +1859,276 @@ grant execute on function public.permissions_are_subset(jsonb) to authenticated;
 grant execute on function public.can_assign_role(uuid) to authenticated;
 grant execute on function public.can_assign_companies(text[], uuid) to authenticated;
 grant execute on function public.can_assign_user_exception_access(uuid, boolean) to authenticated;
+
+create table if not exists public.financial_wallets (
+  id text primary key,
+  company text not null check (company in ('cenoura_tech_solutions', 'acegua_security')),
+  name text not null check (length(btrim(name)) between 1 and 80),
+  description text not null default '' check (length(description) <= 200),
+  kind text not null default '' check (length(kind) <= 40),
+  currency text not null check (currency in ('BRL', 'UYU')),
+  icon text not null default '' check (length(icon) <= 8),
+  color text not null default '#a40a10' check (color ~ '^#[0-9A-Fa-f]{6}$'),
+  opening_balance numeric(14, 2) not null default 0,
+  opening_date date not null,
+  status text not null default 'active' check (status in ('active', 'archived')),
+  created_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company, currency)
+);
+
+create table if not exists public.financial_exchange_rates (
+  id text primary key,
+  company text not null check (company in ('cenoura_tech_solutions', 'acegua_security')),
+  source_currency text not null default 'BRL' check (source_currency = 'BRL'),
+  target_currency text not null default 'UYU' check (target_currency = 'UYU'),
+  rate numeric(14, 6) not null check (rate > 0),
+  effective_at date not null,
+  created_by_name text not null default '',
+  created_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.financial_transfers (
+  id text primary key,
+  request_id uuid not null unique,
+  company text not null check (company in ('cenoura_tech_solutions', 'acegua_security')),
+  transfer_type text not null default 'transfer' check (transfer_type in ('transfer', 'reversal')),
+  source_wallet_id text not null,
+  destination_wallet_id text not null,
+  source_currency text not null check (source_currency in ('BRL', 'UYU')),
+  destination_currency text not null check (destination_currency in ('BRL', 'UYU')),
+  source_amount numeric(14, 2) not null check (source_amount > 0),
+  destination_amount numeric(14, 2) not null check (destination_amount > 0),
+  fee_amount numeric(14, 2) not null default 0 check (fee_amount >= 0),
+  fx_snapshot_rate numeric(14, 6),
+  fx_snapshot_effective_at date,
+  fx_rate_overridden boolean not null default false,
+  fx_override_reason text not null default '' check (length(fx_override_reason) <= 500),
+  transfer_date date not null,
+  transferred_at timestamptz not null,
+  description text not null check (length(btrim(description)) between 1 and 500),
+  status text not null default 'completed' check (status in ('completed', 'reversed')),
+  reversal_of text unique references public.financial_transfers (id) on delete restrict,
+  reversal_id text references public.financial_transfers (id) on delete restrict,
+  reversal_reason text not null default '' check (length(reversal_reason) <= 500),
+  reversed_at timestamptz,
+  reversed_by uuid references auth.users (id) on delete set null,
+  reversed_by_name text not null default '',
+  created_by uuid references auth.users (id) on delete set null,
+  created_by_name text not null default '',
+  created_at timestamptz not null default now(),
+  check (source_wallet_id <> destination_wallet_id),
+  constraint financial_transfers_source_wallet_company_currency_fkey
+    foreign key (source_wallet_id, company, source_currency)
+    references public.financial_wallets (id, company, currency) on delete restrict,
+  constraint financial_transfers_destination_wallet_company_currency_fkey
+    foreign key (destination_wallet_id, company, destination_currency)
+    references public.financial_wallets (id, company, currency) on delete restrict,
+  check (
+    (transfer_type = 'transfer' and reversal_of is null)
+    or (
+      transfer_type = 'reversal'
+      and reversal_of is not null
+      and fee_amount = 0
+      and length(btrim(reversal_reason)) between 10 and 500
+    )
+  ),
+  constraint financial_transfers_reversal_status_check check (
+    (
+      status = 'completed'
+      and reversal_id is null
+      and reversed_at is null
+      and reversed_by is null
+      and (transfer_type = 'reversal' or reversal_reason = '')
+    )
+    or (
+      status = 'reversed'
+      and transfer_type = 'transfer'
+      and reversal_id is not null
+      and reversed_at is not null
+      and length(btrim(reversed_by_name)) > 0
+      and length(btrim(reversal_reason)) between 10 and 500
+    )
+  ),
+  check (
+    (transfer_type = 'reversal' and not fx_rate_overridden and fx_override_reason = '')
+    or (
+      transfer_type = 'transfer'
+      and (
+        (fx_rate_overridden and length(btrim(fx_override_reason)) between 10 and 500)
+        or (not fx_rate_overridden and fx_override_reason = '')
+      )
+    )
+  ),
+  check (
+    (
+      source_currency = destination_currency
+      and source_amount = destination_amount
+      and fx_snapshot_rate is null
+      and fx_snapshot_effective_at is null
+      and not fx_rate_overridden
+    )
+    or (
+      source_currency <> destination_currency
+      and fx_snapshot_rate is not null
+      and fx_snapshot_rate > 0
+      and fx_snapshot_effective_at is not null
+      and (
+        transfer_type = 'reversal'
+        or destination_amount = round(
+          case
+            when source_currency = 'BRL' then source_amount * fx_snapshot_rate
+            else source_amount / fx_snapshot_rate
+          end,
+          2
+        )
+      )
+    )
+  )
+);
+
+create index if not exists financial_wallets_company_status_idx
+  on public.financial_wallets (company, status, name);
+create index if not exists financial_exchange_rates_company_effective_idx
+  on public.financial_exchange_rates (company, effective_at desc, created_at desc);
+create index if not exists financial_transfers_company_date_idx
+  on public.financial_transfers (company, transfer_date desc, transferred_at desc);
+create index if not exists financial_transfers_source_wallet_idx
+  on public.financial_transfers (source_wallet_id, transfer_date desc);
+create index if not exists financial_transfers_destination_wallet_idx
+  on public.financial_transfers (destination_wallet_id, transfer_date desc);
+
+alter table if exists public.accounts_receivable_payments
+  add column if not exists wallet_id text references public.financial_wallets (id) on delete restrict;
+
+alter table public.financial_transactions
+  add column if not exists financial_transfer_id text references public.financial_transfers (id) on delete restrict,
+  add column if not exists wallet_id text,
+  add column if not exists currency text not null default 'BRL',
+  add column if not exists fx_snapshot_rate numeric(14, 6),
+  add column if not exists fx_snapshot_effective_at date;
+
+alter table public.financial_transactions
+  drop constraint if exists financial_transactions_currency_check,
+  drop constraint if exists financial_transactions_fx_snapshot_check,
+  drop constraint if exists financial_transactions_wallet_company_currency_fkey,
+  add constraint financial_transactions_currency_check check (currency in ('BRL', 'UYU')),
+  add constraint financial_transactions_fx_snapshot_check check (
+    (currency = 'BRL' and fx_snapshot_rate is null and fx_snapshot_effective_at is null)
+    or (
+      currency = 'UYU'
+      and wallet_id is not null
+      and fx_snapshot_rate is not null
+      and fx_snapshot_rate > 0
+      and fx_snapshot_effective_at is not null
+    )
+  ),
+  add constraint financial_transactions_wallet_company_currency_fkey
+    foreign key (wallet_id, company, currency)
+    references public.financial_wallets (id, company, currency)
+    on delete restrict;
+
+create index if not exists financial_transactions_wallet_date_idx
+  on public.financial_transactions (wallet_id, transaction_date desc);
+create unique index if not exists financial_transactions_transfer_fee_unique_idx
+  on public.financial_transactions (financial_transfer_id)
+  where financial_transfer_id is not null;
+
+create or replace function public.guard_active_financial_wallet()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  wallet_status text;
+  applied_rate numeric(14, 6);
+  applied_rate_date date;
+begin
+  if new.wallet_id is null then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and new.wallet_id is not distinct from old.wallet_id then
+    return new;
+  end if;
+  select status into wallet_status
+  from public.financial_wallets
+  where id = new.wallet_id and company = new.company and currency = new.currency;
+  if wallet_status is distinct from 'active' then
+    raise exception 'A carteira não existe, está arquivada ou pertence a outra empresa/moeda.'
+      using errcode = '23514';
+  end if;
+  if new.currency = 'UYU' and new.financial_transfer_id is null then
+    select rate, effective_at into applied_rate, applied_rate_date
+    from public.financial_exchange_rates
+    where company = new.company
+      and effective_at <= new.transaction_date
+    order by effective_at desc, created_at desc
+    limit 1;
+    if applied_rate is null
+      or new.fx_snapshot_rate is distinct from applied_rate
+      or new.fx_snapshot_effective_at is distinct from applied_rate_date then
+      raise exception 'O snapshot cambial não corresponde à cotação vigente na data do lançamento.'
+        using errcode = '23514';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists financial_transactions_require_active_wallet on public.financial_transactions;
+create trigger financial_transactions_require_active_wallet
+before insert or update of wallet_id, company, currency, transaction_date, fx_snapshot_rate, fx_snapshot_effective_at
+on public.financial_transactions
+for each row execute function public.guard_active_financial_wallet();
+drop trigger if exists financial_wallets_set_updated_at on public.financial_wallets;
+create trigger financial_wallets_set_updated_at before update on public.financial_wallets
+for each row execute function public.set_updated_at();
+
+alter table public.financial_wallets enable row level security;
+alter table public.financial_exchange_rates enable row level security;
+alter table public.financial_transfers enable row level security;
+drop policy if exists "Financial transfers are viewable by permitted team members" on public.financial_transfers;
+create policy "Financial transfers are viewable by permitted team members" on public.financial_transfers
+for select to authenticated using (
+  public.has_permission('finance.view') and public.has_company_access(company)
+);
+drop policy if exists "Financial wallets are viewable by permitted team members" on public.financial_wallets;
+create policy "Financial wallets are viewable by permitted team members" on public.financial_wallets
+for select to authenticated using (public.has_permission('finance.view') and public.has_company_access(company));
+drop policy if exists "Permitted team members can create financial wallets" on public.financial_wallets;
+create policy "Permitted team members can create financial wallets" on public.financial_wallets
+for insert to authenticated with check (
+  public.has_permission('finance.create')
+  and public.has_company_access(company)
+  and (created_by is null or created_by = auth.uid())
+);
+drop policy if exists "Permitted team members can edit financial wallets" on public.financial_wallets;
+create policy "Permitted team members can edit financial wallets" on public.financial_wallets
+for update to authenticated using (
+  public.has_permission('finance.edit') and public.has_company_access(company)
+) with check (
+  public.has_permission('finance.edit') and public.has_company_access(company)
+);
+drop policy if exists "Exchange rates are viewable by permitted team members" on public.financial_exchange_rates;
+create policy "Exchange rates are viewable by permitted team members" on public.financial_exchange_rates
+for select to authenticated using (
+  public.has_permission('finance.view') and public.has_company_access(company)
+);
+drop policy if exists "Permitted team members can add exchange rates" on public.financial_exchange_rates;
+create policy "Permitted team members can add exchange rates" on public.financial_exchange_rates
+for insert to authenticated with check (
+  public.has_permission('finance.edit')
+  and public.has_company_access(company)
+  and (created_by is null or created_by = auth.uid())
+);
+
+revoke all on public.financial_wallets, public.financial_exchange_rates, public.financial_transfers from public, anon, authenticated;
+grant select, insert, update on public.financial_wallets to authenticated;
+grant select, insert on public.financial_exchange_rates to authenticated;
+grant select on public.financial_transfers to authenticated;
+revoke all on function public.guard_active_financial_wallet() from public, anon, authenticated;
 grant execute on function public.has_permission(text) to service_role;
 grant execute on function public.permissions_are_subset(jsonb) to service_role;
 grant execute on function public.can_assign_role(uuid) to service_role;

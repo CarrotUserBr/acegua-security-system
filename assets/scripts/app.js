@@ -2,9 +2,25 @@ const STORAGE_KEY = "acegua-service-orders-v1";
 const CLIENT_STORAGE_KEY = "acegua-clients-v1";
 const CATALOG_STORAGE_KEY = "acegua-catalog-v1";
 const FINANCE_STORAGE_KEY = "acegua-financial-transactions-v1";
+const FINANCE_WALLETS_STORAGE_KEY = "acegua-financial-wallets-v1";
+const FINANCE_EXCHANGE_RATES_STORAGE_KEY = "acegua-financial-exchange-rates-v1";
+const FINANCIAL_TRANSFERS_STORAGE_KEY = "acegua-financial-transfers-v1";
 const FINANCIAL_DECLARATIONS_STORAGE_KEY = "acegua-financial-declarations-v1";
 const RECEIVABLES_STORAGE_KEY = "acegua-accounts-receivable-v1";
 const RECEIVABLE_PAYMENTS_STORAGE_KEY = "acegua-receivable-payments-v1";
+const PAYABLES_STORAGE_KEY = "acegua-accounts-payable-v1";
+const PAYABLE_PAYMENTS_STORAGE_KEY = "acegua-payable-payments-v1";
+const PAYABLE_RECURRENCES_STORAGE_KEY = "acegua-payable-recurrences-v1";
+const FINANCIAL_RECONCILIATIONS_STORAGE_KEY = "acegua-financial-reconciliations-v1";
+const FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY = "acegua-financial-period-closures-v1";
+const LEGACY_STORAGE_KEYS = [
+  STORAGE_KEY, CLIENT_STORAGE_KEY, CATALOG_STORAGE_KEY, FINANCE_STORAGE_KEY,
+  FINANCE_WALLETS_STORAGE_KEY, FINANCE_EXCHANGE_RATES_STORAGE_KEY,
+  FINANCIAL_TRANSFERS_STORAGE_KEY, FINANCIAL_DECLARATIONS_STORAGE_KEY,
+  RECEIVABLES_STORAGE_KEY, RECEIVABLE_PAYMENTS_STORAGE_KEY,
+  PAYABLES_STORAGE_KEY, PAYABLE_PAYMENTS_STORAGE_KEY, PAYABLE_RECURRENCES_STORAGE_KEY,
+  FINANCIAL_RECONCILIATIONS_STORAGE_KEY, FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY,
+];
 const WEATHER_CACHE_KEY = "acegua-weather-forecast-v1";
 const WEATHER_REQUEST_STATE_KEY = "acegua-weather-request-state-v1";
 const WEATHER_CACHE_TTL_MS = 3 * 60 * 60 * 1000;
@@ -47,9 +63,9 @@ const permissionGroups = [
   ] },
   { title: "Financeiro", permissions: [
     ["finance.view", "Visualizar movimentações financeiras"],
-    ["finance.create", "Registrar receitas e despesas"],
-    ["finance.edit", "Editar movimentações financeiras"],
-    ["finance.delete", "Excluir movimentações financeiras"],
+    ["finance.create", "Registrar movimentações e transferências financeiras"],
+    ["finance.edit", "Editar movimentações e ajustar cotações"],
+    ["finance.delete", "Excluir movimentações e estornar transferências"],
   ] },
   { title: "Equipe", permissions: [
     ["team.view", "Acessar a área da equipe"],
@@ -288,6 +304,42 @@ const elements = {
   newFinanceButton: document.querySelector("#new-finance-transaction"),
   financeModal: document.querySelector("#finance-modal"),
   financeForm: document.querySelector("#finance-form"),
+  financeWalletSelect: document.querySelector("#finance-wallet-select"),
+  financeTransactionCurrency: document.querySelector("#finance-transaction-currency"),
+  financeWalletModal: document.querySelector("#finance-wallet-modal"),
+  financeWalletForm: document.querySelector("#finance-wallet-form"),
+  financeWalletList: document.querySelector("#finance-wallet-list"),
+  financeWalletsEmpty: document.querySelector("#finance-wallets-empty"),
+  financeCenouraWalletTotal: document.querySelector("#finance-cenoura-wallet-total"),
+  financeAceguaWalletTotal: document.querySelector("#finance-acegua-wallet-total"),
+  newFinanceWallet: document.querySelector("#new-finance-wallet"),
+  financeExchangeRateForm: document.querySelector("#finance-exchange-rate-form"),
+  financeCurrentRate: document.querySelector("#finance-current-rate"),
+  financeRateHistory: document.querySelector("#finance-rate-history"),
+  financialTransfersSection: document.querySelector("#financial-transfers-section"),
+  newFinancialTransfer: document.querySelector("#new-financial-transfer"),
+  financialTransfersTable: document.querySelector("#financial-transfers-table"),
+  financialTransfersList: document.querySelector("#financial-transfers-list"),
+  financialTransfersEmpty: document.querySelector("#financial-transfers-empty"),
+  financialTransferForm: document.querySelector("#financial-transfer-form"),
+  financialTransferModal: document.querySelector("#financial-transfer-modal"),
+  financialTransferDetailModal: document.querySelector("#financial-transfer-detail-modal"),
+  financialTransferDetail: document.querySelector("#financial-transfer-detail"),
+  financialTransferReversalReason: document.querySelector("#financial-transfer-reversal-reason"),
+  financialTransferReverseButton: document.querySelector("#reverse-financial-transfer"),
+  financialTransferCompanyFilter: document.querySelector("#financial-transfer-company-filter"),
+  financialTransferWalletFilter: document.querySelector("#financial-transfer-wallet-filter"),
+  financialTransferCurrencyFilter: document.querySelector("#financial-transfer-currency-filter"),
+  financialTransferFromFilter: document.querySelector("#financial-transfer-from-filter"),
+  financialTransferToFilter: document.querySelector("#financial-transfer-to-filter"),
+  financialTransferSourceWallet: document.querySelector("#financial-transfer-form [name='sourceWalletId']"),
+  financialTransferDestinationWallet: document.querySelector("#financial-transfer-form [name='destinationWalletId']"),
+  financialTransferDestinationPreview: document.querySelector("#financial-transfer-destination-preview"),
+  financialTransferSourcePreview: document.querySelector("#financial-transfer-source-preview"),
+  financialTransferFxFields: document.querySelector("#financial-transfer-fx-fields"),
+  financialTransferFxReasonField: document.querySelector("#financial-transfer-fx-reason-field"),
+  financialTransferFxRateHint: document.querySelector("#financial-transfer-rate-hint"),
+  financialTransferReversalField: document.querySelector("#financial-transfer-reversal-field"),
   financeModalClientLink: document.querySelector("#finance-modal-client-link"),
   financeOrderField: document.querySelector("#finance-order-field"),
   financeOrderSelect: document.querySelector("#finance-order-select"),
@@ -335,12 +387,27 @@ let clientProfileReturnState = null;
 let catalogItems = [];
 let catalogSaveInProgress = false;
 let financialTransactions = [];
+let financialWallets = [];
+let financialExchangeRates = [];
+let financialTransfers = [];
+let demoAccountsPayable = [];
+let demoPayablePayments = [];
+let demoPayableRecurrences = [];
+let demoPayableAudit = [];
+let financialReconciliations = [];
+let financialPeriodClosures = [];
+let selectedFinancialReconciliationId = "";
+let reconciliationDraftKey = "";
+let reconciliationDraftMatches = [];
 let orderPhotoDraft = { arrival: [], exit: [] };
 let selectedCatalogImage = "";
 let quoteModalReadOnly = false;
 let financeModalReadOnly = false;
 let pendingFinancialCompletion = null;
 let financialReviewDecision = "approved";
+let selectedFinancialTransferId = "";
+let selectedWalletHistoryId = "";
+let transferRequestFingerprint = "";
 let supabaseClient = null;
 let supabaseClientInitialization = null;
 const DATA_ENVIRONMENTS = Object.freeze({
@@ -359,6 +426,8 @@ let demoProfiles = [];
 let demoViewCompany = null;
 let demoTransitioning = false;
 let demoGeneration = 0;
+let legacyStorage = null;
+let legacySnapshot = null;
 const demoProviderOperations = new Set();
 let activeTeamTab = "users";
 let toastTimeout;
@@ -528,18 +597,89 @@ async function loadCollection(key, defaults) {
     return await (isDemoEnvironment() ? runDemoProviderOperation(read) : read());
   } catch (error) {
     console.error(`Não foi possível carregar os dados de ${key}.`, error);
-    if (!isLegacyLocalEnvironment()) throw error;
-    announce("Não foi possível carregar alguns cadastros salvos neste navegador.");
-    return [...defaults];
+    throw error;
   }
 }
 
 function readLegacyCollection(key, defaults) {
-  const savedItems = window.localStorage.getItem(key);
+  if (!legacySnapshot || !legacySnapshot.has(key)) throw new Error("Os dados locais ainda não foram carregados.");
+  const savedItems = legacySnapshot.get(key);
   if (!savedItems) return [...defaults];
   const parsedItems = JSON.parse(savedItems);
   if (!Array.isArray(parsedItems)) throw new Error("Os dados salvos não estão no formato esperado.");
   return parsedItems;
+}
+
+function currentFinancialCollection(key) {
+  const collections = {
+    [FINANCE_STORAGE_KEY]: financialTransactions,
+    [FINANCE_WALLETS_STORAGE_KEY]: financialWallets,
+    [FINANCE_EXCHANGE_RATES_STORAGE_KEY]: financialExchangeRates,
+    [FINANCIAL_TRANSFERS_STORAGE_KEY]: financialTransfers,
+    [RECEIVABLES_STORAGE_KEY]: accountsReceivable,
+    [RECEIVABLE_PAYMENTS_STORAGE_KEY]: receivablePayments,
+    [PAYABLES_STORAGE_KEY]: demoAccountsPayable,
+    [PAYABLE_PAYMENTS_STORAGE_KEY]: demoPayablePayments,
+    accountsPayable: demoAccountsPayable,
+    payablePayments: demoPayablePayments,
+  };
+  return collections[key] || [];
+}
+
+function ensureNoClosedFinancialPeriodChanges(collections) {
+  const protectedKeys = new Set([
+    FINANCE_STORAGE_KEY,
+    FINANCE_WALLETS_STORAGE_KEY,
+    FINANCE_EXCHANGE_RATES_STORAGE_KEY,
+    FINANCIAL_TRANSFERS_STORAGE_KEY,
+    RECEIVABLES_STORAGE_KEY,
+    RECEIVABLE_PAYMENTS_STORAGE_KEY,
+    PAYABLES_STORAGE_KEY,
+    PAYABLE_PAYMENTS_STORAGE_KEY,
+    "accountsPayable",
+    "payablePayments",
+  ]);
+  Object.entries(collections).forEach(([key, nextRecords]) => {
+    if (!protectedKeys.has(key)) return;
+    const previousRecords = currentFinancialCollection(key);
+    const previousById = new Map(previousRecords.map((record) => [record.id, record]));
+    const nextById = new Map(nextRecords.map((record) => [record.id, record]));
+    const changed = [];
+    previousById.forEach((record, id) => {
+      if (!nextById.has(id) || JSON.stringify(record) !== JSON.stringify(nextById.get(id))) {
+        changed.push(record, nextById.get(id));
+      }
+    });
+    nextById.forEach((record, id) => {
+      if (!previousById.has(id)) changed.push(record);
+    });
+    changed.filter(Boolean).forEach((record) => {
+      const company = normalizeCompany(record.company);
+      let dates = [];
+      if (key === FINANCE_STORAGE_KEY) dates = [record.date];
+      else if (key === FINANCIAL_TRANSFERS_STORAGE_KEY) dates = [record.transferDate];
+      else if (key === RECEIVABLES_STORAGE_KEY) dates = [record.dueDate];
+      else if (key === RECEIVABLE_PAYMENTS_STORAGE_KEY) dates = [record.paymentDate];
+      else if (key === PAYABLES_STORAGE_KEY || key === "accountsPayable") dates = [record.issueDate, record.dueDate];
+      else if (key === PAYABLE_PAYMENTS_STORAGE_KEY || key === "payablePayments") dates = [record.paymentDate];
+      else if (key === FINANCE_EXCHANGE_RATES_STORAGE_KEY) dates = [record.effectiveAt];
+      else if (key === FINANCE_WALLETS_STORAGE_KEY) {
+        const openingDate = record.openingDate;
+        const affectsClosedBalance = financialPeriodClosures.some((closure) =>
+          closure.company === company && closure.status === "closed" && openingDate
+          && closure.periodEnd >= openingDate);
+        if (affectsClosedBalance) {
+          throw new Error("A carteira possui impacto em competência fechada. Reabra o período com justificativa antes de alterá-la.");
+        }
+      }
+      const closed = financialPeriodClosures.find((closure) => closure.company === company
+        && closure.status === "closed" && dates.some((date) => date
+          && date >= closure.periodStart && date <= closure.periodEnd));
+      if (closed) {
+        throw new Error(`A competência ${closed.periodStart.slice(0, 7)} está fechada. Reabra-a com justificativa antes de alterar registros.`);
+      }
+    });
+  });
 }
 
 function unavailableCloudCollectionRead() {
@@ -553,6 +693,11 @@ function unavailableCloudOrderRead() {
 function cloudCollectionName(key) {
   if (key === CLIENT_STORAGE_KEY) return "clients";
   if (key === FINANCE_STORAGE_KEY) return "financial_transactions";
+  if (key === FINANCE_WALLETS_STORAGE_KEY) return "financial_wallets";
+  if (key === FINANCE_EXCHANGE_RATES_STORAGE_KEY) return "financial_exchange_rates";
+  if (key === FINANCIAL_TRANSFERS_STORAGE_KEY) return "financial_transfers";
+  if (key === FINANCIAL_RECONCILIATIONS_STORAGE_KEY) return "financial_reconciliations";
+  if (key === FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY) return "financial_period_closures";
   return "catalog_items";
 }
 
@@ -577,7 +722,40 @@ function collectionToCloud(key, record) {
       company: normalizeCompany(record.company),
       transaction_date: record.date,
       service_order_id: record.serviceOrderId || null,
+      wallet_id: record.walletId || null,
+      currency: record.currency || "BRL",
+      fx_snapshot_rate: record.fxSnapshotRate || null,
+      fx_snapshot_effective_at: record.fxSnapshotEffectiveAt || null,
+      financial_transfer_id: record.financialTransferId || null,
       ...(hasPermission("clients.view") ? { client_id: record.clientId || null } : {}),
+    };
+  }
+  if (key === FINANCE_WALLETS_STORAGE_KEY) {
+    return {
+      id: record.id,
+      company: normalizeCompany(record.company),
+      name: record.name,
+      description: record.description || "",
+      kind: record.kind || "",
+      currency: record.currency,
+      icon: record.icon || "",
+      color: record.color || "#a40a10",
+      opening_balance: record.openingBalance,
+      opening_date: record.openingDate,
+      status: record.status || "active",
+      ...(record.createdBy ? { created_by: record.createdBy } : {}),
+    };
+  }
+  if (key === FINANCE_EXCHANGE_RATES_STORAGE_KEY) {
+    return {
+      id: record.id,
+      company: normalizeCompany(record.company),
+      source_currency: "BRL",
+      target_currency: "UYU",
+      rate: record.rate,
+      effective_at: record.effectiveAt,
+      created_by_name: record.createdByName || currentActorName(),
+      ...(record.createdBy ? { created_by: record.createdBy } : {}),
     };
   }
   return {
@@ -767,6 +945,7 @@ function receivablePaymentFromCloud(record) {
   return {
     id: String(record.id),
     receivableId: String(record.receivable_id),
+    walletId: record.wallet_id || null,
     amount: Number(record.amount),
     paymentDate: record.payment_date,
     paymentMethod: record.payment_method,
@@ -776,7 +955,167 @@ function receivablePaymentFromCloud(record) {
   };
 }
 
+function financialTransferFromCloud(record) {
+  return {
+    id: String(record.id),
+    requestId: record.request_id,
+    company: normalizeCompany(record.company),
+    transferType: record.transfer_type,
+    sourceWalletId: record.source_wallet_id,
+    destinationWalletId: record.destination_wallet_id,
+    sourceCurrency: record.source_currency,
+    destinationCurrency: record.destination_currency,
+    sourceAmount: Number(record.source_amount),
+    destinationAmount: Number(record.destination_amount),
+    feeAmount: Number(record.fee_amount),
+    fxSnapshotRate: record.fx_snapshot_rate === null || record.fx_snapshot_rate === undefined
+      ? null
+      : Number(record.fx_snapshot_rate),
+    fxSnapshotEffectiveAt: record.fx_snapshot_effective_at || "",
+    fxRateOverridden: record.fx_rate_overridden === true,
+    fxOverrideReason: record.fx_override_reason || "",
+    transferDate: record.transfer_date,
+    transferredAt: record.transferred_at,
+    description: record.description,
+    status: record.status,
+    reversalOf: record.reversal_of || "",
+    reversalId: record.reversal_id || "",
+    reversalReason: record.reversal_reason || "",
+    reversedAt: record.reversed_at || "",
+    reversedByName: record.reversed_by_name || "",
+    createdByName: record.created_by_name || "",
+    createdAt: record.created_at,
+  };
+}
+
+function payableFromCloud(record) {
+  return {
+    id: record.id,
+    company: normalizeCompany(record.company),
+    description: record.description,
+    category: record.category,
+    supplierId: record.supplier_id || null,
+    currency: record.currency,
+    amount: Number(record.amount),
+    issueDate: record.issue_date,
+    dueDate: record.due_date,
+    documentNumber: record.document_number || "",
+    notes: record.notes || "",
+    cancelled: record.status === "cancelled",
+    cancellationReason: record.cancellation_reason || "",
+    cancelledAt: record.cancelled_at || "",
+    cancelledByName: record.cancelled_by_name || "",
+    recurrenceId: record.recurrence_id || null,
+    recurrenceIndex: record.recurrence_index,
+    recurrenceDate: record.recurrence_date,
+    createdByName: record.created_by_name || "",
+    createdAt: record.created_at,
+    updatedAt: record.updated_at,
+  };
+}
+
+function payablePaymentFromCloud(record) {
+  return {
+    id: record.id,
+    requestId: record.request_id,
+    payableId: record.payable_id,
+    company: normalizeCompany(record.company),
+    walletId: record.wallet_id,
+    payableCurrency: record.payable_currency,
+    walletCurrency: record.wallet_currency,
+    principal: Number(record.principal),
+    interest: Number(record.interest),
+    discount: Number(record.discount),
+    fee: Number(record.fee),
+    walletAmount: Number(record.wallet_amount),
+    paymentDate: record.payment_date,
+    paymentMethod: record.payment_method,
+    notes: record.notes || "",
+    conversionReason: record.conversion_reason || "",
+    fxSnapshotRate: record.fx_snapshot_rate === null ? null : Number(record.fx_snapshot_rate),
+    fxSnapshotEffectiveAt: record.fx_snapshot_effective_at || "",
+    createdByName: record.created_by_name || "",
+    createdAt: record.created_at,
+  };
+}
+
+function payableRecurrenceFromCloud(record) {
+  return {
+    id: record.id,
+    company: normalizeCompany(record.company),
+    description: record.description,
+    category: record.category,
+    supplierId: record.supplier_id || null,
+    currency: record.currency,
+    amount: Number(record.amount),
+    documentNumber: record.document_number || "",
+    notes: record.notes || "",
+    frequency: record.frequency,
+    startDate: record.start_date,
+    endDate: record.end_date || "",
+    nextIndex: record.next_index,
+    status: record.status,
+    history: Array.isArray(record.history) ? record.history : [],
+    createdByName: record.created_by_name || "",
+    createdAt: record.created_at,
+  };
+}
+
+function payableAuditFromCloud(record) {
+  return {
+    id: record.id,
+    company: normalizeCompany(record.company),
+    payableId: record.payable_id || null,
+    recurrenceId: record.recurrence_id || null,
+    paymentId: record.payment_id || null,
+    action: record.action,
+    reason: record.reason || "",
+    beforeData: record.before_data || null,
+    afterData: record.after_data || null,
+    actorName: record.actor_name || "",
+    createdAt: record.created_at,
+  };
+}
+
 function collectionFromCloud(key, record) {
+  if (key === FINANCIAL_RECONCILIATIONS_STORAGE_KEY) {
+    return {
+      id: record.id,
+      company: record.company,
+      walletId: record.wallet_id,
+      periodStart: record.period_start,
+      periodEnd: record.period_end,
+      currency: record.currency,
+      statementOpening: Number(record.statement_opening),
+      statementClosing: Number(record.statement_closing),
+      calculatedOpening: Number(record.calculated_opening),
+      calculatedClosing: Number(record.calculated_closing),
+      adjustmentAmount: Number(record.adjustment_amount),
+      adjustmentReason: record.adjustment_reason || "",
+      matchedMovementIds: record.matched_movement_ids || [],
+      status: record.status,
+      history: record.history || [],
+      createdByName: record.created_by_name || "",
+      createdAt: record.created_at,
+      updatedByName: record.updated_by_name || "",
+      updatedAt: record.updated_at,
+    };
+  }
+  if (key === FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY) {
+    return {
+      id: record.id,
+      company: record.company,
+      periodStart: record.period_start,
+      periodEnd: record.period_end,
+      status: record.status,
+      snapshot: record.snapshot || {},
+      history: record.history || [],
+      createdByName: record.created_by_name || "",
+      createdAt: record.created_at,
+      updatedByName: record.updated_by_name || "",
+      updatedAt: record.updated_at,
+    };
+  }
   if (key === CLIENT_STORAGE_KEY) {
     return {
       id: record.id,
@@ -797,11 +1136,54 @@ function collectionFromCloud(key, record) {
       company: record.company || "",
       date: record.transaction_date,
       serviceOrderId: record.service_order_id || "",
+      walletId: record.wallet_id || null,
+      currency: record.currency || "BRL",
+      financialTransferId: record.financial_transfer_id || null,
+      fxSnapshotRate: record.fx_snapshot_rate === null || record.fx_snapshot_rate === undefined
+        ? null
+        : Number(record.fx_snapshot_rate),
+      fxSnapshotEffectiveAt: record.fx_snapshot_effective_at || "",
+      payablePaymentId: record.payable_payment_id || null,
+      payableReversalOf: record.payable_reversal_of || null,
+      payableReversalRequestId: record.payable_reversal_request_id || null,
+      payableFee: record.payable_fee === true,
       ...(Object.prototype.hasOwnProperty.call(record, "client_id")
         ? { clientId: record.client_id || null }
         : {}),
     };
   }
+  if (key === FINANCE_WALLETS_STORAGE_KEY) {
+    return {
+      id: record.id,
+      company: normalizeCompany(record.company),
+      name: record.name,
+      description: record.description || "",
+      kind: record.kind || "",
+      currency: record.currency || "BRL",
+      icon: record.icon || "",
+      color: record.color || "#a40a10",
+      openingBalance: Number(record.opening_balance) || 0,
+      openingDate: record.opening_date,
+      status: record.status || "active",
+      createdBy: record.created_by || null,
+      createdAt: record.created_at,
+      updatedAt: record.updated_at,
+    };
+  }
+  if (key === FINANCE_EXCHANGE_RATES_STORAGE_KEY) {
+    return {
+      id: record.id,
+      company: normalizeCompany(record.company),
+      sourceCurrency: "BRL",
+      targetCurrency: "UYU",
+      rate: Number(record.rate),
+      effectiveAt: record.effective_at,
+      createdByName: record.created_by_name || "",
+      createdBy: record.created_by || null,
+      createdAt: record.created_at,
+    };
+  }
+  if (key === FINANCIAL_TRANSFERS_STORAGE_KEY) return financialTransferFromCloud(record);
   return normalizeCatalogItem({
     id: record.id,
     name: record.name,
@@ -819,8 +1201,8 @@ function collectionFromCloud(key, record) {
   });
 }
 
-function saveLegacyCollection(key, records) {
-  window.localStorage.setItem(key, JSON.stringify(records));
+async function saveLegacyCollection(key, records) {
+  await saveLegacyCollectionsAtomically({ [key]: records });
   return true;
 }
 
@@ -847,6 +1229,7 @@ function unavailableCloudAtomicWrite() {
 
 async function saveCollection(key, records, name, change) {
   try {
+    if (!isCloudEnvironment()) ensureNoClosedFinancialPeriodChanges({ [key]: records });
     const providerChange = isDemoEnvironment() && change
       ? { ...change, companyScope: demoCompanyScope() }
       : change;
@@ -863,7 +1246,7 @@ async function saveCollection(key, records, name, change) {
       announce(`Não foi possível salvar ${name} no banco de dados: ${error.message || "erro desconhecido"}`);
     } else {
       console.error(`Não foi possível salvar ${name}.`, error);
-      announce(`Não foi possível salvar ${name} neste navegador.`);
+      announce(`Não foi possível salvar ${name} neste navegador: ${error.message || "erro desconhecido"}`);
     }
     return false;
   }
@@ -877,14 +1260,13 @@ async function loadOrders() {
     return await (isDemoEnvironment() ? runDemoProviderOperation(read) : read());
   } catch (error) {
     console.error("Não foi possível carregar as ordens salvas.", error);
-    if (!isLegacyLocalEnvironment()) throw error;
-    announce("Não foi possível carregar os dados salvos. Recarregue a página ou limpe os dados do site.");
-    return demoOrders.map(normalizeServiceOrder);
+    throw error;
   }
 }
 
 function readLegacyOrders() {
-  const savedOrders = window.localStorage.getItem(STORAGE_KEY);
+  if (!legacySnapshot) throw new Error("Os dados locais ainda não foram carregados.");
+  const savedOrders = legacySnapshot.get(STORAGE_KEY);
   if (!savedOrders) return demoOrders.map(normalizeServiceOrder);
   const parsedOrders = JSON.parse(savedOrders);
   if (!Array.isArray(parsedOrders)) throw new Error("Os dados salvos não estão no formato esperado.");
@@ -905,8 +1287,8 @@ function attachLocalQuoteItems() {
   });
 }
 
-function saveLegacyOrders() {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
+async function saveLegacyOrders() {
+  await saveLegacyCollectionsAtomically({ [STORAGE_KEY]: orders });
   return true;
 }
 
@@ -937,7 +1319,7 @@ async function saveOrders(order, isNew = false) {
         : "Não foi possível salvar a ordem no banco de dados.");
     } else {
       console.error("Não foi possível salvar as ordens de serviço.", error);
-      announce("Não foi possível salvar a ordem neste navegador.");
+      announce(`Não foi possível salvar a ordem neste navegador: ${error.message || "erro desconhecido"}`);
     }
     return false;
   }
@@ -964,8 +1346,8 @@ async function startServiceOrder(id) {
   announce(`Ordem ${id} iniciada. Status alterado para Em andamento.`);
 }
 
-function deleteLegacyOrder() {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
+async function deleteLegacyOrder() {
+  await saveLegacyCollectionsAtomically({ [STORAGE_KEY]: orders });
   return true;
 }
 
@@ -986,7 +1368,7 @@ async function deleteOrderRecord(id) {
       announce("Não foi possível excluir a ordem no banco de dados.");
     } else {
       console.error("Não foi possível excluir a ordem salva neste navegador.", error);
-      announce("Não foi possível excluir a ordem neste navegador.");
+      announce(`Não foi possível excluir a ordem neste navegador: ${error.message || "erro desconhecido"}`);
     }
     return false;
   }
@@ -1006,8 +1388,14 @@ function initials(name) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase();
 }
 
-function formatCurrency(value) {
-  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
+function formatCurrency(value, currency = "BRL") {
+  const formattedCurrency = ["BRL", "UYU"].includes(currency) ? currency : "BRL";
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: formattedCurrency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
 }
 
 function normalizeCompany(company) {
@@ -1046,11 +1434,47 @@ function normalizeFinanceTransaction(transaction) {
   const linkedOrder = orders.find((order) => order.id === transaction.serviceOrderId);
   return {
     ...transaction,
+    currency: ["BRL", "UYU"].includes(transaction.currency) ? transaction.currency : "BRL",
+    walletId: transaction.walletId || null,
     clientId: Object.prototype.hasOwnProperty.call(transaction, "clientId")
       ? transaction.clientId
       : (linkedOrder && linkedOrder.clientId) || null,
     company: financeTransactionCompany(transaction),
   };
+}
+
+function currentExchangeRate(company, effectiveAt = todayDateValue()) {
+  return financialExchangeRates
+    .filter((entry) => entry.company === company && entry.effectiveAt <= effectiveAt)
+    .sort((left, right) => right.effectiveAt.localeCompare(left.effectiveAt)
+      || String(right.createdAt || "").localeCompare(String(left.createdAt || "")))[0] || null;
+}
+
+function amountInBRL(amount, currency, rate) {
+  if (currency === "BRL") return Number(amount);
+  if (currency !== "UYU" || !rate || !Number.isFinite(Number(rate.rate)) || Number(rate.rate) <= 0) return null;
+  return Number((Number(amount) / Number(rate.rate)).toFixed(2));
+}
+
+function walletBalance(wallet) {
+  const openingCents = Math.round(Number(wallet.openingBalance || 0) * 100);
+  const transactionCents = financialTransactions.reduce((balance, transaction) => {
+    if (transaction.walletId !== wallet.id || transaction.date < wallet.openingDate) return balance;
+    const cents = Math.round(Number(transaction.amount || 0) * 100);
+    return balance + (transaction.kind === "receita" ? cents : -cents);
+  }, openingCents);
+  const transferCents = financialTransfers.reduce((balance, transfer) => {
+    if (transfer.transferDate < wallet.openingDate
+      || !["completed", "reversed"].includes(transfer.status)) return balance;
+    if (transfer.sourceWalletId === wallet.id) {
+      return balance - Math.round(Number(transfer.sourceAmount) * 100);
+    }
+    if (transfer.destinationWalletId === wallet.id) {
+      return balance + Math.round(Number(transfer.destinationAmount) * 100);
+    }
+    return balance;
+  }, 0);
+  return (transactionCents + transferCents) / 100;
 }
 
 function normalizeServiceOrder(order) {
@@ -3061,6 +3485,7 @@ function renderFinancialWorkflow() {
       <td data-label="Data">${escapeHtml(formatDate(payment.paymentDate))}</td>
       <td data-label="Ordem">${escapeHtml(receivable.serviceOrderReference)}</td>
       <td data-label="Empresa">${escapeHtml(companyLabel(receivable.company))}</td>
+      <td data-label="Carteira">${escapeHtml(financialWallets.find((wallet) => wallet.id === payment.walletId)?.name || "Sem carteira (registro antigo)")}</td>
       <td data-label="Forma">${escapeHtml(payment.paymentMethod)}</td>
       <td data-label="Responsável">${escapeHtml(payment.reportedByName)}</td>
       <td data-label="Valor" class="finance-amount is-income">${escapeHtml(formatCurrency(payment.amount))}</td>
@@ -3068,6 +3493,683 @@ function renderFinancialWorkflow() {
   }).join("");
   elements.receivablePaymentsTable.hidden = visiblePayments.length === 0;
   elements.receivablePaymentsEmpty.hidden = visiblePayments.length > 0;
+}
+
+function accessibleFinancialCompanies() {
+  return ALL_COMPANIES.filter((company) => hasCompanyAccess(company)
+    && (!isDemoEnvironment() || !demoViewCompany || company === demoViewCompany));
+}
+
+function populateFinancialCompanyFilter(select, includeAll = false) {
+  const previous = select.value;
+  const companies = accessibleFinancialCompanies();
+  select.innerHTML = (includeAll ? '<option value="todas">Todas as empresas</option>' : "")
+    + companies.map((company) =>
+      `<option value="${escapeHtml(company)}">${escapeHtml(companyLabel(company))}</option>`,
+    ).join("");
+  select.value = companies.includes(previous) || (includeAll && previous === "todas")
+    ? previous
+    : includeAll ? "todas" : companies[0] || "";
+}
+
+function financialWalletBalanceCentsAt(wallet, date) {
+  return window.AceguaFinancialWorkflows.walletBalanceAt(wallet, date, {
+    transactions: financialTransactions,
+    transfers: financialTransfers,
+  });
+}
+
+function renderFinancialReconciliation() {
+  const section = document.querySelector("#financial-reconciliation-section");
+  section.hidden = !hasPermission("finance.view");
+  if (section.hidden) return;
+  const companySelect = document.querySelector("#reconciliation-company");
+  const walletSelect = document.querySelector("#reconciliation-wallet");
+  populateFinancialCompanyFilter(companySelect);
+  const company = companySelect.value;
+  const wallets = financialWallets.filter((wallet) => wallet.company === company)
+    .sort((left, right) => left.name.localeCompare(right.name));
+  const previousWallet = walletSelect.value;
+  walletSelect.innerHTML = wallets.map((wallet) =>
+    `<option value="${escapeHtml(wallet.id)}">${escapeHtml(wallet.name)} · ${escapeHtml(wallet.currency)}</option>`,
+  ).join("");
+  walletSelect.value = wallets.some((wallet) => wallet.id === previousWallet) ? previousWallet : wallets[0]?.id || "";
+  const start = document.querySelector("#reconciliation-from").value;
+  const end = document.querySelector("#reconciliation-to").value;
+  const wallet = wallets.find((entry) => entry.id === walletSelect.value);
+  const existing = financialReconciliations.find((entry) => entry.walletId === walletSelect.value
+    && entry.periodStart === start && entry.periodEnd === end);
+  selectedFinancialReconciliationId = existing ? existing.id : "";
+  const canEdit = hasPermission("finance.edit") && Boolean(wallet);
+  const canReopen = hasPermission("finance.delete");
+  const openingField = document.querySelector("#reconciliation-opening");
+  const closingField = document.querySelector("#reconciliation-closing");
+  const selectionKey = `${walletSelect.value}|${start}|${end}`;
+  if (selectionKey !== reconciliationDraftKey) {
+    reconciliationDraftKey = selectionKey;
+    reconciliationDraftMatches = existing && Array.isArray(existing.matchedMovementIds)
+      ? [...existing.matchedMovementIds] : [];
+  }
+  const matchedIds = reconciliationDraftMatches;
+  const summaryElement = document.querySelector("#reconciliation-summary");
+  const movementBody = document.querySelector("#reconciliation-movements");
+  const statusNote = document.querySelector("#reconciliation-status-note");
+  const saveButton = document.querySelector("#save-reconciliation");
+  const finalizeButton = document.querySelector("#finalize-reconciliation");
+  const reopenButton = document.querySelector("#reopen-reconciliation");
+  const reasonField = document.querySelector("#reconciliation-adjustment-reason");
+  const amountField = document.querySelector("#reconciliation-adjustment-amount");
+  const historyElement = document.querySelector("#reconciliation-history");
+  const validPeriod = wallet && window.AceguaFinancialWorkflows.validDate(start)
+    && window.AceguaFinancialWorkflows.validDate(end) && start <= end;
+  if (!validPeriod) {
+    movementBody.innerHTML = "";
+    document.querySelector("#reconciliation-empty").hidden = false;
+    summaryElement.textContent = wallet ? "Informe um período válido." : "Cadastre uma carteira para iniciar a conciliação.";
+    statusNote.textContent = "";
+    saveButton.disabled = true;
+    finalizeButton.disabled = true;
+    reopenButton.hidden = true;
+    historyElement.innerHTML = "";
+    return;
+  }
+  if (document.activeElement !== openingField) openingField.value = existing ? Number(existing.statementOpening).toFixed(2) : "";
+  if (document.activeElement !== closingField) closingField.value = existing ? Number(existing.statementClosing).toFixed(2) : "";
+  if (document.activeElement !== amountField) amountField.value = existing ? Number(existing.adjustmentAmount || 0).toFixed(2) : "0.00";
+  if (document.activeElement !== reasonField) reasonField.value = existing ? existing.adjustmentReason || "" : "";
+  const result = window.AceguaFinancialWorkflows.reconcile(wallet, {
+    periodStart: start,
+    periodEnd: end,
+    statementOpening: Number(openingField.value || 0),
+    statementClosing: Number(closingField.value || 0),
+    matchedMovementIds: matchedIds,
+  }, { transactions: financialTransactions, transfers: financialTransfers });
+  const currency = wallet.currency;
+  const openingDiff = result.openingDifference / 100;
+  const closingDiff = result.closingDifference / 100;
+  summaryElement.innerHTML = `<p>Moeda: <strong>${escapeHtml(currency)}</strong> · Saldo inicial calculado: <strong>${escapeHtml(formatCurrency(result.calculatedOpening / 100, currency))}</strong> · Saldo final calculado: <strong>${escapeHtml(formatCurrency(result.calculatedClosing / 100, currency))}</strong></p><p>Diferença inicial: <strong>${escapeHtml(formatCurrency(openingDiff, currency))}</strong> · Diferença final: <strong>${escapeHtml(formatCurrency(closingDiff, currency))}</strong> · Conciliadas: ${result.matchedCount} · Pendentes: ${result.pendingCount}</p>`;
+  const locked = Boolean(existing && existing.status === "reconciled");
+  openingField.disabled = !canEdit || locked;
+  closingField.disabled = !canEdit || locked;
+  amountField.disabled = !canEdit || locked;
+  reasonField.disabled = !canEdit || locked;
+  movementBody.innerHTML = result.movements.map((movement) => {
+    const checked = matchedIds.includes(movement.id);
+    return `<tr><td data-label="Conciliada"><input type="checkbox" data-reconciliation-match="${escapeHtml(movement.id)}" ${checked ? "checked" : ""} ${!canEdit || locked ? "disabled" : ""} aria-label="Marcar ${escapeHtml(movement.description)} como conciliada" /></td><td data-label="Data">${escapeHtml(formatDate(movement.date))}</td><td data-label="Tipo">${escapeHtml(movement.type)}</td><td data-label="Descrição">${escapeHtml(movement.description)}</td><td data-label="Valor">${movement.amount >= 0 ? "+" : "−"}${escapeHtml(formatCurrency(Math.abs(movement.amount) / 100, movement.currency))}</td></tr>`;
+  }).join("");
+  document.querySelector("#reconciliation-empty").hidden = result.movements.length > 0;
+  saveButton.disabled = !canEdit || locked;
+  finalizeButton.disabled = !canEdit || locked || result.pendingCount > 0;
+  reopenButton.hidden = !locked || !canReopen;
+  statusNote.textContent = locked
+    ? `Conciliação concluída em ${formatDateTime(existing.updatedAt)} por ${existing.updatedByName || "usuário"}.`
+    : !canEdit ? "Seu cargo permite consultar, mas não alterar conciliações."
+      : result.pendingCount > 0 ? "Marque todas as movimentações antes de concluir."
+        : openingDiff !== 0 || closingDiff !== 0
+          ? "Diferenças não geram lançamentos. Para concluir, informe o ajuste documentado e uma justificativa."
+          : "Conciliação pronta para salvar ou concluir.";
+  historyElement.innerHTML = financialReconciliations
+    .filter((entry) => entry.company === company && entry.walletId === walletSelect.value)
+    .sort((left, right) => right.periodStart.localeCompare(left.periodStart))
+    .map((entry) => `<article class="finance-history-entry"><strong>${escapeHtml(formatDate(entry.periodStart))} a ${escapeHtml(formatDate(entry.periodEnd))}</strong> · ${entry.status === "reconciled" ? "Concluída" : "Em andamento"} · diferença final ${escapeHtml(formatCurrency(Number(entry.statementClosing) - Number(entry.calculatedClosing), entry.currency))}<button type="button" class="row-action-text" data-load-reconciliation="${escapeHtml(entry.id)}">Consultar</button>${(entry.history || []).map((item) => `<small>${escapeHtml(formatDateTime(item.at))} · ${escapeHtml(item.by || item.byName || "usuário")}${item.reason ? ` · ${escapeHtml(item.reason)}` : ""}</small>`).join("")}</article>`)
+    .join("") || '<p class="module-muted">Nenhuma conciliação anterior para esta carteira.</p>';
+}
+
+function financialPeriodSnapshot(company, month) {
+  const firstDay = `${month}-01`;
+  if (!/^\d{4}-\d{2}$/.test(month) || !window.AceguaFinancialWorkflows.validDate(firstDay)) {
+    throw new TypeError("Competência mensal inválida.");
+  }
+  const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0))
+    .toISOString().slice(0, 10);
+  const previousDate = new Date(`${firstDay}T00:00:00.000Z`);
+  previousDate.setUTCDate(previousDate.getUTCDate() - 1);
+  const periodOpeningDate = previousDate.toISOString().slice(0, 10);
+  const companyWallets = financialWallets.filter((wallet) => wallet.company === company);
+  const walletBalances = companyWallets.map((wallet) => ({
+    walletId: wallet.id,
+    name: wallet.name,
+    currency: wallet.currency,
+    openingBalance: financialPeriodSnapshotBalance(wallet, periodOpeningDate),
+    openingDate: wallet.openingDate,
+    closingBalance: financialPeriodSnapshotBalance(wallet, lastDay),
+  }));
+  const transactions = financialTransactions.filter((entry) => financeTransactionCompany(entry) === company
+    && entry.date >= firstDay && entry.date <= lastDay);
+  const totals = new Map();
+  transactions.forEach((entry) => {
+    const currency = entry.currency || "BRL";
+    if (!totals.has(currency)) totals.set(currency, { currency, income: 0, expenses: 0, fees: 0, reversals: 0 });
+    const row = totals.get(currency);
+    const amount = Math.round(Number(entry.amount) * 100);
+    if (entry.payableReversalOf) {
+      row.reversals += amount;
+      row.expenses -= amount;
+    } else if (entry.kind === "receita") row.income += amount;
+    else {
+      row.expenses += amount;
+      if (entry.financialTransferId || entry.payableFee) row.fees += amount;
+    }
+  });
+  const companyTransfers = financialTransfers.filter((entry) => entry.company === company
+    && ["completed", "reversed"].includes(entry.status) && entry.transferDate >= firstDay
+    && entry.transferDate <= lastDay);
+  const activePayments = demoPayablePayments.filter((payment) => payment.company === company
+    && payment.paymentDate <= lastDay && !financialTransactions.some((entry) =>
+      entry.payableReversalOf === payment.id && entry.date <= lastDay));
+  const pendingPayables = demoAccountsPayable.filter((entry) => entry.company === company
+    && entry.dueDate <= lastDay && entry.status !== "cancelled" && !entry.cancelled)
+    .map((entry) => {
+      const paid = activePayments.filter((payment) => payment.payableId === entry.id)
+        .reduce((sum, payment) => sum + Math.round(Number(payment.principal) * 100), 0);
+      return { id: entry.id, description: entry.description, currency: entry.currency,
+        dueDate: entry.dueDate, balance: Math.max(0, Math.round(Number(entry.amount) * 100) - paid) / 100 };
+    }).filter((entry) => entry.balance > 0);
+  const pendingReceivables = accountsReceivable.filter((entry) => entry.company === company
+    && entry.dueDate && entry.dueDate <= lastDay)
+    .map((entry) => {
+      const receivedByDate = receivablePayments.filter((payment) => payment.receivableId === entry.id
+        && payment.paymentDate <= lastDay)
+        .reduce((sum, payment) => sum + Math.round(Number(payment.amount) * 100), 0);
+      const balance = Math.max(0, Math.round(Number(entry.totalAmount) * 100)
+        - Math.round(Number(entry.initialReceivedAmount) * 100) - receivedByDate) / 100;
+      return { id: entry.id, reference: entry.serviceOrderReference,
+        dueDate: entry.dueDate, currency: "BRL", balance };
+    }).filter((entry) => entry.balance > 0);
+  const rates = financialExchangeRates.filter((rate) => rate.company === company
+    && rate.effectiveAt <= lastDay).sort((left, right) => right.effectiveAt.localeCompare(left.effectiveAt));
+  const usedRates = Array.from(new Map(rates.map((rate) =>
+    [`${rate.effectiveAt}|${rate.rate}`, { rate: Number(rate.rate), effectiveAt: rate.effectiveAt }])).values());
+  const consolidated = walletBalances.reduce((result, wallet) => {
+    const value = window.AceguaFinancialWorkflows.cents(wallet.closingBalance);
+    if (wallet.currency === "BRL") result.amount += value;
+    else {
+      const rate = rates.find((entry) => entry.effectiveAt <= lastDay);
+      if (!rate) result.available = false;
+      else result.amount += Math.round(value / Number(rate.rate));
+    }
+    return result;
+  }, { amount: 0, available: true });
+  return {
+    company,
+    periodStart: firstDay,
+    periodEnd: lastDay,
+    walletBalances,
+    totalsByCurrency: Array.from(totals.values()).map((entry) => ({
+      currency: entry.currency,
+      income: entry.income / 100,
+      expenses: entry.expenses / 100,
+      fees: entry.fees / 100,
+      reversals: entry.reversals / 100,
+      result: (entry.income + entry.expenses) / 100,
+    })),
+    transfers: companyTransfers.map((entry) => ({
+      id: entry.id, type: entry.transferType, status: entry.status,
+      sourceAmount: Number(entry.sourceAmount), sourceCurrency: entry.sourceCurrency,
+      destinationAmount: Number(entry.destinationAmount), destinationCurrency: entry.destinationCurrency,
+      date: entry.transferDate,
+    })),
+    pendingPayables,
+    pendingReceivables,
+    rates: usedRates,
+    consolidatedBRL: { amount: consolidated.amount / 100, available: consolidated.available },
+  };
+}
+
+function financialPeriodSnapshotBalance(wallet, date) {
+  return financialPeriodSnapshotBalanceCents(wallet, date) / 100;
+}
+
+function financialPeriodSnapshotBalanceCents(wallet, date) {
+  if (date < wallet.openingDate) return 0;
+  const opening = window.AceguaFinancialWorkflows.cents(wallet.openingBalance || 0);
+  const tx = financialTransactions.filter((entry) => financeTransactionCompany(entry) === wallet.company
+    && entry.walletId === wallet.id && entry.date >= wallet.openingDate && entry.date <= date);
+  const transactionCents = tx.reduce((sum, entry) => {
+    const amount = window.AceguaFinancialWorkflows.cents(entry.amount);
+    return sum + (entry.kind === "receita" ? amount : -amount);
+  }, 0);
+  const transferCents = financialTransfers.filter((entry) => entry.company === wallet.company
+    && ["completed", "reversed"].includes(entry.status) && entry.transferDate >= wallet.openingDate
+    && entry.transferDate <= date).reduce((sum, entry) => {
+    if (entry.sourceWalletId === wallet.id) return sum - window.AceguaFinancialWorkflows.cents(entry.sourceAmount);
+    if (entry.destinationWalletId === wallet.id) return sum + window.AceguaFinancialWorkflows.cents(entry.destinationAmount);
+    return sum;
+  }, 0);
+  return opening + transactionCents + transferCents;
+}
+
+function renderFinancialPeriodClosures() {
+  const section = document.querySelector("#financial-period-closing-section");
+  section.hidden = !hasPermission("finance.view");
+  if (section.hidden) return;
+  const companySelect = document.querySelector("#period-close-company");
+  populateFinancialCompanyFilter(companySelect);
+  const company = companySelect.value;
+  const monthInput = document.querySelector("#period-close-month");
+  const month = monthInput.value || currentMonthValue();
+  if (!monthInput.value) monthInput.value = month;
+  const preview = document.querySelector("#period-close-preview");
+  const closeButton = document.querySelector("#close-financial-period");
+  const reasonInput = document.querySelector("#period-reopen-reason");
+  const current = financialPeriodClosures.find((entry) => entry.company === company
+    && entry.periodStart === `${month}-01`);
+  const canClose = hasPermission("finance.edit") && Boolean(company);
+  const canReopen = hasPermission("finance.delete");
+  const snapshot = financialPeriodSnapshot(company, month);
+  preview.innerHTML = `<p>Período: <strong>${escapeHtml(formatDate(snapshot.periodStart))} a ${escapeHtml(formatDate(snapshot.periodEnd))}</strong> · Consolidado BRL: <strong>${snapshot.consolidatedBRL.available ? escapeHtml(formatCurrency(snapshot.consolidatedBRL.amount)) : "indisponível — cotação ausente"}</strong></p><p>${snapshot.walletBalances.map((wallet) => `${escapeHtml(wallet.name)}: ${escapeHtml(formatCurrency(wallet.closingBalance, wallet.currency))}`).join(" · ") || "Nenhuma carteira"} </p><p>Receitas/despesas: ${snapshot.totalsByCurrency.map((entry) => `${escapeHtml(entry.currency)} ${escapeHtml(formatCurrency(entry.income, entry.currency))} / ${escapeHtml(formatCurrency(entry.expenses, entry.currency))}`).join(" · ") || "sem movimentações"} · Tarifas: ${snapshot.totalsByCurrency.map((entry) => `${escapeHtml(formatCurrency(entry.fees, entry.currency))} ${escapeHtml(entry.currency)}`).join(", ") || "—"}</p><p>Contas pendentes até o fechamento: ${snapshot.pendingPayables.length} a pagar · ${snapshot.pendingReceivables.length} a receber · ${snapshot.transfers.length} transferências/estornos</p><p>Cotações: ${snapshot.rates.map((rate) => `1 BRL = ${rate.rate.toFixed(6)} UYU (${escapeHtml(formatDate(rate.effectiveAt))})`).join(" · ") || "nenhuma cotação histórica"}</p>`;
+  closeButton.disabled = !canClose || Boolean(current && current.status === "closed");
+  closeButton.textContent = current && current.status === "reopened" ? "Fechar novamente" : "Fechar competência";
+  document.querySelector("#period-closures-history").innerHTML = financialPeriodClosures
+    .filter((entry) => entry.company === company)
+    .sort((left, right) => right.periodStart.localeCompare(left.periodStart))
+    .map((entry) => `<article class="finance-history-entry"><strong>${escapeHtml(entry.periodStart.slice(0, 7))}</strong> · ${entry.status === "closed" ? "Fechado" : "Reaberto"} · ${escapeHtml(formatDateTime(entry.updatedAt || entry.createdAt))}<button type="button" class="row-action-text" data-view-period-closure="${escapeHtml(entry.id)}">Detalhes</button>${entry.status === "closed" && canReopen ? `<button type="button" class="row-action-text" data-reopen-period="${escapeHtml(entry.id)}">Reabrir</button>` : ""}${(entry.history || []).map((item) => `<small>${escapeHtml(formatDateTime(item.at))} · ${escapeHtml(item.by || item.byName || "usuário")}${item.reason ? ` · ${escapeHtml(item.reason)}` : ""}</small>`).join("")}</article>`)
+    .join("") || '<p class="module-muted">Nenhum fechamento anterior para esta empresa.</p>';
+  reasonInput.disabled = !canReopen;
+}
+
+function reportRowsTable(headers, rows, emptyText) {
+  if (!rows.length) return `<p class="module-muted">${emptyText}</p>`;
+  return `<div class="module-table-wrap finance-table-wrap"><table class="module-table finance-table"><thead><tr>${headers.map((value) => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+}
+
+function getFinancialReportData(from, to, company, walletId = "todas", currency = "todas") {
+  const dateAllowed = (date) => (!from || date >= from) && (!to || date <= to);
+  const companyAllowed = (entryCompany) => (!company || company === "todas" || entryCompany === company);
+  const scopedTransactions = financialTransactions.filter((entry) =>
+    companyAllowed(financeTransactionCompany(entry)) && dateAllowed(entry.date)
+    && (walletId === "todas" || entry.walletId === walletId)
+    && (currency === "todas" || (entry.currency || "BRL") === currency));
+  const scopedTransfers = financialTransfers.filter((entry) => companyAllowed(entry.company)
+    && dateAllowed(entry.transferDate)
+    && (walletId === "todas" || entry.sourceWalletId === walletId || entry.destinationWalletId === walletId)
+    && (currency === "todas" || entry.sourceCurrency === currency || entry.destinationCurrency === currency));
+  return window.AceguaFinancialWorkflows.summarize({
+    from, to, company,
+    transactions: scopedTransactions,
+    transfers: scopedTransfers,
+    payables: demoAccountsPayable.filter((entry) => companyAllowed(entry.company)
+      && dateAllowed(entry.dueDate) && (currency === "todas" || entry.currency === currency)),
+    payablePayments: demoPayablePayments,
+    receivables: accountsReceivable.filter((entry) => companyAllowed(entry.company)
+      && dateAllowed(entry.dueDate) && (currency === "todas" || currency === "BRL")),
+  });
+}
+
+function renderFinancialReports() {
+  const section = document.querySelector("#financial-reports-section");
+  section.hidden = !hasPermission("finance.view");
+  if (section.hidden) return;
+  const companySelect = document.querySelector("#report-company");
+  populateFinancialCompanyFilter(companySelect, true);
+  const walletSelect = document.querySelector("#report-wallet");
+  const selectedWallet = walletSelect.value;
+  const company = companySelect.value;
+  const allowedWallets = financialWallets.filter((wallet) => hasCompanyAccess(wallet.company)
+    && (!isDemoEnvironment() || !demoViewCompany || wallet.company === demoViewCompany)
+    && (company === "todas" || wallet.company === company));
+  walletSelect.innerHTML = '<option value="todas">Todas as carteiras</option>' + allowedWallets.map((wallet) =>
+    `<option value="${escapeHtml(wallet.id)}">${escapeHtml(wallet.name)} · ${escapeHtml(wallet.currency)} · ${escapeHtml(companyLabel(wallet.company))}</option>`,
+  ).join("");
+  walletSelect.value = allowedWallets.some((wallet) => wallet.id === selectedWallet) ? selectedWallet : "todas";
+  const from = document.querySelector("#report-from").value;
+  const to = document.querySelector("#report-to").value;
+  const currency = document.querySelector("#report-currency").value;
+  const walletId = walletSelect.value;
+  const notice = document.querySelector("#financial-report-notice");
+  const invalid = from && to && from > to;
+  const result = invalid ? { totals: [], categories: [], walletTotals: [], consolidatedBRL: [], missingRateCompanies: [], transfers: [], forecasts: [] }
+    : getFinancialReportData(from, to, company, walletId, currency);
+  const currencyAllowed = (value) => currency === "todas" || value === currency;
+  const companyAllowed = (value) => hasCompanyAccess(value)
+    && (!isDemoEnvironment() || !demoViewCompany || value === demoViewCompany);
+  const totals = result.totals.filter((entry) => companyAllowed(entry.company) && currencyAllowed(entry.currency));
+  const categories = result.categories.filter((entry) => companyAllowed(entry.company) && currencyAllowed(entry.currency)
+    && (walletId === "todas" || financialTransactions.some((transaction) =>
+      transaction.walletId === walletId && transaction.company === entry.company
+      && (transaction.category || "Sem categoria") === entry.category)));
+  const wallets = allowedWallets.filter((wallet) => (walletId === "todas" || wallet.id === walletId)
+    && currencyAllowed(wallet.currency)).map((wallet) => {
+    const balance = financialPeriodSnapshotBalance(wallet, todayDateValue());
+    const rate = wallet.currency === "BRL" ? null : currentExchangeRate(wallet.company, todayDateValue());
+    const converted = wallet.currency === "BRL" ? balance : rate ? balance / Number(rate.rate) : null;
+    return `<tr><td>${escapeHtml(companyLabel(wallet.company))}</td><td>${escapeHtml(wallet.name)}</td><td>${escapeHtml(formatCurrency(balance, wallet.currency))}</td><td>${converted === null ? "— sem cotação atual" : escapeHtml(formatCurrency(converted))}</td></tr>`;
+  });
+  document.querySelector("#financial-report-totals").innerHTML = reportRowsTable(
+    ["Empresa", "Moeda", "Receitas", "Despesas", "Resultado"],
+    totals.map((entry) => `<tr><td>${escapeHtml(companyLabel(entry.company))}</td><td>${escapeHtml(entry.currency)}</td><td>${escapeHtml(formatCurrency(entry.income / 100, entry.currency))}</td><td>${escapeHtml(formatCurrency(entry.expense / 100, entry.currency))}</td><td>${escapeHtml(formatCurrency(entry.result / 100, entry.currency))}</td></tr>`),
+    "Sem movimentações para os filtros selecionados.",
+  );
+  document.querySelector("#financial-report-categories").innerHTML = reportRowsTable(
+    ["Empresa", "Categoria", "Moeda", "Saldo"],
+    categories.map((entry) => `<tr><td>${escapeHtml(companyLabel(entry.company))}</td><td>${escapeHtml(entry.category)}</td><td>${escapeHtml(entry.currency)}</td><td>${escapeHtml(formatCurrency(entry.amount / 100, entry.currency))}</td></tr>`),
+    "Sem receitas ou despesas por categoria.",
+  );
+  const reportTransactions = financialTransactions.filter((entry) =>
+    companyAllowed(financeTransactionCompany(entry)) && (!from || entry.date >= from)
+    && (!to || entry.date <= to) && (walletId === "todas" || entry.walletId === walletId)
+    && (currency === "todas" || (entry.currency || "BRL") === currency));
+  const transferMovements = financialTransfers.filter((entry) => companyAllowed(entry.company)
+    && ["completed", "reversed"].includes(entry.status) && (!from || entry.transferDate >= from)
+    && (!to || entry.transferDate <= to)
+    && (walletId === "todas" || entry.sourceWalletId === walletId || entry.destinationWalletId === walletId)
+    && (currency === "todas" || entry.sourceCurrency === currency || entry.destinationCurrency === currency))
+    .flatMap((entry) => {
+      const source = financialWallets.find((wallet) => wallet.id === entry.sourceWalletId);
+      const destination = financialWallets.find((wallet) => wallet.id === entry.destinationWalletId);
+      return [
+        { date: entry.transferDate, company: entry.company, walletId: entry.sourceWalletId, wallet: source?.name || "Origem",
+          description: entry.transferType === "reversal" ? "Estorno de transferência enviado" : "Transferência enviada",
+          currency: entry.sourceCurrency, amount: -Number(entry.sourceAmount) },
+        { date: entry.transferDate, company: entry.company, walletId: entry.destinationWalletId, wallet: destination?.name || "Destino",
+          description: entry.transferType === "reversal" ? "Estorno de transferência recebido" : "Transferência recebida",
+          currency: entry.destinationCurrency, amount: Number(entry.destinationAmount) },
+      ];
+    }).filter((entry) => walletId === "todas" || entry.walletId === walletId);
+  const walletMovements = reportTransactions.map((entry) => ({
+    date: entry.date,
+    company: financeTransactionCompany(entry),
+    wallet: financialWallets.find((wallet) => wallet.id === entry.walletId)?.name || "Sem carteira",
+    description: entry.description,
+    currency: entry.currency || "BRL",
+    amount: Number(entry.amount) * (entry.payableReversalOf ? 1 : entry.kind === "receita" ? 1 : -1),
+    type: entry.payableReversalOf ? "Estorno de despesa" : entry.financialTransferId || entry.payableFee
+      ? "Tarifa" : entry.kind === "receita" ? "Receita" : "Despesa",
+  })).concat(transferMovements).sort((left, right) => right.date.localeCompare(left.date));
+  document.querySelector("#financial-report-wallet-movements").innerHTML = reportRowsTable(
+    ["Data", "Empresa", "Carteira", "Tipo", "Descrição", "Valor original"],
+    walletMovements.map((entry) => `<tr><td>${escapeHtml(formatDate(entry.date))}</td><td>${escapeHtml(companyLabel(entry.company))}</td><td>${escapeHtml(entry.wallet)}</td><td>${escapeHtml(entry.type || "Transferência")}</td><td>${escapeHtml(entry.description)}</td><td>${entry.amount >= 0 ? "+" : "−"}${escapeHtml(formatCurrency(Math.abs(entry.amount), entry.currency))}</td></tr>`),
+    "Sem movimentações por carteira no período.",
+  );
+  document.querySelector("#financial-report-wallets").innerHTML = reportRowsTable(
+    ["Empresa", "Carteira", "Saldo original", "Equivalente BRL"],
+    wallets,
+    "Nenhuma carteira para os filtros selecionados.",
+  );
+  const fees = reportTransactions.filter((entry) => entry.financialTransferId || entry.payableFee);
+  document.querySelector("#financial-report-fees").innerHTML = reportRowsTable(
+    ["Data", "Empresa", "Descrição", "Moeda", "Tarifa"],
+    fees.map((entry) => `<tr><td>${escapeHtml(formatDate(entry.date))}</td><td>${escapeHtml(companyLabel(financeTransactionCompany(entry)))}</td><td>${escapeHtml(entry.description)}</td><td>${escapeHtml(entry.currency || "BRL")}</td><td>${escapeHtml(formatCurrency(Number(entry.amount), entry.currency || "BRL"))}</td></tr>`),
+    "Sem tarifas financeiras no período.",
+  );
+  const forecasts = result.forecasts.filter((entry) => companyAllowed(entry.company)
+    && currencyAllowed(entry.currency)
+    && (walletId === "todas" || entry.walletId === walletId));
+  document.querySelector("#financial-report-forecasts").innerHTML = reportRowsTable(
+    ["Vencimento", "Empresa", "Tipo", "Descrição", "Moeda", "Saldo previsto"],
+    forecasts.map((entry) => `<tr><td>${escapeHtml(entry.date ? formatDate(entry.date) : "Sem data")}</td><td>${escapeHtml(companyLabel(entry.company))}</td><td>${escapeHtml(entry.type)}</td><td>${escapeHtml(entry.description || "—")}</td><td>${escapeHtml(entry.currency)}</td><td>${escapeHtml(formatCurrency(entry.amount / 100, entry.currency))}</td></tr>`),
+    "Sem contas pendentes no período.",
+  );
+  const transfers = result.transfers.filter((entry) => companyAllowed(entry.company)
+    && (walletId === "todas" || entry.sourceWalletId === walletId || entry.destinationWalletId === walletId)
+    && (currency === "todas" || entry.sourceCurrency === currency || entry.destinationCurrency === currency));
+  document.querySelector("#financial-report-transfers").innerHTML = reportRowsTable(
+    ["Data", "Empresa", "Origem", "Destino", "Tipo", "Situação"],
+    transfers.map((entry) => {
+      const source = financialWallets.find((wallet) => wallet.id === entry.sourceWalletId);
+      const destination = financialWallets.find((wallet) => wallet.id === entry.destinationWalletId);
+      return `<tr><td>${escapeHtml(formatDate(entry.transferDate))}</td><td>${escapeHtml(companyLabel(entry.company))}</td><td>${escapeHtml(source?.name || "—")} · ${escapeHtml(formatCurrency(Number(entry.sourceAmount), entry.sourceCurrency))}</td><td>${escapeHtml(destination?.name || "—")} · ${escapeHtml(formatCurrency(Number(entry.destinationAmount), entry.destinationCurrency))}</td><td>${entry.transferType === "reversal" ? "Estorno" : "Transferência"}</td><td>${entry.status === "reversed" ? "Estornada" : "Concluída"}</td></tr>`;
+    }),
+    "Sem transferências no período.",
+  );
+  const compareFrom = document.querySelector("#report-compare-from").value;
+  const compareTo = document.querySelector("#report-compare-to").value;
+  const compare = compareFrom && compareTo && compareFrom <= compareTo
+    ? getFinancialReportData(compareFrom, compareTo, company, walletId, currency).totals
+      .filter((entry) => companyAllowed(entry.company) && currencyAllowed(entry.currency))
+    : [];
+  document.querySelector("#financial-report-comparison").innerHTML = reportRowsTable(
+    ["Empresa", "Moeda", "Resultado atual", "Resultado comparado", "Variação"],
+    totals.map((entry) => {
+      const previous = compare.find((item) => item.company === entry.company && item.currency === entry.currency);
+      const previousResult = previous ? previous.result : 0;
+      return `<tr><td>${escapeHtml(companyLabel(entry.company))}</td><td>${escapeHtml(entry.currency)}</td><td>${escapeHtml(formatCurrency(entry.result / 100, entry.currency))}</td><td>${escapeHtml(formatCurrency(previousResult / 100, entry.currency))}</td><td>${escapeHtml(formatCurrency((entry.result - previousResult) / 100, entry.currency))}</td></tr>`;
+    }),
+    "Informe um período de comparação válido.",
+  );
+  const consolidatedText = result.consolidatedBRL.filter((entry) => companyAllowed(entry.company))
+    .map((entry) => `${companyLabel(entry.company)}: ${entry.available
+      ? formatCurrency(entry.amount / 100) : "indisponível (snapshot ausente)"}`).join(" · ");
+  notice.textContent = invalid ? "Período inválido: a data inicial é posterior à final."
+    : `Consolidado histórico em BRL: ${consolidatedText || "sem dados"}. Valores por moeda permanecem separados; equivalentes atuais de carteiras usam a cotação vigente.`;
+  section.dataset.exportRows = JSON.stringify({
+    totals: totals.map((entry) => ({ company: entry.company, currency: entry.currency, income: entry.income / 100, expense: entry.expense / 100, result: entry.result / 100 })),
+    categories: categories.map((entry) => ({ company: entry.company, category: entry.category, currency: entry.currency, amount: entry.amount / 100 })),
+    transfers: transfers.map((entry) => ({ id: entry.id, company: entry.company, date: entry.transferDate, sourceAmount: entry.sourceAmount, sourceCurrency: entry.sourceCurrency, destinationAmount: entry.destinationAmount, destinationCurrency: entry.destinationCurrency })),
+    movements: walletMovements.map((entry) => ({ company: entry.company, date: entry.date, wallet: entry.wallet, type: entry.type || "Transferência", description: entry.description, currency: entry.currency, amount: entry.amount })),
+    fees: fees.map((entry) => ({ company: financeTransactionCompany(entry), date: entry.date, description: entry.description, currency: entry.currency || "BRL", amount: Number(entry.amount) })),
+    forecasts: forecasts.map((entry) => ({ company: entry.company, date: entry.date, type: entry.type, description: entry.description, currency: entry.currency, amount: entry.amount / 100 })),
+  });
+}
+
+async function saveFinancialReconciliation(status) {
+  if (!hasPermission("finance.edit")) {
+    announce("Seu cargo não permite alterar conciliações.");
+    return;
+  }
+  const company = document.querySelector("#reconciliation-company").value;
+  const wallet = financialWallets.find((entry) => entry.id === document.querySelector("#reconciliation-wallet").value
+    && entry.company === company);
+  const start = document.querySelector("#reconciliation-from").value;
+  const end = document.querySelector("#reconciliation-to").value;
+  const existing = financialReconciliations.find((entry) => entry.walletId === (wallet && wallet.id)
+    && entry.periodStart === start && entry.periodEnd === end);
+  if (!wallet || !window.AceguaFinancialWorkflows.validDate(start)
+    || !window.AceguaFinancialWorkflows.validDate(end) || start > end) {
+    announce("Selecione uma carteira e um período válido para conciliar.");
+    return;
+  }
+  const matchedMovementIds = Array.from(document.querySelectorAll("[data-reconciliation-match]:checked"))
+    .map((checkbox) => checkbox.dataset.reconciliationMatch);
+  const statementOpening = Number(document.querySelector("#reconciliation-opening").value);
+  const statementClosing = Number(document.querySelector("#reconciliation-closing").value);
+  const adjustmentAmount = Number(document.querySelector("#reconciliation-adjustment-amount").value || 0);
+  const adjustmentReason = document.querySelector("#reconciliation-adjustment-reason").value.trim();
+  if (![statementOpening, statementClosing, adjustmentAmount].every(Number.isFinite)) {
+    announce("Informe saldos numéricos válidos.");
+    return;
+  }
+  const calculated = window.AceguaFinancialWorkflows.reconcile(wallet, {
+    periodStart: start, periodEnd: end, statementOpening, statementClosing, matchedMovementIds,
+  }, { transactions: financialTransactions, transfers: financialTransfers });
+  if (status === "reconciled" && calculated.pendingCount) {
+    announce("Marque todas as movimentações como conciliadas antes de concluir.");
+    return;
+  }
+  if (status === "reconciled" && (calculated.openingDifference !== 0 || calculated.closingDifference !== 0)
+    && (Math.round(adjustmentAmount * 100) !== calculated.closingDifference
+      || adjustmentReason.length < 10)) {
+    announce("A diferença final deve ser informada como ajuste documentado, com justificativa de pelo menos 10 caracteres. Nenhum lançamento será criado.");
+    return;
+  }
+  const now = new Date().toISOString();
+  const record = {
+    id: existing?.id || `RECON-${createRequestUuid()}`,
+    company, walletId: wallet.id, periodStart: start, periodEnd: end, currency: wallet.currency,
+    statementOpening, statementClosing,
+    calculatedOpening: calculated.calculatedOpening / 100,
+    calculatedClosing: calculated.calculatedClosing / 100,
+    adjustmentAmount, adjustmentReason, matchedMovementIds, status,
+    history: [...(existing?.history || []), {
+      action: existing ? "updated" : "created",
+      status,
+      at: now,
+      by: currentActorName(),
+      adjustmentAmount,
+      adjustmentReason,
+    }],
+    createdByName: existing?.createdByName || currentActorName(),
+    createdAt: existing?.createdAt || now,
+    updatedByName: currentActorName(), updatedAt: now,
+  };
+  try {
+    if (isCloudEnvironment()) {
+      const { data, error } = await supabaseClient.rpc("save_financial_reconciliation", { p_data: record });
+      if (error) throw error;
+      const mapped = collectionFromCloud(FINANCIAL_RECONCILIATIONS_STORAGE_KEY, Array.isArray(data) ? data[0] : data);
+      financialReconciliations = [...financialReconciliations.filter((entry) => entry.id !== mapped.id), mapped];
+    } else {
+      const next = [...financialReconciliations.filter((entry) => entry.id !== record.id), record];
+      if (!await saveCollection(FINANCIAL_RECONCILIATIONS_STORAGE_KEY, next, "a conciliação",
+        { record, isUpdate: Boolean(existing) })) return;
+      financialReconciliations = next;
+    }
+    reconciliationDraftKey = `${wallet.id}|${start}|${end}`;
+    reconciliationDraftMatches = matchedMovementIds;
+    renderFinancialReconciliation();
+    announce(status === "reconciled" ? "Conciliação concluída e registrada no histórico." : "Conciliação salva.");
+  } catch (error) {
+    console.error("Não foi possível salvar a conciliação financeira.", error);
+    announce(`Não foi possível salvar a conciliação: ${error.message || "erro desconhecido"}`);
+  }
+}
+
+async function reopenFinancialReconciliation() {
+  if (!hasPermission("finance.delete")) {
+    announce("Seu cargo não permite reabrir conciliações.");
+    return;
+  }
+  const record = financialReconciliations.find((entry) => entry.id === selectedFinancialReconciliationId);
+  const reason = document.querySelector("#reconciliation-reopen-reason").value.trim();
+  if (!record || reason.length < 10) {
+    announce("Selecione uma conciliação concluída e informe uma justificativa de pelo menos 10 caracteres.");
+    return;
+  }
+  try {
+    let updated;
+    if (isCloudEnvironment()) {
+      const { data, error } = await supabaseClient.rpc("reopen_financial_reconciliation", {
+        p_id: record.id, p_reason: reason,
+      });
+      if (error) throw error;
+      updated = collectionFromCloud(FINANCIAL_RECONCILIATIONS_STORAGE_KEY, Array.isArray(data) ? data[0] : data);
+    } else {
+      updated = { ...record, status: "open", updatedAt: new Date().toISOString(), updatedByName: currentActorName(),
+        history: [...(record.history || []), { action: "reopened", at: new Date().toISOString(), by: currentActorName(), reason }] };
+      const next = financialReconciliations.map((entry) => entry.id === record.id ? updated : entry);
+      if (!await saveCollection(FINANCIAL_RECONCILIATIONS_STORAGE_KEY, next, "a conciliação reaberta",
+        { record: updated, isUpdate: true })) return;
+      financialReconciliations = next;
+    }
+    if (isCloudEnvironment()) financialReconciliations = financialReconciliations.map((entry) => entry.id === updated.id ? updated : entry);
+    renderFinancialReconciliation();
+    announce("Conciliação reaberta com justificativa e trilha de auditoria.");
+  } catch (error) {
+    console.error("Não foi possível reabrir a conciliação.", error);
+    announce(`Não foi possível reabrir a conciliação: ${error.message || "erro desconhecido"}`);
+  }
+}
+
+async function closeFinancialPeriod() {
+  if (!hasPermission("finance.edit")) {
+    announce("Seu cargo não permite fechar competências financeiras.");
+    return;
+  }
+  const company = document.querySelector("#period-close-company").value;
+  const month = document.querySelector("#period-close-month").value;
+  const firstDay = `${month}-01`;
+  const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0))
+    .toISOString().slice(0, 10);
+  const existing = financialPeriodClosures.find((entry) => entry.company === company && entry.periodStart === firstDay);
+  if (existing?.status === "closed") {
+    announce("Esta competência já está fechada.");
+    return;
+  }
+  const snapshot = financialPeriodSnapshot(company, month);
+  const record = {
+    id: existing?.id || `CLOSE-${createRequestUuid()}`,
+    company, periodStart: firstDay, periodEnd: lastDay, status: "closed", snapshot,
+    history: existing?.history || [], createdByName: existing?.createdByName || currentActorName(),
+    createdAt: existing?.createdAt || new Date().toISOString(),
+    updatedByName: currentActorName(), updatedAt: new Date().toISOString(),
+  };
+  try {
+    if (isCloudEnvironment()) {
+      const { data, error } = await supabaseClient.rpc("close_financial_period", {
+        p_id: record.id, p_company: company, p_period_start: firstDay,
+        p_period_end: lastDay, p_snapshot: snapshot,
+      });
+      if (error) throw error;
+      const mapped = collectionFromCloud(FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY, Array.isArray(data) ? data[0] : data);
+      financialPeriodClosures = [...financialPeriodClosures.filter((entry) => entry.id !== mapped.id), mapped];
+    } else {
+      record.history = [...record.history, { action: "closed", at: record.updatedAt, by: currentActorName(), snapshot }];
+      const next = [...financialPeriodClosures.filter((entry) => entry.id !== record.id), record];
+      if (!await saveCollection(FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY, next, "o fechamento mensal",
+        { record, isUpdate: Boolean(existing) })) return;
+      financialPeriodClosures = next;
+    }
+    renderFinancialPeriodClosures();
+    announce("Competência fechada com snapshot auditável. Alterações retroativas estão bloqueadas.");
+  } catch (error) {
+    console.error("Não foi possível fechar a competência financeira.", error);
+    announce(`Não foi possível fechar a competência: ${error.message || "erro desconhecido"}`);
+  }
+}
+
+async function reopenFinancialPeriod(id) {
+  if (!hasPermission("finance.delete")) {
+    announce("Seu cargo não permite reabrir competências.");
+    return;
+  }
+  const record = financialPeriodClosures.find((entry) => entry.id === id);
+  const reason = document.querySelector("#period-reopen-reason").value.trim();
+  if (!record || reason.length < 10) {
+    announce("Informe uma justificativa de pelo menos 10 caracteres antes de reabrir.");
+    return;
+  }
+  try {
+    let updated;
+    if (isCloudEnvironment()) {
+      const { data, error } = await supabaseClient.rpc("reopen_financial_period", {
+        p_id: record.id, p_reason: reason,
+      });
+      if (error) throw error;
+      updated = collectionFromCloud(FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY, Array.isArray(data) ? data[0] : data);
+    } else {
+      updated = { ...record, status: "reopened", updatedByName: currentActorName(),
+        updatedAt: new Date().toISOString(),
+        history: [...(record.history || []), { action: "reopened", at: new Date().toISOString(), by: currentActorName(), reason }] };
+      const next = financialPeriodClosures.map((entry) => entry.id === record.id ? updated : entry);
+      if (!await saveCollection(FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY, next, "a reabertura do fechamento",
+        { record: updated, isUpdate: true })) return;
+      financialPeriodClosures = next;
+    }
+    if (isCloudEnvironment()) financialPeriodClosures = financialPeriodClosures.map((entry) => entry.id === updated.id ? updated : entry);
+    renderFinancialPeriodClosures();
+    announce("Competência reaberta com justificativa e auditoria.");
+  } catch (error) {
+    console.error("Não foi possível reabrir a competência.", error);
+    announce(`Não foi possível reabrir a competência: ${error.message || "erro desconhecido"}`);
+  }
+}
+
+function exportFinancialReport() {
+  const section = document.querySelector("#financial-reports-section");
+  const rows = JSON.parse(section.dataset.exportRows || "{}");
+  const csvRows = [["tipo", "empresa", "categoria", "moeda", "data", "receitas", "despesas", "resultado", "valor", "origem", "destino"]];
+  (rows.totals || []).forEach((entry) => csvRows.push(["resultado", companyLabel(entry.company), "", entry.currency, "",
+    entry.income, entry.expense, entry.result, "", "", ""]));
+  (rows.categories || []).forEach((entry) => csvRows.push(["categoria", companyLabel(entry.company), entry.category,
+    entry.currency, "", "", "", "", entry.amount, "", ""]));
+  (rows.transfers || []).forEach((entry) => csvRows.push(["transferência/estorno", companyLabel(entry.company), "",
+    "", entry.date, "", "", "", "", `${entry.sourceAmount} ${entry.sourceCurrency}`,
+    `${entry.destinationAmount} ${entry.destinationCurrency}`]));
+  (rows.movements || []).forEach((entry) => csvRows.push(["movimentação", companyLabel(entry.company), entry.description,
+    entry.currency, entry.date, "", "", "", entry.amount, entry.wallet, entry.type]));
+  (rows.fees || []).forEach((entry) => csvRows.push(["tarifa", companyLabel(entry.company), entry.description,
+    entry.currency, entry.date, "", "", "", entry.amount, "", ""]));
+  (rows.forecasts || []).forEach((entry) => csvRows.push(["previsão", companyLabel(entry.company), entry.description,
+    entry.currency, entry.date, "", "", "", entry.amount, "", entry.type]));
+  const csv = csvRows.map((row) => row.map((value) =>
+    `"${String(value === null || value === undefined ? "" : value).replace(/"/g, '""')}"`,
+  ).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `relatorio-financeiro-${todayDateValue()}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 function updateFinancialClosureAmounts() {
@@ -3089,6 +4191,9 @@ function updateFinancialClosureAmounts() {
   form.elements.paymentMethod.required = hasReceipt;
   form.elements.receivedDate.disabled = !hasReceipt;
   form.elements.paymentMethod.disabled = !hasReceipt;
+  const canSelectWallet = canConfirmFinancialEntries();
+  form.elements.walletId.required = hasReceipt && canSelectWallet;
+  form.elements.walletId.disabled = !hasReceipt || !canSelectWallet;
   form.elements.dueDate.required = balanceCents > 0;
   form.elements.dueDate.disabled = balanceCents === 0;
 }
@@ -3114,6 +4219,8 @@ function openFinancialClosureModal(orderId, overrideReason = "", totalAmount = n
   form.elements.dueDate.value = "";
   form.elements.receivedDate.value = "";
   form.elements.paymentMethod.value = "";
+  populateCompanyWalletSelect(form.elements.walletId, order.company);
+  document.querySelector("#financial-closure-wallet-field").hidden = !canConfirmFinancialEntries();
   form.elements.terms.value = "";
   form.elements.notes.value = "";
   pendingFinancialCompletion = { orderId: order.id, overrideReason };
@@ -3150,7 +4257,63 @@ function currentActorName() {
     || "Usuário local";
 }
 
+function payableCompanyScope() {
+  return isDemoEnvironment() ? demoCompanyScope() : Array.from(currentCompanies);
+}
+
+function newPayableRecordId(prefix, records) {
+  return isCloudEnvironment() ? `${prefix}${createRequestUuid()}` : nextRecordId(records, prefix);
+}
+
+async function callPayableRpc(name, args) {
+  const { data, error } = await supabaseClient.rpc(name, args);
+  if (error) throw error;
+  return data;
+}
+
+function activePayablePayments(accountId) {
+  const reversed = new Set(financialTransactions.filter((entry) => entry.payableReversalOf)
+    .map((entry) => entry.payableReversalOf));
+  return demoPayablePayments.filter((payment) => payment.payableId === accountId && !reversed.has(payment.id));
+}
+
+async function reloadPayables(generation) {
+  if (isDemoEnvironment()) {
+    if (generation !== demoGeneration) return false;
+    const provider = currentDataProvider();
+    const scope = demoCompanyScope();
+    const [accounts, payments, transactions, recurrences] = await Promise.all([
+      runDemoProviderOperation(() => provider.readCollection("accountsPayable", [], { company: scope })),
+      runDemoProviderOperation(() => provider.readCollection("payablePayments", [], { company: scope })),
+      runDemoProviderOperation(() => provider.readCollection(FINANCE_STORAGE_KEY, [], { company: scope })),
+      runDemoProviderOperation(() => provider.readCollection("payableRecurrences", [], { company: scope })),
+    ]);
+    if (generation !== demoGeneration) return false;
+    demoAccountsPayable = accounts;
+    demoPayablePayments = payments;
+    demoPayableRecurrences = recurrences;
+    financialTransactions = transactions.map(normalizeFinanceTransaction);
+  } else if (isCloudEnvironment()) {
+    await loadCloudData(currentAuthUser);
+    return true;
+  } else {
+    const [accounts, payments, transactions, recurrences] = await Promise.all([
+      loadCollection(PAYABLES_STORAGE_KEY, []),
+      loadCollection(PAYABLE_PAYMENTS_STORAGE_KEY, []),
+      loadCollection(FINANCE_STORAGE_KEY, []),
+      loadCollection(PAYABLE_RECURRENCES_STORAGE_KEY, []),
+    ]);
+    demoAccountsPayable = accounts;
+    demoPayablePayments = payments;
+    demoPayableRecurrences = recurrences;
+    financialTransactions = transactions.map(normalizeFinanceTransaction);
+  }
+  renderFinance();
+  return true;
+}
+
 async function persistLocalWorkflowCollections(collections) {
+  if (!isCloudEnvironment()) ensureNoClosedFinancialPeriodChanges(collections);
   const save = () => currentDataProvider().saveCollectionsAtomically(
     collections,
     isDemoEnvironment() ? { companyScope: demoCompanyScope() } : undefined,
@@ -3158,27 +4321,25 @@ async function persistLocalWorkflowCollections(collections) {
   return await (isDemoEnvironment() ? runDemoProviderOperation(save) : save());
 }
 
-function saveLegacyCollectionsAtomically(collections) {
-  const previousValues = new Map();
-  try {
-    Object.keys(collections).forEach((key) => previousValues.set(key, window.localStorage.getItem(key)));
-    Object.entries(collections).forEach(([key, records]) => {
-      window.localStorage.setItem(key, JSON.stringify(records));
+function getLegacyStorage() {
+  if (!legacyStorage) {
+    if (!window.AceguaLegacyStorage) throw new Error("O armazenamento local financeiro não foi carregado.");
+    legacyStorage = window.AceguaLegacyStorage.create({
+      storage: window.localStorage, locks: navigator.locks, keys: LEGACY_STORAGE_KEYS,
+      journalKey: "acegua-legacy-transaction-v1",
     });
-  } catch (error) {
-    previousValues.forEach((value, key) => {
-      try {
-        if (value === null) window.localStorage.removeItem(key);
-        else window.localStorage.setItem(key, value);
-      } catch (rollbackError) {
-        console.error(`Não foi possível restaurar ${key} após falha ao salvar um encerramento financeiro.`, rollbackError);
-      }
-    });
-    throw error;
   }
+  return legacyStorage;
 }
 
-function postFinancialDeclarationLocally(declaration, nextTransactions, nextReceivables) {
+async function saveLegacyCollectionsAtomically(collections) {
+  if (!legacySnapshot) throw new Error("Os dados locais ainda não foram carregados.");
+  ensureNoClosedFinancialPeriodChanges(collections);
+  const written = await getLegacyStorage().write(collections, new Map(legacySnapshot));
+  written.forEach((value, key) => legacySnapshot.set(key, value));
+}
+
+function postFinancialDeclarationLocally(declaration, nextTransactions, nextReceivables, walletId = null) {
   const receivedAmount = Number(declaration.confirmedReceivedAmount) || 0;
   const balanceAmount = Number(declaration.confirmedBalanceAmount) || 0;
   if (receivedAmount > 0) {
@@ -3193,6 +4354,8 @@ function postFinancialDeclarationLocally(declaration, nextTransactions, nextRece
         category: "Serviço",
         amount: receivedAmount,
         company: declaration.company,
+        walletId,
+        currency: "BRL",
         date: declaration.confirmedReceivedDate,
         serviceOrderId: declaration.serviceOrderId,
         clientId: declaration.clientId || null,
@@ -3223,8 +4386,17 @@ function postFinancialDeclarationLocally(declaration, nextTransactions, nextRece
 
 async function saveFinancialClosure(order, financialData) {
   if (!financialData) throw new Error("Informe a situação financeira da ordem.");
+  const canConfirm = canConfirmFinancialEntries() && hasCompanyAccess(order.company);
+  if (canConfirm && Number(financialData.receivedAmount) > 0
+    && !financialWallets.some((wallet) =>
+      wallet.id === financialData.walletId
+      && wallet.company === order.company
+      && wallet.currency === "BRL"
+      && wallet.status === "active")) {
+    throw new Error("Selecione uma carteira BRL ativa da mesma empresa para registrar o recebimento.");
+  }
   if (isCloudEnvironment()) {
-    const { data, error } = await supabaseClient.rpc("submit_service_order_financial_declaration", {
+    const { data, error } = await supabaseClient.rpc("submit_service_order_financial_declaration_with_wallet", {
       p_service_order_id: order.id,
       p_declared_status: financialData.status,
       p_received_amount: financialData.receivedAmount,
@@ -3233,6 +4405,7 @@ async function saveFinancialClosure(order, financialData) {
       p_due_date: financialData.dueDate || null,
       p_terms: financialData.terms || "",
       p_notes: financialData.notes || "",
+      p_wallet_id: canConfirm && Number(financialData.receivedAmount) > 0 ? financialData.walletId : null,
     });
     if (error) throw error;
     if (!data || !data.status) throw new Error("O banco não confirmou o estado da declaração financeira.");
@@ -3267,7 +4440,6 @@ async function saveFinancialClosure(order, financialData) {
     ? currentDataProvider().generateId("declaration")
     : `DECL-${Date.now()}-${createRequestUuid()}`;
   const actor = currentActorName();
-  const canConfirm = canConfirmFinancialEntries() && hasCompanyAccess(order.company);
   const declaration = {
     id,
     serviceOrderId: order.id,
@@ -3306,7 +4478,7 @@ async function saveFinancialClosure(order, financialData) {
   const nextDeclarations = [...financialDeclarations, declaration];
   const nextTransactions = [...financialTransactions];
   const nextReceivables = [...accountsReceivable];
-  if (canConfirm) postFinancialDeclarationLocally(declaration, nextTransactions, nextReceivables);
+  if (canConfirm) postFinancialDeclarationLocally(declaration, nextTransactions, nextReceivables, financialData.walletId || null);
   await persistLocalWorkflowCollections({
     [FINANCIAL_DECLARATIONS_STORAGE_KEY]: nextDeclarations,
     [RECEIVABLES_STORAGE_KEY]: nextReceivables,
@@ -3342,6 +4514,8 @@ function updateFinancialReviewBalance() {
   form.elements.confirmedPaymentMethod.required = hasReceipt;
   form.elements.confirmedReceivedDate.disabled = !hasReceipt;
   form.elements.confirmedPaymentMethod.disabled = !hasReceipt;
+  form.elements.walletId.required = hasReceipt;
+  form.elements.walletId.disabled = !hasReceipt;
   const hasBalance = receivedCents < totalCents;
   form.elements.confirmedDueDate.required = hasBalance;
   form.elements.confirmedDueDate.disabled = !hasBalance;
@@ -3362,6 +4536,7 @@ function openFinancialReviewModal(declarationId, decision) {
   form.elements.declarationId.value = declaration.id;
   form.dataset.totalAmount = String(declaration.totalAmount);
   form.elements.confirmedReceivedAmount.value = Number(declaration.declaredReceivedAmount).toFixed(2);
+  populateCompanyWalletSelect(form.elements.walletId, declaration.company);
   form.elements.confirmedReceivedDate.value = declaration.declaredReceivedDate || "";
   form.elements.confirmedPaymentMethod.value = declaration.declaredPaymentMethod || "";
   form.elements.confirmedDueDate.value = declaration.declaredDueDate || "";
@@ -3428,14 +4603,19 @@ async function saveFinancialReview(decision) {
     || receivedCents > totalCents
     || (receivedCents > 0 && (!form.elements.confirmedReceivedDate.value || !form.elements.confirmedPaymentMethod.value.trim()))
     || (receivedCents < totalCents && !form.elements.confirmedDueDate.value)
+    || (receivedCents > 0 && !financialWallets.some((wallet) =>
+      wallet.id === form.elements.walletId.value
+      && wallet.company === declaration.company
+      && wallet.currency === "BRL"
+      && wallet.status === "active"))
   )) {
-    announce("Confira os valores, a data e a forma de pagamento antes de aprovar.");
+    announce("Confira os valores, a data, a forma de pagamento e uma carteira BRL ativa antes de aprovar.");
     return false;
   }
 
   try {
     if (isCloudEnvironment()) {
-      const { error } = await supabaseClient.rpc("review_service_order_financial_declaration", {
+      const { error } = await supabaseClient.rpc("review_service_order_financial_declaration_with_wallet", {
         p_declaration_id: declaration.id,
         p_decision: decision,
         p_confirmed_received_amount: decision === "approved" ? receivedCents / 100 : null,
@@ -3443,6 +4623,7 @@ async function saveFinancialReview(decision) {
         p_confirmed_payment_method: decision === "approved" && receivedCents > 0 ? form.elements.confirmedPaymentMethod.value.trim() : "",
         p_confirmed_due_date: decision === "approved" && receivedCents < totalCents ? form.elements.confirmedDueDate.value : null,
         p_rejection_reason: decision === "rejected" ? rejectionReason : "",
+        p_wallet_id: decision === "approved" && receivedCents > 0 ? form.elements.walletId.value : null,
       });
       if (error) throw error;
     } else {
@@ -3463,7 +4644,9 @@ async function saveFinancialReview(decision) {
       const nextDeclarations = financialDeclarations.map((entry) => entry.id === declaration.id ? reviewed : entry);
       const nextTransactions = [...financialTransactions];
       const nextReceivables = [...accountsReceivable];
-      if (decision === "approved") postFinancialDeclarationLocally(reviewed, nextTransactions, nextReceivables);
+      if (decision === "approved") {
+        postFinancialDeclarationLocally(reviewed, nextTransactions, nextReceivables, form.elements.walletId.value);
+      }
       await persistLocalWorkflowCollections({
         [FINANCIAL_DECLARATIONS_STORAGE_KEY]: nextDeclarations,
         [RECEIVABLES_STORAGE_KEY]: nextReceivables,
@@ -3504,6 +4687,7 @@ function openReceivablePaymentModal(receivableId) {
   form.elements.amount.max = Number(receivable.balanceDue).toFixed(2);
   form.elements.amount.value = Number(receivable.balanceDue).toFixed(2);
   form.elements.paymentDate.value = todayDateValue();
+  populateCompanyWalletSelect(form.elements.walletId, receivable.company);
   document.querySelector("#receivable-payment-copy").textContent = `Ordem ${receivable.serviceOrderReference} · saldo atual ${formatCurrency(receivable.balanceDue)}.`;
   elements.receivablePaymentModal.hidden = false;
   document.body.style.overflow = "hidden";
@@ -3537,17 +4721,27 @@ async function saveReceivablePayment() {
   const paymentDate = form.elements.paymentDate.value;
   const paymentMethod = String(form.elements.paymentMethod.value).trim();
   const notes = String(form.elements.notes.value || "").trim();
+  const walletId = String(form.elements.walletId.value || "");
   const requestId = form.elements.requestId.value;
+  if (!financialWallets.some((wallet) =>
+    wallet.id === walletId
+    && wallet.company === receivable.company
+    && wallet.currency === "BRL"
+    && wallet.status === "active")) {
+    announce("Selecione uma carteira BRL ativa da mesma empresa.");
+    return false;
+  }
 
   try {
     if (isCloudEnvironment()) {
-      const { error } = await supabaseClient.rpc("record_accounts_receivable_payment", {
+      const { error } = await supabaseClient.rpc("record_accounts_receivable_payment_with_wallet", {
         p_receivable_id: receivable.id,
         p_request_id: requestId,
         p_amount: amountCents / 100,
         p_payment_date: paymentDate,
         p_payment_method: paymentMethod,
         p_notes: notes,
+        p_wallet_id: walletId,
       });
       if (error) throw error;
     } else {
@@ -3569,6 +4763,7 @@ async function saveReceivablePayment() {
           id: paymentId,
           requestId,
           receivableId: receivable.id,
+          walletId,
           ...(isDemoEnvironment() ? { company: receivable.company } : {}),
           amount: amountCents / 100,
           paymentDate,
@@ -3587,6 +4782,8 @@ async function saveReceivablePayment() {
           category: "Serviço",
           amount: amountCents / 100,
           company: receivable.company,
+          walletId,
+          currency: "BRL",
           date: paymentDate,
           serviceOrderId: receivable.serviceOrderId,
           clientId: receivable.clientId || null,
@@ -3613,32 +4810,922 @@ async function saveReceivablePayment() {
   return true;
 }
 
+function renderFinanceWalletOptions(selectedId = "") {
+  const company = normalizeCompany(elements.financeCompanySelect.value);
+  const availableWallets = financialWallets
+    .filter((wallet) => wallet.company === company
+      && (wallet.status === "active" || wallet.id === selectedId))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  elements.financeWalletSelect.innerHTML = '<option value="">Selecione uma carteira</option>' + availableWallets.map((wallet) =>
+    `<option value="${escapeHtml(wallet.id)}">${escapeHtml(wallet.name)} · ${escapeHtml(wallet.currency)}${wallet.status === "archived" ? " · arquivada" : ""}</option>`,
+  ).join("");
+  elements.financeWalletSelect.value = selectedId;
+  const selectedWallet = availableWallets.find((wallet) => wallet.id === elements.financeWalletSelect.value);
+  elements.financeTransactionCurrency.value = selectedWallet ? selectedWallet.currency : "";
+}
+
+function populateCompanyWalletSelect(select, company, selectedId = "", currency = "BRL") {
+  const options = financialWallets
+    .filter((wallet) => wallet.company === company && wallet.currency === currency && wallet.status === "active")
+    .sort((left, right) => left.name.localeCompare(right.name));
+  select.innerHTML = '<option value="">Selecione uma carteira</option>' + options.map((wallet) =>
+    `<option value="${escapeHtml(wallet.id)}">${escapeHtml(wallet.name)} · ${escapeHtml(wallet.currency)}</option>`,
+  ).join("");
+  select.value = options.some((wallet) => wallet.id === selectedId) ? selectedId : "";
+  return options;
+}
+
+function renderFinanceWallets() {
+  const visibleWallets = financialWallets
+    .filter((wallet) => hasCompanyAccess(wallet.company))
+    .sort((left, right) => left.company.localeCompare(right.company) || left.name.localeCompare(right.name));
+  elements.financeWalletList.innerHTML = visibleWallets.map((wallet) => {
+    const balance = walletBalance(wallet);
+    const isActive = wallet.status === "active";
+    const actions = [
+      `<button class="row-action-text" type="button" data-history-finance-wallet="${escapeHtml(wallet.id)}">Histórico</button>`,
+      hasPermission("finance.edit") ? `<button class="row-action-text" type="button" data-edit-finance-wallet="${escapeHtml(wallet.id)}">Editar</button>` : "",
+      hasPermission("finance.edit") ? `<button class="row-action-text" type="button" data-toggle-finance-wallet="${escapeHtml(wallet.id)}">${isActive ? "Arquivar" : "Reativar"}</button>` : "",
+    ].filter(Boolean).join("");
+    return `<article class="finance-wallet-card${isActive ? "" : " is-archived"}" style="--wallet-color:${escapeHtml(wallet.color || "#a40a10")}">
+      <div class="finance-wallet-card-heading"><span class="finance-wallet-icon" aria-hidden="true">${escapeHtml(wallet.icon || (wallet.currency === "UYU" ? "$U" : "R$"))}</span>
+        <div><h3>${escapeHtml(wallet.name)}</h3><span>${escapeHtml(companyLabel(wallet.company))}${wallet.kind ? ` · ${escapeHtml(wallet.kind)}` : ""}</span></div>
+        <span class="finance-wallet-status">${isActive ? "Ativa" : "Arquivada"}</span>
+      </div>
+      ${wallet.description ? `<p class="finance-wallet-description">${escapeHtml(wallet.description)}</p>` : ""}
+      <strong class="finance-wallet-balance">${escapeHtml(formatCurrency(balance, wallet.currency))}</strong>
+      <div class="finance-wallet-meta"><span>${escapeHtml(wallet.currency)}</span><span>Saldo inicial ${escapeHtml(formatCurrency(wallet.openingBalance, wallet.currency))}</span></div>
+      <div class="module-row-actions">${actions || '<span class="module-muted">Consulta</span>'}</div>
+    </article>`;
+  }).join("");
+  elements.financeWalletsEmpty.hidden = visibleWallets.length > 0;
+  elements.newFinanceWallet.hidden = !hasPermission("finance.create");
+  [COMPANY_CENOURA_TECH, COMPANY_ACEGUA_SECURITY].forEach((company) => {
+    const totalElement = company === COMPANY_CENOURA_TECH
+      ? elements.financeCenouraWalletTotal
+      : elements.financeAceguaWalletTotal;
+    totalElement.hidden = !hasCompanyAccess(company);
+    if (!hasCompanyAccess(company)) return;
+    const wallets = financialWallets.filter((wallet) => wallet.company === company);
+    const exchangeRate = currentExchangeRate(company);
+    let totalCents = 0;
+    let unavailable = false;
+    wallets.forEach((wallet) => {
+      const balance = walletBalance(wallet);
+      if (wallet.currency === "UYU" && balance !== 0 && !exchangeRate) {
+        unavailable = true;
+        return;
+      }
+      const converted = wallet.currency === "UYU" && balance === 0
+        ? 0
+        : amountInBRL(balance, wallet.currency, exchangeRate);
+      if (converted === null) unavailable = true;
+      else totalCents += Math.round(converted * 100);
+    });
+    totalElement.textContent = `${companyLabel(company)} · Total em BRL: ${unavailable
+      ? "indisponível — configure a cotação"
+      : formatCurrency(totalCents / 100, "BRL")}`;
+  });
+
+  const visibleRates = financialExchangeRates
+    .filter((entry) => hasCompanyAccess(entry.company))
+    .sort((left, right) => right.effectiveAt.localeCompare(left.effectiveAt)
+      || String(right.createdAt || "").localeCompare(String(left.createdAt || "")));
+  const selectedCompany = elements.financeExchangeRateForm.elements.company.value || defaultCompany();
+  const rate = currentExchangeRate(selectedCompany);
+  elements.financeCurrentRate.textContent = rate
+    ? `1 BRL = ${Number(rate.rate).toFixed(6)} UYU · ${companyLabel(selectedCompany)}`
+    : `Sem cotação vigente · ${companyLabel(selectedCompany)}`;
+  elements.financeExchangeRateForm.elements.company.value = selectedCompany;
+  if (!elements.financeExchangeRateForm.elements.rate.value && rate) {
+    elements.financeExchangeRateForm.elements.rate.value = Number(rate.rate).toFixed(6);
+  }
+  elements.financeRateHistory.innerHTML = visibleRates.slice(0, 12).map((entry) =>
+    `<div class="finance-rate-row"><span><strong>1 BRL = ${Number(entry.rate).toFixed(6)} UYU</strong><small>${escapeHtml(companyLabel(entry.company))} · vigência ${escapeHtml(formatDate(entry.effectiveAt))}</small></span><small>${escapeHtml(entry.createdByName || "Responsável não informado")}</small></div>`,
+  ).join("");
+}
+
+function renderWalletHistory() {
+  const section = document.querySelector("#finance-wallet-history");
+  const wallet = financialWallets.find((entry) => entry.id === selectedWalletHistoryId);
+  if (!wallet || !hasPermission("finance.view") || !hasCompanyAccess(wallet.company)) {
+    selectedWalletHistoryId = "";
+    section.hidden = true;
+    return;
+  }
+  section.hidden = false;
+  document.querySelector("#finance-wallet-history-title").textContent = `Histórico · ${wallet.name}`;
+  document.querySelector("#finance-wallet-history-description").textContent =
+    `${companyLabel(wallet.company)} · ${wallet.currency} · saldo atual ${formatCurrency(walletBalance(wallet), wallet.currency)}`;
+  const from = document.querySelector("#wallet-history-from").value;
+  const to = document.querySelector("#wallet-history-to").value;
+  const kind = document.querySelector("#wallet-history-kind").value;
+  const transactions = financialTransactions
+    .filter((entry) => entry.walletId === wallet.id && entry.company === wallet.company)
+    .map((entry) => ({
+      date: entry.date,
+      kind: entry.kind === "receita" ? "income" : "expense",
+      description: entry.description,
+      amount: Number(entry.amount),
+      source: entry.financialTransferId ? "Tarifa de transferência"
+        : entry.payableReversalOf ? "Estorno de pagamento"
+          : entry.payablePaymentId ? "Pagamento de conta a pagar" : entry.category,
+    }));
+  const transfers = financialTransfers
+    .filter((entry) => entry.company === wallet.company && ["completed", "reversed"].includes(entry.status)
+      && (entry.sourceWalletId === wallet.id || entry.destinationWalletId === wallet.id))
+    .map((entry) => {
+      const outgoing = entry.sourceWalletId === wallet.id;
+      const otherId = outgoing ? entry.destinationWalletId : entry.sourceWalletId;
+      const other = financialWallets.find((item) => item.id === otherId);
+      return {
+        date: entry.transferDate,
+        kind: "transfer",
+        description: `${entry.transferType === "reversal" ? "Estorno" : "Transferência"} ${outgoing ? "para" : "de"} ${other ? other.name : "carteira"}`,
+        amount: Number(outgoing ? entry.sourceAmount : entry.destinationAmount),
+        outgoing,
+        source: entry.id,
+      };
+    });
+  const entries = [...transactions, ...transfers]
+    .filter((entry) => (!from || entry.date >= from) && (!to || entry.date <= to)
+      && (kind === "all" || entry.kind === kind))
+    .sort((left, right) => right.date.localeCompare(left.date));
+  document.querySelector("#wallet-history-list").innerHTML = entries.map((entry) => {
+    const outgoing = entry.kind === "expense" || entry.outgoing;
+    const label = entry.kind === "transfer" ? "Transferência interna" : outgoing ? "Saída" : "Entrada";
+    return `<tr><td data-label="Data">${escapeHtml(formatDate(entry.date))}</td><td data-label="Tipo">${label}</td><td data-label="Descrição">${escapeHtml(entry.description)}</td><td data-label="Valor">${outgoing ? "−" : "+"}${escapeHtml(formatCurrency(entry.amount, wallet.currency))}</td><td data-label="Origem">${escapeHtml(entry.source || "—")}</td></tr>`;
+  }).join("");
+  document.querySelector("#wallet-history-table").hidden = entries.length === 0;
+  document.querySelector("#wallet-history-empty").hidden = entries.length > 0;
+}
+
+function renderFinancialTransfers() {
+  const canView = hasPermission("finance.view");
+  elements.financialTransfersSection.hidden = !canView;
+  elements.newFinancialTransfer.hidden = !hasPermission("finance.create");
+  if (!canView) return;
+
+  const companyFilter = elements.financialTransferCompanyFilter;
+  Array.from(companyFilter.options).forEach((option) => {
+    if (option.value !== "todas") option.hidden = !hasCompanyAccess(option.value);
+  });
+  if (companyFilter.value !== "todas" && !hasCompanyAccess(companyFilter.value)) {
+    companyFilter.value = "todas";
+  }
+  const walletFilter = elements.financialTransferWalletFilter;
+  const selectedWalletId = walletFilter.value;
+  const visibleWallets = financialWallets
+    .filter((wallet) => hasCompanyAccess(wallet.company))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  walletFilter.innerHTML = '<option value="todas">Todas</option>' + visibleWallets.map((wallet) =>
+    `<option value="${escapeHtml(wallet.id)}">${escapeHtml(wallet.name)} · ${escapeHtml(wallet.currency)}</option>`,
+  ).join("");
+  walletFilter.value = visibleWallets.some((wallet) => wallet.id === selectedWalletId)
+    ? selectedWalletId
+    : "todas";
+
+  const from = elements.financialTransferFromFilter.value;
+  const to = elements.financialTransferToFilter.value;
+  const company = companyFilter.value;
+  const walletId = walletFilter.value;
+  const currency = elements.financialTransferCurrencyFilter.value;
+  const visibleTransfers = financialTransfers
+    .filter((transfer) => hasCompanyAccess(transfer.company)
+      && (!from || transfer.transferDate >= from)
+      && (!to || transfer.transferDate <= to)
+      && (company === "todas" || transfer.company === company)
+      && (walletId === "todas" || transfer.sourceWalletId === walletId || transfer.destinationWalletId === walletId)
+      && (currency === "todas" || transfer.sourceCurrency === currency || transfer.destinationCurrency === currency))
+    .sort((left, right) => String(right.transferredAt).localeCompare(String(left.transferredAt)));
+  elements.financialTransfersList.innerHTML = visibleTransfers.map((transfer) => {
+    const sourceWallet = financialWallets.find((wallet) => wallet.id === transfer.sourceWalletId);
+    const destinationWallet = financialWallets.find((wallet) => wallet.id === transfer.destinationWalletId);
+    const rateText = transfer.sourceCurrency === transfer.destinationCurrency
+      ? "Sem conversão"
+      : `1 BRL = ${Number(transfer.fxSnapshotRate).toFixed(6)} UYU`;
+    const feeText = Number(transfer.feeAmount) > 0
+      ? `Tarifa ${escapeHtml(formatCurrency(transfer.feeAmount, transfer.sourceCurrency))}`
+      : "Sem tarifa";
+    const statusText = transfer.transferType === "reversal"
+      ? "Estorno"
+      : transfer.status === "reversed" ? "Estornada" : "Concluída";
+    const amountPrefix = transfer.transferType === "reversal" ? "Estorno · " : "";
+    return `<tr>
+      <td data-label="Data / responsável">${escapeHtml(formatDateTime(transfer.transferredAt))}<small>${escapeHtml(transfer.createdByName || "Responsável não informado")}</small></td>
+      <td data-label="Empresa"><span class="finance-company-badge">${escapeHtml(companyLabel(transfer.company))}</span></td>
+      <td data-label="Saiu da origem"><strong>${escapeHtml(amountPrefix + formatCurrency(transfer.sourceAmount, transfer.sourceCurrency))}</strong><small>${escapeHtml(sourceWallet ? sourceWallet.name : "Carteira")}${Number(transfer.feeAmount) > 0 ? ` · + tarifa ${escapeHtml(formatCurrency(transfer.feeAmount, transfer.sourceCurrency))}` : ""}</small></td>
+      <td data-label="Entrou no destino"><strong>${escapeHtml(formatCurrency(transfer.destinationAmount, transfer.destinationCurrency))}</strong><small>${escapeHtml(destinationWallet ? destinationWallet.name : "Carteira")}</small></td>
+      <td data-label="Câmbio / tarifa"><span>${escapeHtml(rateText)}</span><small>${feeText}</small></td>
+      <td data-label="Situação"><span class="finance-transfer-status${transfer.status === "reversed" || transfer.transferType === "reversal" ? " is-reversed" : ""}">${statusText}</span></td>
+      <td data-label="Ações"><button class="row-action-text" type="button" data-view-financial-transfer="${escapeHtml(transfer.id)}">Detalhes</button></td>
+    </tr>`;
+  }).join("");
+  elements.financialTransfersEmpty.hidden = visibleTransfers.length > 0;
+  elements.financialTransfersTable.hidden = visibleTransfers.length === 0;
+}
+
+function editablePayableOccurrences(recurrence, paidByPayable) {
+  return demoAccountsPayable
+    .filter((account) => account.recurrenceId === recurrence.id && account.company === recurrence.company
+      && window.AceguaAccountsPayableRules.status(
+        account, ((paidByPayable.get(account.id) || 0) / 100).toFixed(2), todayDateValue(),
+      ) === "pending")
+    .sort((left, right) => left.recurrenceIndex - right.recurrenceIndex);
+}
+
+function payablePaidCentsById() {
+  const reversedPayments = new Set(financialTransactions
+    .filter((entry) => entry.payableReversalOf).map((entry) => entry.payableReversalOf));
+  const paidByPayable = new Map();
+  demoPayablePayments.forEach((payment) => {
+    if (!reversedPayments.has(payment.id)) {
+      paidByPayable.set(payment.payableId, (paidByPayable.get(payment.payableId) || 0)
+        + Math.round(Number(payment.principal) * 100));
+    }
+  });
+  return paidByPayable;
+}
+
+function renderDemoPayables() {
+  const section = document.querySelector("#demo-payables-section");
+  section.hidden = !hasPermission("finance.view");
+  if (section.hidden) {
+    document.querySelector("#demo-recurrences-list").textContent = "";
+    document.querySelector("#demo-recurrence-action-form").hidden = true;
+    demoRecurrenceEditForm.hidden = true;
+    return;
+  }
+  document.querySelector("#demo-payable-new").hidden = !hasPermission("finance.create");
+  if (!hasPermission("finance.create")) {
+    if (!document.querySelector("#demo-payable-form").elements.payableId.value) document.querySelector("#demo-payable-form").hidden = true;
+    document.querySelector("#demo-payable-payment-form").hidden = true;
+  }
+  if (!hasPermission("finance.edit")) document.querySelector("#demo-payable-reversal-form").hidden = true;
+  if (!hasPermission("finance.edit")) {
+    document.querySelector("#demo-payable-cancellation-form").hidden = true;
+    if (document.querySelector("#demo-payable-form").elements.payableId.value) document.querySelector("#demo-payable-form").hidden = true;
+  }
+  if (!hasPermission("finance.edit") && !hasPermission("finance.create")) document.querySelector("#demo-recurrence-action-form").hidden = true;
+  if (!hasPermission("finance.edit")) demoRecurrenceEditForm.hidden = true;
+  const filters = {
+    from: document.querySelector("#payable-filter-from"),
+    to: document.querySelector("#payable-filter-to"),
+    company: document.querySelector("#payable-filter-company"),
+    status: document.querySelector("#payable-filter-status"),
+    supplier: document.querySelector("#payable-filter-supplier"),
+    wallet: document.querySelector("#payable-filter-wallet"),
+    currency: document.querySelector("#payable-filter-currency"),
+  };
+  const previous = Object.fromEntries(Object.entries(filters).map(([key, element]) => [key, element.value]));
+  filters.company.innerHTML = '<option value="todas">Todas</option>' + ALL_COMPANIES
+    .filter(hasCompanyAccess).map((company) =>
+      `<option value="${escapeHtml(company)}">${escapeHtml(companyLabel(company))}</option>`).join("");
+  filters.supplier.innerHTML = '<option value="todos">Todos</option>' + clients
+    .filter((client) => !client.kind || client.kind === "fornecedor" || client.kind === "pj" || client.kind === "pf")
+    .map((client) => `<option value="${escapeHtml(client.id)}">${escapeHtml(client.name)}</option>`).join("");
+  const wallets = financialWallets.filter((wallet) => hasCompanyAccess(wallet.company));
+  filters.wallet.innerHTML = '<option value="todas">Todas</option>' + wallets.map((wallet) =>
+    `<option value="${escapeHtml(wallet.id)}">${escapeHtml(wallet.name)} · ${escapeHtml(wallet.currency)}</option>`).join("");
+  Object.entries(filters).forEach(([key, element]) => {
+    if (element.tagName !== "SELECT" || Array.from(element.options).some((option) => option.value === previous[key])) {
+      element.value = previous[key];
+    }
+  });
+  const reversedPayments = new Set(financialTransactions.filter((entry) => entry.payableReversalOf).map((entry) => entry.payableReversalOf));
+  const paidByPayable = payablePaidCentsById();
+  const visible = demoAccountsPayable.filter((account) => {
+    const paid = demoPayablePayments.filter((payment) => payment.payableId === account.id && !reversedPayments.has(payment.id))
+      .reduce((sum, payment) => sum + Math.round(Number(payment.principal) * 100), 0);
+    const status = window.AceguaAccountsPayableRules.status(account, (paid / 100).toFixed(2), todayDateValue());
+    return hasCompanyAccess(account.company)
+      && (!filters.from.value || account.dueDate >= filters.from.value)
+      && (!filters.to.value || account.dueDate <= filters.to.value)
+      && (filters.company.value === "todas" || account.company === filters.company.value)
+      && (filters.status.value === "todos" || status === filters.status.value)
+      && (filters.supplier.value === "todos" || account.supplierId === filters.supplier.value)
+      && (filters.currency.value === "todas" || account.currency === filters.currency.value)
+      && (filters.wallet.value === "todas" || demoPayablePayments.some((payment) =>
+        payment.payableId === account.id && payment.walletId === filters.wallet.value));
+  });
+  const labels = { pending: "Pendente", partial: "Parcial", paid: "Paga", overdue: "Vencida", cancelled: "Cancelada" };
+  document.querySelector("#demo-payable-list").innerHTML = visible.map((account) => {
+    const paid = demoPayablePayments.filter((payment) => payment.payableId === account.id && !reversedPayments.has(payment.id))
+      .reduce((sum, payment) => sum + Math.round(Number(payment.principal) * 100), 0);
+    const balance = (Math.round(Number(account.amount) * 100) - paid) / 100;
+    const status = window.AceguaAccountsPayableRules.status(account, (paid / 100).toFixed(2), todayDateValue());
+    const supplier = clients.find((client) => client.id === account.supplierId);
+    return `<tr><td data-label="Vencimento">${escapeHtml(formatDate(account.dueDate))}</td>
+      <td data-label="Descrição"><strong>${escapeHtml(account.description)}</strong><small>${escapeHtml(account.category)}${supplier ? ` · ${escapeHtml(supplier.name)}` : ""}${account.recurrenceId ? ` · Recorrência #${account.recurrenceIndex + 1}` : ""}</small></td>
+      <td data-label="Empresa">${escapeHtml(companyLabel(account.company))}</td>
+      <td data-label="Valor">${escapeHtml(formatCurrency(Number(account.amount), account.currency))}</td>
+      <td data-label="Saldo">${escapeHtml(formatCurrency(balance, account.currency))}${account.cancelled ? " (cancelado)" : ""}</td>
+      <td data-label="Situação">${labels[status]}</td><td data-label="Ações">
+      ${balance > 0 && !account.cancelled && hasPermission("finance.create") ? `<button type="button" class="row-action-text" data-demo-payable-pay="${escapeHtml(account.id)}">Pagar</button>` : ""}
+      ${!account.cancelled && (!isDemoEnvironment() || !demoPayablePayments.some((payment) => payment.payableId === account.id)) && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-demo-payable-edit="${escapeHtml(account.id)}">Editar</button>` : ""}
+      ${balance > 0 && !account.cancelled && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-demo-payable-cancel-account="${escapeHtml(account.id)}">Cancelar saldo</button>` : ""}
+      <button type="button" class="row-action-text" data-demo-payable-history="${escapeHtml(account.id)}">Histórico</button></td></tr>`;
+  }).join("");
+  document.querySelector("#demo-payable-empty").hidden = visible.length > 0;
+  const frequencies = { weekly: "Semanal", monthly: "Mensal", yearly: "Anual" };
+  const statuses = { active: "Ativa", paused: "Pausada", cancelled: "Cancelada" };
+  document.querySelector("#demo-recurrences-list").innerHTML = demoPayableRecurrences
+    .filter((entry) => hasCompanyAccess(entry.company)).map((entry) => {
+      const next = entry.nextIndex < 12000
+        ? window.AceguaAccountsPayableRules.occurrenceDate(entry.startDate, entry.frequency, entry.nextIndex) : null;
+      const nextLabel = entry.status !== "cancelled" && next && (!entry.endDate || next <= entry.endDate) ? formatDate(next) : "Nenhuma";
+      const editableOccurrences = editablePayableOccurrences(entry, paidByPayable);
+      const actions = [
+        entry.status === "active" && hasPermission("finance.create") ? `<button type="button" class="row-action-text" data-recurrence-action="generate" data-recurrence-id="${escapeHtml(entry.id)}">Gerar ocorrências</button>` : "",
+        entry.status === "active" && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-recurrence-action="paused" data-recurrence-id="${escapeHtml(entry.id)}">Pausar</button>` : "",
+        entry.status === "paused" && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-recurrence-action="active" data-recurrence-id="${escapeHtml(entry.id)}">Retomar</button>` : "",
+        entry.status !== "cancelled" && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-recurrence-action="cancelled" data-recurrence-id="${escapeHtml(entry.id)}">Cancelar recorrência</button>` : "",
+        editableOccurrences.length && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-recurrence-edit-scope="next" data-recurrence-id="${escapeHtml(entry.id)}">Editar próxima ocorrência</button><button type="button" class="row-action-text" data-recurrence-edit-scope="future" data-recurrence-id="${escapeHtml(entry.id)}">Editar ocorrências futuras</button>` : "",
+      ].join("");
+      const history = (entry.history || []).map((item) =>
+        `<li>${escapeHtml(formatDateTime(item.at))} · ${escapeHtml(item.by)} · ${item.from
+          ? `${escapeHtml(statuses[item.from])} → ${escapeHtml(statuses[item.to])}`
+          : item.action === "occurrences_edited"
+            ? `Editadas ${escapeHtml(item.count)} ocorrência(s) ${item.scope === "next" ? "seguinte(s)" : "futura(s)"}`
+          : `Geradas ${escapeHtml(item.count)} ocorrência(s) até ${escapeHtml(formatDate(item.through))}`}${item.reason ? ` · ${escapeHtml(item.reason)}` : ""}</li>`,
+      ).join("");
+      return `<article><strong>${escapeHtml(entry.description)}</strong> · ${escapeHtml(companyLabel(entry.company))} · ${frequencies[entry.frequency]} · ${statuses[entry.status]} · próxima: ${escapeHtml(nextLabel)}<div class="module-row-actions">${actions}</div>${history ? `<ul>${history}</ul>` : ""}</article>`;
+    }).join("") || '<p class="module-muted">Nenhuma recorrência cadastrada.</p>';
+}
+
+function renderCashFlow() {
+  const section = document.querySelector("#cash-flow-section");
+  section.hidden = !hasPermission("finance.view");
+  if (section.hidden) {
+    ["#cash-flow-totals", "#cash-flow-realized", "#cash-flow-forecast", "#cash-flow-transfers", "#cash-flow-notice"]
+      .forEach((selector) => { document.querySelector(selector).textContent = ""; });
+    document.querySelector("#cash-flow-wallet").innerHTML = '<option value="todas">Todas</option>';
+    return;
+  }
+  const companyFilter = document.querySelector("#cash-flow-company");
+  Array.from(companyFilter.options).forEach((option) => {
+    if (option.value !== "todas") option.hidden = !hasCompanyAccess(option.value)
+      || (isDemoEnvironment() && demoViewCompany && option.value !== demoViewCompany);
+  });
+  if (companyFilter.selectedOptions[0].hidden) companyFilter.value = "todas";
+  const company = companyFilter.value;
+  const currency = document.querySelector("#cash-flow-currency").value;
+  const from = document.querySelector("#cash-flow-from").value;
+  const to = document.querySelector("#cash-flow-to").value;
+  const allowed = (itemCompany) => hasCompanyAccess(itemCompany)
+    && (!isDemoEnvironment() || !demoViewCompany || itemCompany === demoViewCompany)
+    && (company === "todas" || company === itemCompany);
+  const inPeriod = (date) => (!from && !to) || Boolean(date && (!from || date >= from) && (!to || date <= to));
+  const inCurrency = (itemCurrency) => currency === "todas" || currency === itemCurrency;
+  const walletFilter = document.querySelector("#cash-flow-wallet");
+  const selectedWallet = walletFilter.value;
+  const wallets = financialWallets.filter((entry) => allowed(entry.company));
+  walletFilter.innerHTML = '<option value="todas">Todas</option>' + wallets.map((wallet) =>
+    `<option value="${escapeHtml(wallet.id)}">${escapeHtml(wallet.name)} · ${escapeHtml(wallet.currency)} · ${escapeHtml(companyLabel(wallet.company))}</option>`,
+  ).join("");
+  walletFilter.value = wallets.some((wallet) => wallet.id === selectedWallet) ? selectedWallet : "todas";
+  const walletId = walletFilter.value;
+  const notice = document.querySelector("#cash-flow-notice");
+  notice.textContent = from && to && from > to
+    ? "Período inválido: a data inicial é posterior à final."
+    : "Previsões não movimentam carteiras; contas vencidas aparecem no vencimento original. Saldos atuais por carteira estão acima.";
+  if (walletId !== "todas") notice.textContent += " Previsões sem carteira definida não aparecem no filtro de carteira.";
+  const validPeriod = !from || !to || from <= to;
+  const transactions = validPeriod ? financialTransactions.filter((entry) => allowed(financeTransactionCompany(entry))
+    && inPeriod(entry.date) && inCurrency(entry.currency || "BRL")
+    && (walletId === "todas" || entry.walletId === walletId)) : [];
+  const totals = new Map();
+  const consolidated = new Map();
+  transactions.forEach((entry) => {
+    const entryCompany = financeTransactionCompany(entry);
+    const entryCurrency = entry.currency || "BRL";
+    const key = `${entryCompany}|${entryCurrency}`;
+    if (!totals.has(key)) totals.set(key, { company: entryCompany, currency: entryCurrency, income: 0, expense: 0 });
+    const total = totals.get(key);
+    const kind = entry.payableReversalOf ? "expense" : entry.kind === "receita" ? "income" : "expense";
+    const multiplier = entry.payableReversalOf ? -1 : 1;
+    total[kind] += Math.round(Number(entry.amount) * 100) * multiplier;
+    if (!consolidated.has(entryCompany)) consolidated.set(entryCompany, { income: 0, expense: 0, missing: false });
+    const converted = amountInBRL(entry.amount, entryCurrency, entry.fxSnapshotRate ? { rate: entry.fxSnapshotRate } : null);
+    const companyTotal = consolidated.get(entryCompany);
+    if (converted === null) companyTotal.missing = true;
+    else companyTotal[kind] += Math.round(converted * 100) * multiplier;
+  });
+  document.querySelector("#cash-flow-totals").innerHTML = Array.from(totals.values()).map((entry) =>
+    `<p>${escapeHtml(companyLabel(entry.company))} · ${escapeHtml(entry.currency)} · Receitas ${escapeHtml(formatCurrency(entry.income / 100, entry.currency))} · Despesas ${escapeHtml(formatCurrency(entry.expense / 100, entry.currency))} · Resultado ${escapeHtml(formatCurrency((entry.income - entry.expense) / 100, entry.currency))}</p>`,
+  ).join("") + Array.from(consolidated, ([itemCompany, entry]) =>
+    `<p>${escapeHtml(companyLabel(itemCompany))} · Consolidado realizado em BRL (snapshots): ${entry.missing ? "indisponível — cotação histórica ausente" : escapeHtml(formatCurrency((entry.income - entry.expense) / 100, "BRL"))}</p>`,
+  ).join("");
+  const realized = transactions.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  document.querySelector("#cash-flow-realized").innerHTML = realized.map((entry) => {
+    const wallet = financialWallets.find((item) => item.id === entry.walletId && item.company === financeTransactionCompany(entry));
+    const label = entry.payableReversalOf ? "Estorno de despesa" : entry.financialTransferId || entry.payableFee
+      ? "Tarifa" : entry.kind === "receita" ? "Receita" : "Despesa";
+    return `<tr><td data-label="Data">${escapeHtml(formatDate(entry.date))}</td><td data-label="Empresa">${escapeHtml(companyLabel(financeTransactionCompany(entry)))}</td><td data-label="Tipo">${label}</td><td data-label="Descrição">${escapeHtml(entry.description)}</td><td data-label="Carteira">${escapeHtml(wallet ? wallet.name : "Sem carteira (registro antigo)")}</td><td data-label="Valor">${entry.kind === "receita" ? "+" : "−"}${escapeHtml(formatCurrency(Number(entry.amount), entry.currency || "BRL"))}</td></tr>`;
+  }).join("");
+  document.querySelector("#cash-flow-realized-empty").hidden = realized.length > 0;
+  const forecasts = accountsReceivable.filter((entry) => allowed(entry.company) && Number(entry.balanceDue) > 0
+    && inPeriod(entry.dueDate) && inCurrency("BRL")).map((entry) => ({
+    date: entry.dueDate, company: entry.company, label: "A receber", description: `OS ${entry.serviceOrderReference}`,
+    amount: Number(entry.balanceDue), currency: "BRL",
+  }));
+  demoAccountsPayable.filter((entry) => allowed(entry.company) && !entry.cancelled
+    && inPeriod(entry.dueDate) && inCurrency(entry.currency)).forEach((entry) => {
+    const paid = activePayablePayments(entry.id)
+      .reduce((sum, payment) => sum + Math.round(Number(payment.principal) * 100), 0);
+    const remaining = Math.round(Number(entry.amount) * 100) - paid;
+    if (remaining > 0) forecasts.push({
+      date: entry.dueDate, company: entry.company, label: "A pagar", description: entry.description,
+      amount: remaining / 100, currency: entry.currency,
+    });
+  });
+  const visibleForecasts = validPeriod && walletId === "todas"
+    ? forecasts.sort((a, b) => String(a.date || "9999").localeCompare(String(b.date || "9999"))) : [];
+  document.querySelector("#cash-flow-forecast").innerHTML = visibleForecasts.map((entry) =>
+    `<tr><td data-label="Vencimento">${escapeHtml(entry.date ? formatDate(entry.date) : "Não informado")}</td><td data-label="Empresa">${escapeHtml(companyLabel(entry.company))}</td><td data-label="Tipo">${entry.label}</td><td data-label="Descrição">${escapeHtml(entry.description)}</td><td data-label="Valor">${escapeHtml(formatCurrency(entry.amount, entry.currency))}</td></tr>`,
+  ).join("");
+  document.querySelector("#cash-flow-forecast-empty").hidden = visibleForecasts.length > 0;
+  const transfers = validPeriod ? financialTransfers.filter((entry) => allowed(entry.company)
+    && ["completed", "reversed"].includes(entry.status) && inPeriod(entry.transferDate)
+    && (walletId === "todas" || entry.sourceWalletId === walletId || entry.destinationWalletId === walletId)
+    && (currency === "todas" || entry.sourceCurrency === currency || entry.destinationCurrency === currency)) : [];
+  document.querySelector("#cash-flow-transfers").innerHTML = transfers.slice()
+    .sort((a, b) => b.transferDate.localeCompare(a.transferDate)).map((entry) => {
+      const source = financialWallets.find((wallet) => wallet.id === entry.sourceWalletId && wallet.company === entry.company);
+      const destination = financialWallets.find((wallet) => wallet.id === entry.destinationWalletId && wallet.company === entry.company);
+      return `<tr><td data-label="Data">${escapeHtml(formatDate(entry.transferDate))}</td><td data-label="Empresa">${escapeHtml(companyLabel(entry.company))}</td><td data-label="Origem">${escapeHtml(source ? source.name : "Carteira não encontrada")} · ${escapeHtml(formatCurrency(Number(entry.sourceAmount), entry.sourceCurrency))}</td><td data-label="Destino">${escapeHtml(destination ? destination.name : "Carteira não encontrada")} · ${escapeHtml(formatCurrency(Number(entry.destinationAmount), entry.destinationCurrency))}</td><td data-label="Tipo">${entry.transferType === "reversal" ? "Estorno" : "Transferência"}</td></tr>`;
+    }).join("");
+  document.querySelector("#cash-flow-transfers-empty").hidden = transfers.length > 0;
+}
+
+async function reloadDemoPayables(generation) {
+  return reloadPayables(generation);
+}
+
+function populateTransferFormWallets() {
+  const form = elements.financialTransferForm;
+  const company = normalizeCompany(form.elements.company.value);
+  const selectedSource = form.elements.sourceWalletId.value;
+  const selectedDestination = form.elements.destinationWalletId.value;
+  const populate = (select, selectedId) => {
+    const wallets = financialWallets
+      .filter((wallet) => wallet.company === company && wallet.status === "active")
+      .sort((left, right) => left.name.localeCompare(right.name));
+    select.innerHTML = '<option value="">Selecione uma carteira</option>' + wallets.map((wallet) =>
+      `<option value="${escapeHtml(wallet.id)}">${escapeHtml(wallet.name)} · ${escapeHtml(wallet.currency)}</option>`,
+    ).join("");
+    select.value = selectedId;
+  };
+  populate(form.elements.sourceWalletId, selectedSource);
+  populate(form.elements.destinationWalletId, selectedDestination);
+}
+
+function updateFinancialTransferPreview() {
+  const form = elements.financialTransferForm;
+  if (!form) return;
+  const company = normalizeCompany(form.elements.company.value);
+  const sourceWallet = financialWallets.find((wallet) => wallet.id === form.elements.sourceWalletId.value);
+  const destinationWallet = financialWallets.find((wallet) => wallet.id === form.elements.destinationWalletId.value);
+  form.elements.sourceCurrency.value = sourceWallet ? sourceWallet.currency : "";
+  form.elements.destinationCurrency.value = destinationWallet ? destinationWallet.currency : "";
+  const isConversion = Boolean(sourceWallet && destinationWallet
+    && sourceWallet.currency !== destinationWallet.currency);
+  if (!isConversion) {
+    form.elements.manualFxRate.checked = false;
+    form.elements.fxOverrideReason.value = "";
+  }
+  elements.financialTransferFxFields.hidden = !isConversion;
+  const manualFx = form.elements.manualFxRate.checked && isConversion;
+  form.elements.manualFxRate.disabled = !hasPermission("finance.edit") || !isConversion;
+  form.elements.fxRate.readOnly = !manualFx;
+  elements.financialTransferFxReasonField.hidden = !manualFx;
+  form.elements.fxOverrideReason.required = manualFx;
+  const transferDate = String(form.elements.transferredAt.value || "").slice(0, 10) || todayDateValue();
+  const configuredRate = currentExchangeRate(company, transferDate);
+  const rate = manualFx
+    ? Number(form.elements.fxRate.value)
+    : configuredRate && Number(configuredRate.rate);
+  if (isConversion && !manualFx) {
+    form.elements.fxRate.value = configuredRate ? Number(configuredRate.rate).toFixed(6) : "";
+  }
+  elements.financialTransferFxRateHint.textContent = isConversion
+    ? manualFx
+      ? "A cotação manual será salva como snapshot e exige justificativa."
+      : configuredRate
+        ? `Cotação vigente em ${formatDate(configuredRate.effectiveAt)}; o snapshot ficará preservado.`
+        : "Não há cotação configurada para a data selecionada."
+    : "";
+  const amount = Number(form.elements.sourceAmount.value);
+  const feeAmount = Number(form.elements.feeAmount.value);
+  const debitAmount = Number.isFinite(amount) && amount > 0
+    ? amount + (Number.isFinite(feeAmount) && feeAmount > 0 ? feeAmount : 0)
+    : 0;
+  elements.financialTransferSourcePreview.textContent = sourceWallet && debitAmount > 0
+    ? formatCurrency(debitAmount, sourceWallet.currency)
+    : "—";
+  if (!sourceWallet || !destinationWallet || sourceWallet.id === destinationWallet.id
+    || !Number.isFinite(amount) || amount <= 0) {
+    elements.financialTransferDestinationPreview.textContent = "—";
+    return;
+  }
+  if (!isConversion) {
+    elements.financialTransferDestinationPreview.textContent = formatCurrency(amount, destinationWallet.currency);
+    return;
+  }
+  if (!Number.isFinite(rate) || rate <= 0 || rate > 99999999.999999) {
+    elements.financialTransferDestinationPreview.textContent = "Cotação indisponível";
+    return;
+  }
+  const amountCents = Math.round(amount * 100);
+  const destinationCents = sourceWallet.currency === "BRL"
+    ? Math.round(amountCents * rate)
+    : Math.round(amountCents / rate);
+  elements.financialTransferDestinationPreview.textContent = destinationCents > 0
+    ? formatCurrency(destinationCents / 100, destinationWallet.currency)
+    : "Valor recebido inválido";
+}
+
+function openFinancialTransferModal() {
+  if (!hasPermission("finance.create")) {
+    announce("Seu cargo não permite registrar transferências financeiras.");
+    return;
+  }
+  const form = elements.financialTransferForm;
+  form.reset();
+  form.elements.requestId.value = isDemoEnvironment()
+    ? currentDataProvider().generateId("request")
+    : createRequestUuid();
+  form.elements.company.value = defaultCompany();
+  form.elements.transferredAt.value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+  form.elements.feeAmount.value = "0.00";
+  populateTransferFormWallets();
+  updateFinancialTransferPreview();
+  elements.financialTransferModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  form.elements.company.focus();
+}
+
+function closeFinancialTransferModal() {
+  elements.financialTransferModal.hidden = true;
+  elements.financialTransferForm.reset();
+  transferRequestFingerprint = "";
+  document.body.style.overflow = elements.financialTransferDetailModal.hidden ? "" : "hidden";
+}
+
+function transferFeeTransaction(transfer) {
+  const feeRate = transfer.sourceCurrency === "UYU"
+    ? transfer.fxSnapshotRate
+      ? { rate: transfer.fxSnapshotRate, effectiveAt: transfer.fxSnapshotEffectiveAt }
+      : currentExchangeRate(transfer.company, transfer.transferDate)
+    : null;
+  if (transfer.sourceCurrency === "UYU" && (!feeRate || !feeRate.effectiveAt)) {
+    throw new Error("Não há cotação vigente para registrar a tarifa em UYU.");
+  }
+  return normalizeFinanceTransaction({
+    id: isDemoEnvironment()
+      ? createDemoRelatedId("transfer-fee", transfer.id)
+      : `FEE-${transfer.id}`,
+    kind: "despesa",
+    description: `Tarifa da transferência ${transfer.id}`,
+    category: "Tarifa bancária ou de conversão",
+    amount: transfer.feeAmount,
+    company: transfer.company,
+    date: transfer.transferDate,
+    walletId: transfer.sourceWalletId,
+    currency: transfer.sourceCurrency,
+    fxSnapshotRate: feeRate ? Number(feeRate.rate) : null,
+    fxSnapshotEffectiveAt: feeRate ? feeRate.effectiveAt : "",
+    financialTransferId: transfer.id,
+  });
+}
+
+async function saveFinancialTransfer(event) {
+  event.preventDefault();
+  if (!hasPermission("finance.create")) {
+    announce("Seu cargo não permite registrar transferências financeiras.");
+    return;
+  }
+  const form = elements.financialTransferForm;
+  if (!form.reportValidity() || transferRequestFingerprint) return;
+  const company = normalizeCompany(form.elements.company.value);
+  const sourceWallet = financialWallets.find((wallet) => wallet.id === form.elements.sourceWalletId.value);
+  const destinationWallet = financialWallets.find((wallet) => wallet.id === form.elements.destinationWalletId.value);
+  const sourceCents = Math.round(Number(form.elements.sourceAmount.value) * 100);
+  const feeCents = Math.round(Number(form.elements.feeAmount.value) * 100);
+  const transferDate = String(form.elements.transferredAt.value || "").slice(0, 10);
+  const requestId = String(form.elements.requestId.value || "");
+  const description = String(form.elements.description.value || "").trim();
+  const manualFx = form.elements.manualFxRate.checked;
+  const overrideReason = String(form.elements.fxOverrideReason.value || "").trim();
+  if (!isCompany(company) || !hasCompanyAccess(company)
+    || !sourceWallet || !destinationWallet
+    || sourceWallet.company !== company || destinationWallet.company !== company
+    || sourceWallet.status !== "active" || destinationWallet.status !== "active"
+    || sourceWallet.id === destinationWallet.id
+    || !/^\d{4}-\d{2}-\d{2}$/.test(transferDate)
+    || sourceWallet.openingDate > transferDate || destinationWallet.openingDate > transferDate
+    || sourceCents <= 0 || sourceCents > 99999999999999
+    || feeCents < 0 || feeCents > 999999999999
+    || !requestId || description.length < 1 || description.length > 500) {
+    announce("Confira a empresa, as carteiras, a data, os valores e a descrição da transferência.");
+    return;
+  }
+  const sameCurrency = sourceWallet.currency === destinationWallet.currency;
+  let rate = null;
+  let rateEffectiveAt = "";
+  if (sameCurrency && (manualFx || overrideReason)) {
+    announce("A cotação manual só pode ser aplicada entre moedas diferentes.");
+    return;
+  }
+  if (!sameCurrency) {
+    if (manualFx) {
+      rate = Number(form.elements.fxRate.value);
+      if (!hasPermission("finance.edit") || !Number.isFinite(rate) || rate <= 0
+        || rate > 99999999.999999 || Number(rate.toFixed(6)) !== rate
+        || overrideReason.length < 10 || overrideReason.length > 500) {
+        announce("O ajuste cambial exige permissão financeira, cotação positiva e justificativa de pelo menos 10 caracteres.");
+        return;
+      }
+      rateEffectiveAt = transferDate;
+    } else {
+      if (overrideReason) {
+        announce("Informe uma cotação manual para utilizar a justificativa de ajuste.");
+        return;
+      }
+      const configuredRate = currentExchangeRate(company, transferDate);
+      if (!configuredRate || !Number.isFinite(Number(configuredRate.rate))
+        || Number(configuredRate.rate) <= 0 || Number(configuredRate.rate) > 99999999.999999) {
+        announce("Não há cotação vigente para a data da transferência.");
+        return;
+      }
+      rate = Number(configuredRate.rate);
+      rateEffectiveAt = configuredRate.effectiveAt;
+    }
+  }
+  const destinationCents = sameCurrency
+    ? sourceCents
+    : sourceWallet.currency === "BRL"
+      ? Math.round(sourceCents * rate)
+      : Math.round(sourceCents / rate);
+  if (destinationCents <= 0 || destinationCents > 99999999999999) {
+    announce("A cotação resulta em um valor recebido inválido.");
+    return;
+  }
+  if (Math.round(walletBalance(sourceWallet) * 100) < sourceCents + feeCents) {
+    announce("Saldo insuficiente na carteira de origem para cobrir o valor e a tarifa.");
+    return;
+  }
+  transferRequestFingerprint = requestId;
+  const transferredAt = new Date(form.elements.transferredAt.value).toISOString();
+  const transfer = {
+    id: isDemoEnvironment() ? createDemoRelatedId("transfer", requestId) : requestId,
+    requestId,
+    company,
+    transferType: "transfer",
+    sourceWalletId: sourceWallet.id,
+    destinationWalletId: destinationWallet.id,
+    sourceCurrency: sourceWallet.currency,
+    destinationCurrency: destinationWallet.currency,
+    sourceAmount: sourceCents / 100,
+    destinationAmount: destinationCents / 100,
+    feeAmount: feeCents / 100,
+    fxSnapshotRate: rate,
+    fxSnapshotEffectiveAt: rateEffectiveAt,
+    fxRateOverridden: manualFx,
+    fxOverrideReason: manualFx ? overrideReason : "",
+    transferDate,
+    transferredAt,
+    description,
+    status: "completed",
+    reversalOf: "",
+    reversalId: "",
+    reversalReason: "",
+    reversedAt: "",
+    reversedByName: "",
+    createdByName: currentActorName(),
+    createdAt: new Date().toISOString(),
+  };
+  const duplicate = financialTransfers.find((entry) => entry.requestId === requestId);
+  if (duplicate) {
+    announce("Esta solicitação já foi registrada. Atualize o histórico antes de tentar novamente.");
+    transferRequestFingerprint = "";
+    return;
+  }
+
+  try {
+    if (isCloudEnvironment()) {
+      const { error } = await supabaseClient.rpc("create_financial_transfer", {
+        p_request_id: requestId,
+        p_company: company,
+        p_source_wallet_id: sourceWallet.id,
+        p_destination_wallet_id: destinationWallet.id,
+        p_source_amount: sourceCents / 100,
+        p_fee_amount: feeCents / 100,
+        p_transfer_date: transferDate,
+        p_transferred_at: transferredAt,
+        p_description: description,
+        p_manual_fx_rate: manualFx ? rate : null,
+        p_fx_override_reason: manualFx ? overrideReason : "",
+      });
+      if (error) throw error;
+      closeFinancialTransferModal();
+      const refreshed = await refreshFinancialWorkflowData();
+      announce(`Transferência concluída atomicamente.${refreshed ? "" : " Atualize a página para carregar o histórico atualizado."}`);
+      return;
+    }
+
+    const nextTransfers = [...financialTransfers, transfer];
+    const nextTransactions = feeCents > 0
+      ? [...financialTransactions, transferFeeTransaction(transfer)]
+      : financialTransactions;
+    const collections = { [FINANCIAL_TRANSFERS_STORAGE_KEY]: nextTransfers };
+    if (feeCents > 0) collections[FINANCE_STORAGE_KEY] = nextTransactions;
+    await persistLocalWorkflowCollections(collections);
+    financialTransfers = nextTransfers;
+    financialTransactions = nextTransactions;
+    closeFinancialTransferModal();
+    renderFinance();
+    announce("Transferência concluída. A tarifa foi registrada separadamente como despesa financeira.");
+  } catch (error) {
+    console.error("Não foi possível concluir a transferência financeira.", error);
+    announce(error.message || "Não foi possível concluir a transferência.");
+  } finally {
+    transferRequestFingerprint = "";
+  }
+}
+
+function openFinancialTransferDetail(transferId) {
+  const transfer = financialTransfers.find((entry) => entry.id === transferId);
+  if (!transfer || !hasCompanyAccess(transfer.company)) return;
+  selectedFinancialTransferId = transfer.id;
+  const sourceWallet = financialWallets.find((wallet) => wallet.id === transfer.sourceWalletId);
+  const destinationWallet = financialWallets.find((wallet) => wallet.id === transfer.destinationWalletId);
+  const isReversal = transfer.transferType === "reversal";
+  const canReverse = !isReversal && transfer.status === "completed"
+    && hasPermission("finance.view") && hasPermission("finance.edit") && hasPermission("finance.delete");
+  elements.financialTransferDetail.innerHTML = `<dl class="financial-transfer-detail-grid">
+    <div><dt>Empresa</dt><dd>${escapeHtml(companyLabel(transfer.company))}</dd></div>
+    <div><dt>Situação</dt><dd>${transfer.status === "reversed" ? "Estornada" : isReversal ? "Estorno concluído" : "Concluída"}</dd></div>
+    <div><dt>Saiu da carteira</dt><dd><strong>${escapeHtml(formatCurrency(transfer.sourceAmount, transfer.sourceCurrency))}</strong><small>${escapeHtml(sourceWallet ? sourceWallet.name : "Carteira indisponível")}</small></dd></div>
+    <div><dt>Entrou na carteira</dt><dd><strong>${escapeHtml(formatCurrency(transfer.destinationAmount, transfer.destinationCurrency))}</strong><small>${escapeHtml(destinationWallet ? destinationWallet.name : "Carteira indisponível")}</small></dd></div>
+    <div><dt>Tarifa cobrada na origem</dt><dd>${escapeHtml(formatCurrency(transfer.feeAmount, transfer.sourceCurrency))}</dd></div>
+    <div><dt>Cotação registrada</dt><dd>${transfer.fxSnapshotRate ? `1 BRL = ${Number(transfer.fxSnapshotRate).toFixed(6)} UYU · vigência ${escapeHtml(formatDate(transfer.fxSnapshotEffectiveAt))}` : "Não aplicável"}</dd></div>
+    <div><dt>Data e hora</dt><dd>${escapeHtml(formatDateTime(transfer.transferredAt))}</dd></div>
+    <div><dt>Responsável</dt><dd>${escapeHtml(transfer.createdByName || "Não informado")}</dd></div>
+    <div class="form-full"><dt>Descrição</dt><dd>${escapeHtml(transfer.description)}</dd></div>
+    ${transfer.fxRateOverridden ? `<div class="form-full"><dt>Justificativa do ajuste cambial</dt><dd>${escapeHtml(transfer.fxOverrideReason)}</dd></div>` : ""}
+    ${transfer.reversalOf ? `<div class="form-full"><dt>Estorno vinculado a</dt><dd>${escapeHtml(transfer.reversalOf)} · ${escapeHtml(transfer.reversalReason)}</dd></div>` : ""}
+    ${transfer.status === "reversed" ? `<div class="form-full"><dt>Estornada por</dt><dd>${escapeHtml(transfer.reversedByName || "Não informado")} · ${escapeHtml(formatDateTime(transfer.reversedAt))}<small>${escapeHtml(transfer.reversalReason)}</small></dd></div>` : ""}
+    <div class="form-full"><dt>Identificador de auditoria</dt><dd>${escapeHtml(transfer.id)}</dd></div>
+  </dl>`;
+  elements.financialTransferReversalReason.value = "";
+  elements.financialTransferReversalField.hidden = !canReverse;
+  elements.financialTransferReverseButton.hidden = !canReverse;
+  elements.financialTransferReverseButton.disabled = !canReverse;
+  elements.financialTransferDetailModal.hidden = false;
+  document.body.style.overflow = "hidden";
+}
+
+function closeFinancialTransferDetail() {
+  elements.financialTransferDetailModal.hidden = true;
+  selectedFinancialTransferId = "";
+  elements.financialTransferReversalReason.value = "";
+  document.body.style.overflow = elements.financialTransferModal.hidden ? "" : "hidden";
+}
+
+async function reverseFinancialTransfer() {
+  const original = financialTransfers.find((entry) => entry.id === selectedFinancialTransferId);
+  const reason = String(elements.financialTransferReversalReason.value || "").trim();
+  if (!original || original.status !== "completed" || original.transferType !== "transfer"
+    || !hasPermission("finance.view") || !hasPermission("finance.edit") || !hasPermission("finance.delete")
+    || !hasCompanyAccess(original.company)) {
+    announce("Seu cargo não permite estornar esta transferência.");
+    return;
+  }
+  if (reason.length < 10 || reason.length > 500) {
+    elements.financialTransferReversalReason.focus();
+    announce("Informe um motivo de estorno com pelo menos 10 caracteres.");
+    return;
+  }
+  if (!window.confirm("Estornar a transferência? O valor recebido será debitado do destino, o principal será devolvido à origem e o histórico original será preservado. Tarifas não serão reembolsadas.")) return;
+  const requestId = isDemoEnvironment()
+    ? currentDataProvider().generateId("request")
+    : createRequestUuid();
+  const now = new Date();
+  const reversedAt = now.toISOString();
+  const reversalId = isDemoEnvironment()
+    ? createDemoRelatedId("transfer-reversal", requestId)
+    : requestId;
+  const reversedByName = currentActorName();
+  const updatedOriginal = {
+    ...original,
+    status: "reversed",
+    reversalId,
+    reversalReason: reason,
+    reversedAt,
+    reversedByName,
+  };
+  const reversal = {
+    id: reversalId,
+    requestId,
+    company: original.company,
+    transferType: "reversal",
+    sourceWalletId: original.destinationWalletId,
+    destinationWalletId: original.sourceWalletId,
+    sourceCurrency: original.destinationCurrency,
+    destinationCurrency: original.sourceCurrency,
+    sourceAmount: original.destinationAmount,
+    destinationAmount: original.sourceAmount,
+    feeAmount: 0,
+    fxSnapshotRate: original.fxSnapshotRate,
+    fxSnapshotEffectiveAt: original.fxSnapshotEffectiveAt,
+    fxRateOverridden: false,
+    fxOverrideReason: "",
+    transferDate: reversedAt.slice(0, 10),
+    transferredAt: reversedAt,
+    description: `Estorno da transferência ${original.id}: ${reason}`,
+    status: "completed",
+    reversalOf: original.id,
+    reversalId: "",
+    reversalReason: reason,
+    reversedAt: "",
+    reversedByName: "",
+    createdByName: reversedByName,
+    createdAt: reversedAt,
+  };
+  const destinationWallet = financialWallets.find((wallet) => wallet.id === original.destinationWalletId);
+  if (!destinationWallet
+    || Math.round(walletBalance(destinationWallet) * 100) < Math.round(original.destinationAmount * 100)) {
+    announce("Saldo insuficiente na carteira de destino para devolver o valor recebido.");
+    return;
+  }
+  try {
+    if (isCloudEnvironment()) {
+      const { error } = await supabaseClient.rpc("reverse_financial_transfer", {
+        p_request_id: requestId,
+        p_transfer_id: original.id,
+        p_reason: reason,
+      });
+      if (error) throw error;
+      const refreshed = await refreshFinancialWorkflowData();
+      if (refreshed) openFinancialTransferDetail(original.id);
+      announce(`Estorno registrado e auditável.${refreshed ? "" : " Atualize a página para carregar o histórico atualizado."}`);
+      return;
+    }
+    const nextTransfers = financialTransfers
+      .map((entry) => entry.id === original.id ? updatedOriginal : entry)
+      .concat(reversal);
+    await persistLocalWorkflowCollections({ [FINANCIAL_TRANSFERS_STORAGE_KEY]: nextTransfers });
+    financialTransfers = nextTransfers;
+    renderFinance();
+    openFinancialTransferDetail(original.id);
+    announce("Estorno registrado. O histórico original foi preservado; tarifas não foram reembolsadas.");
+  } catch (error) {
+    console.error("Não foi possível estornar a transferência financeira.", error);
+    announce(error.message || "Não foi possível estornar a transferência.");
+  }
+}
+
 function renderFinance() {
+  renderFinanceWallets();
+  renderWalletHistory();
+  renderDemoPayables();
+  renderCashFlow();
+  renderFinancialReconciliation();
+  renderFinancialPeriodClosures();
+  renderFinancialReports();
   const selectedMonth = elements.financeMonth.value;
+  const selectedKind = elements.financeKindFilter.value || "todos";
   const monthTransactions = financialTransactions.filter((transaction) => !selectedMonth || transaction.date.startsWith(selectedMonth));
   const visibleTransactions = monthTransactions.filter((transaction) =>
-    (elements.financeKindFilter.value === "todos" || transaction.kind === elements.financeKindFilter.value)
+    (selectedKind === "todos" || (transaction.payableReversalOf ? "despesa" : transaction.kind) === selectedKind)
     && (elements.financeCompanyFilter.value === "todas" || financeTransactionCompany(transaction) === elements.financeCompanyFilter.value));
   [COMPANY_CENOURA_TECH, COMPANY_ACEGUA_SECURITY].forEach((company) => {
     const summary = document.querySelector(`[data-company-summary="${company}"]`);
     summary.hidden = !hasCompanyAccess(company);
     if (!hasCompanyAccess(company)) return;
     const companyTransactions = monthTransactions.filter((transaction) => financeTransactionCompany(transaction) === company);
-    const incomeCents = companyTransactions
-      .filter((transaction) => transaction.kind === "receita")
-      .reduce((total, transaction) => total + Math.round(Number(transaction.amount || 0) * 100), 0);
-    const expenseCents = companyTransactions
-      .filter((transaction) => transaction.kind === "despesa")
-      .reduce((total, transaction) => total + Math.round(Number(transaction.amount || 0) * 100), 0);
+    const totals = { receita: 0, despesa: 0 };
+    const missingRate = { receita: false, despesa: false };
+    companyTransactions.forEach((transaction) => {
+      const rate = transaction.fxSnapshotRate ? { rate: transaction.fxSnapshotRate } : null;
+      const value = amountInBRL(transaction.amount, transaction.currency || "BRL", rate);
+      const kind = transaction.payableReversalOf ? "despesa" : transaction.kind;
+      if (value === null) missingRate[kind] = true;
+      else totals[kind] += Math.round(value * 100) * (transaction.payableReversalOf ? -1 : 1);
+    });
     const prefix = company === COMPANY_CENOURA_TECH ? "Cenoura" : "Acegua";
     const incomeElement = elements[`finance${prefix}Income`];
     const expenseElement = elements[`finance${prefix}Expenses`];
     const balanceElement = elements[`finance${prefix}Balance`];
-    const balanceCents = incomeCents - expenseCents;
-    incomeElement.textContent = formatCurrency(incomeCents / 100);
-    expenseElement.textContent = formatCurrency(expenseCents / 100);
-    balanceElement.textContent = formatCurrency(balanceCents / 100);
-    balanceElement.classList.toggle("finance-balance-negative", balanceCents < 0);
+    const balanceCents = totals.receita - totals.despesa;
+    incomeElement.textContent = missingRate.receita ? "Indisponível: cotação histórica ausente" : formatCurrency(totals.receita / 100);
+    expenseElement.textContent = missingRate.despesa ? "Indisponível: cotação histórica ausente" : formatCurrency(totals.despesa / 100);
+    balanceElement.textContent = missingRate.receita || missingRate.despesa
+      ? "Indisponível: cotação histórica ausente" : formatCurrency(balanceCents / 100);
+    balanceElement.classList.toggle("finance-balance-negative", !missingRate.receita && !missingRate.despesa && balanceCents < 0);
   });
   elements.financeTransactionCount.textContent = `${visibleTransactions.length} ${visibleTransactions.length === 1 ? "lançamento" : "lançamentos"} no período`;
   elements.financeTable.innerHTML = visibleTransactions.map((transaction) => {
@@ -3653,28 +5740,33 @@ function renderFinance() {
     const orderLabel = linkedOrder
       ? `<span>${clientProfileLinkMarkup(orderClientId, linkedOrder.client)}</span><small>${escapeHtml(linkedOrder.id)}</small>`
       : '<span class="module-muted">—</span>';
-    const managedPosting = transaction.id.startsWith("OS-DECL-") || transaction.id.startsWith("OS-PAY-");
+    const managedPosting = transaction.financialTransferId || transaction.payablePaymentId || transaction.payableReversalOf
+      || transaction.id.startsWith("OS-DECL-")
+      || transaction.id.startsWith("OS-PAY-");
     const actions = managedPosting
       ? '<span class="module-muted">Automático</span>'
       : [
         hasPermission("finance.edit") ? `<button class="row-action-text" type="button" data-edit-transaction="${escapeHtml(transaction.id)}">Editar</button>` : "",
         hasPermission("finance.delete") ? `<button class="row-action-text" type="button" data-delete-transaction="${escapeHtml(transaction.id)}">Excluir</button>` : "",
       ].filter(Boolean).join("");
-    const kindLabel = transaction.kind === "receita" ? "Receita recebida" : "Despesa";
+    const kindLabel = transaction.payableReversalOf ? "Estorno de despesa" : transaction.kind === "receita" ? "Receita recebida" : "Despesa";
     const company = financeTransactionCompany(transaction);
+    const wallet = financialWallets.find((entry) => entry.id === transaction.walletId);
     return `<tr>
       <td data-label="Data">${escapeHtml(formatDate(transaction.date))}</td>
       <td data-label="Tipo"><span class="finance-kind ${transaction.kind === "receita" ? "finance-kind-income" : "finance-kind-expense"}">${kindLabel}</span></td>
       <td data-label="Empresa"><span class="finance-company-badge">${escapeHtml(companyLabel(company))}</span></td>
       <td data-label="Descrição / categoria"><strong class="finance-description">${escapeHtml(transaction.description)}</strong><small class="finance-category">${escapeHtml(transaction.category)}</small></td>
       <td data-label="Ordem"><span class="finance-order-cell">${orderLabel}</span></td>
-      <td data-label="Valor" class="finance-amount ${transaction.kind === "receita" ? "is-income" : "is-expense"}">${transaction.kind === "receita" ? "+" : "−"}${escapeHtml(formatCurrency(Number(transaction.amount)))}</td>
+      <td data-label="Valor" class="finance-amount ${transaction.kind === "receita" ? "is-income" : "is-expense"}">${transaction.kind === "receita" ? "+" : "−"}${escapeHtml(formatCurrency(Number(transaction.amount), transaction.currency || "BRL"))}<small>${escapeHtml(wallet ? wallet.name : "Sem carteira (registro antigo)")}</small></td>
       <td data-label="Ações"><div class="module-row-actions">${actions || '<span class="module-muted">—</span>'}</div></td>
     </tr>`;
   }).join("");
 
   elements.financeEmpty.hidden = visibleTransactions.length > 0;
   elements.financeTableElement.hidden = visibleTransactions.length === 0;
+  renderFinanceWalletOptions(elements.financeForm.elements.walletId.value);
+  renderFinancialTransfers();
   renderFinancialWorkflow();
 }
 
@@ -3703,12 +5795,14 @@ function updateFinanceCompanyFromOrder() {
     } else {
       elements.financeClientSelect.disabled = false;
     }
+    renderFinanceWalletOptions(elements.financeForm.elements.walletId.value);
     return;
   }
   elements.financeClientSelect.disabled = false;
   elements.financeCompanySelect.disabled = Boolean(
     transaction && transaction.serviceOrderId && !hasPermission("orders.view"),
   );
+  renderFinanceWalletOptions(elements.financeForm.elements.walletId.value);
 }
 
 function openFinanceModal(transaction = null, readOnly = false) {
@@ -3726,7 +5820,9 @@ function openFinanceModal(transaction = null, readOnly = false) {
   form.elements.description.value = transaction ? transaction.description : "";
   form.elements.category.value = transaction ? transaction.category : "";
   form.elements.amount.value = transaction ? Number(transaction.amount).toFixed(2) : "";
+  form.elements.walletId.value = transaction ? transaction.walletId || "" : "";
   elements.financeCompanySelect.value = transaction ? financeTransactionCompany(transaction) : defaultCompany();
+  renderFinanceWalletOptions(transaction ? transaction.walletId || "" : "");
   const linkedOrder = transaction
     ? orders.find((order) => order.id === transaction.serviceOrderId)
     : null;
@@ -3766,6 +5862,133 @@ function openFinanceModal(transaction = null, readOnly = false) {
   } else {
     form.elements.kind.focus();
   }
+}
+
+function openFinanceWalletModal(wallet = null) {
+  if (wallet ? !hasPermission("finance.edit") : !hasPermission("finance.create")) return;
+  const form = elements.financeWalletForm;
+  form.reset();
+  form.elements.id.value = wallet ? wallet.id : "";
+  form.elements.name.value = wallet ? wallet.name : "";
+  form.elements.company.value = wallet ? wallet.company : defaultCompany();
+  form.elements.currency.value = wallet ? wallet.currency : "BRL";
+  form.elements.kind.value = wallet ? wallet.kind || "" : "";
+  form.elements.icon.value = wallet ? wallet.icon || "" : "";
+  form.elements.color.value = wallet ? wallet.color || "#a40a10" : "#a40a10";
+  form.elements.openingBalance.value = wallet ? Number(wallet.openingBalance).toFixed(2) : "0.00";
+  form.elements.openingDate.value = wallet ? wallet.openingDate : todayDateValue();
+  form.elements.description.value = wallet ? wallet.description || "" : "";
+  document.querySelector("#finance-wallet-modal-title").textContent = wallet ? "Editar carteira" : "Nova carteira";
+  form.querySelector('button[type="submit"]').textContent = wallet ? "Salvar alterações" : "Salvar carteira";
+  elements.financeWalletModal.hidden = false;
+  document.body.style.overflow = "hidden";
+}
+
+function closeFinanceWalletModal() {
+  elements.financeWalletModal.hidden = true;
+  elements.financeWalletForm.reset();
+  document.body.style.overflow = "";
+}
+
+async function saveFinanceWallet(event) {
+  event.preventDefault();
+  const form = elements.financeWalletForm;
+  const formData = new FormData(form);
+  const existingId = String(formData.get("id") || "");
+  const existing = financialWallets.find((wallet) => wallet.id === existingId);
+  if (!hasPermission(existingId ? "finance.edit" : "finance.create")) {
+    announce("Seu cargo não permite esta ação no financeiro.");
+    return;
+  }
+  const company = String(formData.get("company") || "");
+  const currency = String(formData.get("currency") || "");
+  const openingBalance = Number(formData.get("openingBalance"));
+  const openingDate = String(formData.get("openingDate") || "");
+  const hasMovements = existing && financialTransactions.some((transaction) => transaction.walletId === existing.id);
+  if (!isCompany(company) || !hasCompanyAccess(company)
+    || !["BRL", "UYU"].includes(currency)
+    || !Number.isFinite(openingBalance)
+    || !/^\d{4}-\d{2}-\d{2}$/.test(openingDate)) {
+    announce("Confira a empresa, a moeda, o saldo inicial e a data da carteira.");
+    return;
+  }
+  if (existing && hasMovements && (
+    company !== existing.company
+    || currency !== existing.currency
+    || openingBalance !== Number(existing.openingBalance)
+    || openingDate !== existing.openingDate
+  )) {
+    announce("Empresa, moeda e saldo inicial não podem ser alterados após movimentações. Crie outra carteira ou ajuste o saldo por uma conciliação.");
+    return;
+  }
+  const wallet = {
+    id: existingId || nextRecordId(financialWallets, "WAL-"),
+    company,
+    name: String(formData.get("name") || "").trim(),
+    description: String(formData.get("description") || "").trim(),
+    kind: String(formData.get("kind") || "").trim(),
+    currency,
+    icon: String(formData.get("icon") || "").trim(),
+    color: /^#[0-9a-f]{6}$/i.test(String(formData.get("color") || "")) ? String(formData.get("color")) : "#a40a10",
+    openingBalance,
+    openingDate,
+    status: existing ? existing.status : "active",
+    createdBy: existing ? existing.createdBy || null : currentAuthUser && currentAuthUser.id || null,
+    createdAt: existing ? existing.createdAt : new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  if (!wallet.name) {
+    announce("Informe um nome para a carteira.");
+    return;
+  }
+  const nextWallets = existing
+    ? financialWallets.map((entry) => entry.id === existingId ? wallet : entry)
+    : [...financialWallets, wallet];
+  if (!await saveCollection(FINANCE_WALLETS_STORAGE_KEY, nextWallets, "a carteira financeira", {
+    record: wallet,
+    isUpdate: Boolean(existingId),
+  })) return;
+  financialWallets = nextWallets;
+  closeFinanceWalletModal();
+  renderFinance();
+  announce(existing ? "Carteira atualizada." : "Carteira criada.");
+}
+
+async function registerFinanceExchangeRate(event) {
+  event.preventDefault();
+  if (!hasPermission("finance.edit")) {
+    announce("Seu cargo não permite alterar cotações cambiais.");
+    return;
+  }
+  const formData = new FormData(elements.financeExchangeRateForm);
+  const company = String(formData.get("company") || "");
+  const rateValue = Number(formData.get("rate"));
+  const effectiveAt = String(formData.get("effectiveAt") || "");
+  if (!isCompany(company) || !hasCompanyAccess(company)
+    || !Number.isFinite(rateValue) || rateValue <= 0 || rateValue > 99999999.999999
+    || !/^\d{4}-\d{2}-\d{2}$/.test(effectiveAt)) {
+    announce("Informe uma empresa autorizada, uma cotação positiva e uma data de vigência válida.");
+    return;
+  }
+  const rate = {
+    id: nextRecordId(financialExchangeRates, "FX-"),
+    company,
+    sourceCurrency: "BRL",
+    targetCurrency: "UYU",
+    rate: Number(rateValue.toFixed(6)),
+    effectiveAt,
+    createdBy: currentAuthUser && currentAuthUser.id || null,
+    createdByName: currentActorName(),
+    createdAt: new Date().toISOString(),
+  };
+  const nextRates = [...financialExchangeRates, rate];
+  if (!await saveCollection(FINANCE_EXCHANGE_RATES_STORAGE_KEY, nextRates, "a cotação cambial", {
+    record: rate,
+  })) return;
+  financialExchangeRates = nextRates;
+  elements.financeExchangeRateForm.elements.rate.value = rate.rate.toFixed(6);
+  renderFinance();
+  announce("Nova cotação registrada. Os snapshots históricos dos lançamentos permanecem inalterados.");
 }
 
 function catalogIcon(item) {
@@ -4018,6 +6241,13 @@ function clearSessionUserState() {
   clients = [];
   catalogItems = [];
   financialTransactions = [];
+  financialWallets = [];
+  financialExchangeRates = [];
+  financialTransfers = [];
+  demoAccountsPayable = [];
+  demoPayablePayments = [];
+  demoPayableRecurrences = [];
+  demoPayableAudit = [];
   financialDeclarations = [];
   accountsReceivable = [];
   receivablePayments = [];
@@ -4050,7 +6280,12 @@ function clearSessionUserState() {
   elements.clientSearch.value = "";
   elements.catalogSearch.value = "";
   elements.financeMonth.value = currentMonthValue();
-  elements.financeKindFilter.value = "todas";
+  document.querySelector("#period-close-month").value = currentMonthValue();
+  document.querySelector("#reconciliation-from").value = `${currentMonthValue()}-01`;
+  document.querySelector("#reconciliation-to").value = todayDateValue();
+  document.querySelector("#report-from").value = `${currentMonthValue()}-01`;
+  document.querySelector("#report-to").value = todayDateValue();
+  elements.financeKindFilter.value = "todos";
   elements.financeCompanyFilter.value = "todas";
   elements.passwordChangeError.hidden = true;
   document.querySelectorAll(".modal-backdrop").forEach((modal) => {
@@ -4144,30 +6379,27 @@ function initializeSupabaseClient(projectUrl, publishableKey) {
   return supabaseClientInitialization;
 }
 
-function readLocalRecords(key) {
-  const savedRecords = window.localStorage.getItem(key);
+function readLocalRecords(key, snapshot) {
+  const savedRecords = snapshot.get(key);
   if (!savedRecords) return [];
   const parsedRecords = JSON.parse(savedRecords);
   if (!Array.isArray(parsedRecords)) throw new Error("Os dados locais não estão no formato esperado.");
   return parsedRecords;
 }
 
-function hasImportableLocalData() {
-  try {
-    return [
+function hasImportableLocalData(snapshot) {
+  return [
       STORAGE_KEY,
       CLIENT_STORAGE_KEY,
       CATALOG_STORAGE_KEY,
       FINANCE_STORAGE_KEY,
+      FINANCE_WALLETS_STORAGE_KEY,
+      FINANCE_EXCHANGE_RATES_STORAGE_KEY,
       FINANCIAL_DECLARATIONS_STORAGE_KEY,
       RECEIVABLES_STORAGE_KEY,
       RECEIVABLE_PAYMENTS_STORAGE_KEY,
     ]
-      .some((key) => readLocalRecords(key).length > 0);
-  } catch (error) {
-    console.error("Não foi possível verificar os dados locais para importação.", error);
-    return false;
-  }
+    .some((key) => readLocalRecords(key, snapshot).length > 0);
 }
 
 function demoRoleForApp(role) {
@@ -4324,6 +6556,10 @@ function applyPermissionsToInterface() {
   document.querySelector("#new-client-button").hidden = !hasPermission("clients.create");
   document.querySelector("#new-catalog-item-button").hidden = !hasPermission("catalog.create");
   elements.newFinanceButton.hidden = !hasPermission("finance.create");
+  elements.newFinanceWallet.hidden = !hasPermission("finance.create");
+  elements.financeExchangeRateForm.querySelectorAll("input, select, button").forEach((control) => {
+    control.disabled = !hasPermission("finance.edit");
+  });
   document.querySelector("#new-team-user-button").hidden = isDemoEnvironment() || !hasPermission("users.manage");
   document.querySelector("#new-role-button").hidden = !hasPermission("roles.manage");
   document.querySelector(".command-banner").hidden = !hasPermission("dashboard.view");
@@ -4336,7 +6572,9 @@ function applyPermissionsToInterface() {
   document.querySelector(".schedule-panel").hidden = !hasPermission("orders.view");
   const importAllowed = !isDemoEnvironment()
     && ["orders.create", "clients.create", "catalog.create", "finance.create"].every(hasPermission);
-  elements.importLocalData.hidden = !importAllowed || orders.length + clients.length + catalogItems.length + financialTransactions.length > 0;
+  elements.importLocalData.hidden = !importAllowed
+    || orders.length + clients.length + catalogItems.length + financialTransactions.length
+      + financialWallets.length + financialExchangeRates.length + financialTransfers.length > 0;
   document.querySelector("#team-users-tab").hidden = !["team.view", "users.manage", "users.delete"].some(hasPermission);
   document.querySelector("#team-roles-tab").hidden = !["team.view", "roles.manage", "roles.delete"].some(hasPermission);
 }
@@ -4374,7 +6612,7 @@ async function loadCloudData(user) {
   );
   const financialTransactionColumns = hasPermission("clients.view")
     ? "*"
-    : "id,kind,description,category,amount,company,transaction_date,service_order_id";
+    : "id,kind,description,category,amount,company,transaction_date,service_order_id,wallet_id,currency,financial_transfer_id,fx_snapshot_rate,fx_snapshot_effective_at,payable_payment_id,payable_reversal_of,payable_reversal_request_id,payable_fee";
   const financialDeclarationColumns = [
     "id", "service_order_id", "service_order_reference", "company", "total_amount",
     "declared_status", "declared_received_amount", "declared_balance_amount",
@@ -4396,7 +6634,7 @@ async function loadCloudData(user) {
     throw new Error("Seu cargo ainda não tem acesso a nenhuma área do sistema.");
   }
 
-  const [ordersResult, clientsResult, catalogResult, financeResult, completionOverridesResult, declarationsResult, receivablesResult, paymentsResult] = await Promise.all([
+  const [ordersResult, clientsResult, catalogResult, financeResult, walletsResult, ratesResult, transfersResult, completionOverridesResult, declarationsResult, receivablesResult, paymentsResult, payablesResult, payablePaymentsResult, payableRecurrencesResult, payableAuditResult, reconciliationsResult, closuresResult] = await Promise.all([
     hasPermission("orders.view")
       ? supabaseClient.from("service_orders").select("*").order("date", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
@@ -4409,6 +6647,15 @@ async function loadCloudData(user) {
     hasPermission("finance.view")
       ? supabaseClient.from("financial_transactions").select(financialTransactionColumns).order("transaction_date", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("financial_wallets").select("*").order("name", { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("financial_exchange_rates").select("*").order("effective_at", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("financial_transfers").select("*").order("transferred_at", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
     hasPermission("orders.view")
       ? supabaseClient.from("service_order_completion_overrides").select("service_order_id,actor_name,reason,skipped_requirements,created_at").order("created_at", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
@@ -4419,10 +6666,28 @@ async function loadCloudData(user) {
       ? supabaseClient.from("accounts_receivable").select(receivableColumns.join(",")).order("due_date", { ascending: true })
       : Promise.resolve({ data: [], error: null }),
     hasPermission("finance.view")
-      ? supabaseClient.from("accounts_receivable_payments").select("id,receivable_id,amount,payment_date,payment_method,notes,reported_by_name,created_at").order("payment_date", { ascending: false })
+      ? supabaseClient.from("accounts_receivable_payments").select("id,receivable_id,wallet_id,amount,payment_date,payment_method,notes,reported_by_name,created_at").order("payment_date", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("accounts_payable").select("*").order("due_date", { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("payable_payments").select("*").order("payment_date", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("payable_recurrences").select("*").order("created_at", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("payable_audit_log").select("*").order("created_at", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("financial_reconciliations").select("*").order("period_start", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    hasPermission("finance.view")
+      ? supabaseClient.from("financial_period_closures").select("*").order("period_start", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
   ]);
-  const failedResult = [ordersResult, clientsResult, catalogResult, financeResult, completionOverridesResult, declarationsResult, receivablesResult, paymentsResult].find((result) => result.error);
+  const failedResult = [ordersResult, clientsResult, catalogResult, financeResult, walletsResult, ratesResult, transfersResult, completionOverridesResult, declarationsResult, receivablesResult, paymentsResult, payablesResult, payablePaymentsResult, payableRecurrencesResult, payableAuditResult, reconciliationsResult, closuresResult].find((result) => result.error);
   if (failedResult) throw failedResult.error;
 
   orders = ordersResult.data.map(orderFromCloud);
@@ -4433,9 +6698,20 @@ async function loadCloudData(user) {
   financialTransactions = financeResult.data
     .map((record) => collectionFromCloud(FINANCE_STORAGE_KEY, record))
     .map(normalizeFinanceTransaction);
+  financialWallets = walletsResult.data.map((record) => collectionFromCloud(FINANCE_WALLETS_STORAGE_KEY, record));
+  financialExchangeRates = ratesResult.data.map((record) => collectionFromCloud(FINANCE_EXCHANGE_RATES_STORAGE_KEY, record));
+  financialTransfers = transfersResult.data.map(financialTransferFromCloud);
   financialDeclarations = declarationsResult.data.map(financialDeclarationFromCloud);
   accountsReceivable = receivablesResult.data.map(receivableFromCloud);
   receivablePayments = paymentsResult.data.map(receivablePaymentFromCloud);
+  demoAccountsPayable = payablesResult.data.map(payableFromCloud);
+  demoPayablePayments = payablePaymentsResult.data.map(payablePaymentFromCloud);
+  demoPayableRecurrences = payableRecurrencesResult.data.map(payableRecurrenceFromCloud);
+  demoPayableAudit = payableAuditResult.data.map(payableAuditFromCloud);
+  financialReconciliations = reconciliationsResult.data
+    .map((record) => collectionFromCloud(FINANCIAL_RECONCILIATIONS_STORAGE_KEY, record));
+  financialPeriodClosures = closuresResult.data
+    .map((record) => collectionFromCloud(FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY, record));
   if (["team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission)) await loadTeamData();
   applyPermissionsToInterface();
   elements.dataModeLabel.textContent = "BANCO NA NUVEM";
@@ -4487,17 +6763,25 @@ async function loadDemoWorkspace(profileId, generation, selectedCompany = null) 
       && permissions.has("orders.complete"));
   const read = (collection) => runDemoProviderOperation(() =>
     provider.readCollection(collection, [], { company: visibleCompanies }));
-  const [loadedOrders, loadedClients, loadedCatalog, loadedTransactions, loadedDeclarations, loadedReceivables, loadedPayments, loadedOverrides] = await Promise.all([
+  const [loadedOrders, loadedClients, loadedCatalog, loadedTransactions, loadedWallets, loadedExchangeRates, loadedTransfers, loadedDeclarations, loadedReceivables, loadedPayments, loadedOverrides, loadedPayables, loadedPayablePayments, loadedPayableRecurrences, loadedReconciliations, loadedClosures] = await Promise.all([
     can("orders.view")
       ? runDemoProviderOperation(() => provider.readOrders({ company: visibleCompanies }))
       : Promise.resolve([]),
     can("clients.view") ? read(CLIENT_STORAGE_KEY) : Promise.resolve([]),
     can("catalog.view") ? read(CATALOG_STORAGE_KEY) : Promise.resolve([]),
     can("finance.view") ? read(FINANCE_STORAGE_KEY) : Promise.resolve([]),
+    can("finance.view") ? read(FINANCE_WALLETS_STORAGE_KEY) : Promise.resolve([]),
+    can("finance.view") ? read(FINANCE_EXCHANGE_RATES_STORAGE_KEY) : Promise.resolve([]),
+    can("finance.view") ? read(FINANCIAL_TRANSFERS_STORAGE_KEY) : Promise.resolve([]),
     can("finance.view") ? read(FINANCIAL_DECLARATIONS_STORAGE_KEY) : Promise.resolve([]),
     can("finance.view") ? read(RECEIVABLES_STORAGE_KEY) : Promise.resolve([]),
     can("finance.view") ? read(RECEIVABLE_PAYMENTS_STORAGE_KEY) : Promise.resolve([]),
     can("orders.view") ? read("completionOverrides") : Promise.resolve([]),
+    can("finance.view") ? read("accountsPayable") : Promise.resolve([]),
+    can("finance.view") ? read("payablePayments") : Promise.resolve([]),
+    can("finance.view") ? read("payableRecurrences") : Promise.resolve([]),
+    can("finance.view") ? read(FINANCIAL_RECONCILIATIONS_STORAGE_KEY) : Promise.resolve([]),
+    can("finance.view") ? read(FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY) : Promise.resolve([]),
   ]);
   if (!isDemoEnvironment() || generation !== demoGeneration) {
     throw new Error("A sessão DEMO mudou durante o carregamento.");
@@ -4515,14 +6799,28 @@ async function loadDemoWorkspace(profileId, generation, selectedCompany = null) 
     clients: loadedClients,
     catalogItems: loadedCatalog.map(normalizeCatalogItem),
     financialTransactions: loadedTransactions.map(normalizeFinanceTransaction),
+    financialWallets: loadedWallets,
+    financialExchangeRates: loadedExchangeRates,
+    financialTransfers: loadedTransfers,
     financialDeclarations: loadedDeclarations,
     accountsReceivable: loadedReceivables,
     receivablePayments: loadedPayments,
     completionOverrides: loadedOverrides,
+    accountsPayable: loadedPayables,
+    payablePayments: loadedPayablePayments,
+    payableRecurrences: loadedPayableRecurrences,
+    financialReconciliations: loadedReconciliations,
+    financialPeriodClosures: loadedClosures,
   };
 }
 
 function showDemoWorkspace(workspace) {
+  document.querySelector("#demo-payable-form").hidden = true;
+  document.querySelector("#demo-payable-payment-form").hidden = true;
+  document.querySelector("#demo-payable-reversal-form").hidden = true;
+  document.querySelector("#demo-payable-cancellation-form").hidden = true;
+  document.querySelector("#demo-recurrence-action-form").hidden = true;
+  document.querySelector("#demo-payable-history").textContent = "";
   currentAuthUser = null;
   currentProfile = workspace.profile;
   currentPermissions = workspace.permissions;
@@ -4535,10 +6833,18 @@ function showDemoWorkspace(workspace) {
   clients = workspace.clients;
   catalogItems = workspace.catalogItems;
   financialTransactions = workspace.financialTransactions;
+  financialWallets = workspace.financialWallets;
+  financialExchangeRates = workspace.financialExchangeRates;
+  financialTransfers = workspace.financialTransfers;
   financialDeclarations = workspace.financialDeclarations;
   accountsReceivable = workspace.accountsReceivable;
   receivablePayments = workspace.receivablePayments;
   completionOverrides = workspace.completionOverrides;
+  demoAccountsPayable = workspace.accountsPayable;
+  demoPayablePayments = workspace.payablePayments;
+  demoPayableRecurrences = workspace.payableRecurrences;
+  financialReconciliations = workspace.financialReconciliations;
+  financialPeriodClosures = workspace.financialPeriodClosures;
   elements.dataModeLabel.textContent = "AMBIENTE DEMO";
   elements.cloudSignOut.hidden = true;
   elements.exportLocalData.hidden = true;
@@ -4754,20 +7060,41 @@ async function initializeApp() {
   updateDateHeading();
   initializeTheme();
   elements.financeMonth.value = currentMonthValue();
+  document.querySelector("#period-close-month").value = currentMonthValue();
+  document.querySelector("#reconciliation-from").value = `${currentMonthValue()}-01`;
+  document.querySelector("#reconciliation-to").value = todayDateValue();
+  document.querySelector("#report-from").value = `${currentMonthValue()}-01`;
+  document.querySelector("#report-to").value = todayDateValue();
+  elements.financeExchangeRateForm.elements.effectiveAt.value = todayDateValue();
   const config = window.ACEGUA_SUPABASE_CONFIG || {};
   const projectUrl = String(config.projectUrl || "").trim();
   const publishableKey = String(config.publishableKey || "").trim();
 
   if (!projectUrl && !publishableKey) {
     selectDataEnvironment(DATA_ENVIRONMENTS.LEGACY_LOCAL);
-    orders = await loadOrders();
-    clients = await loadCollection(CLIENT_STORAGE_KEY, demoClients);
-    catalogItems = (await loadCollection(CATALOG_STORAGE_KEY, demoCatalog)).map(normalizeCatalogItem);
-    attachLocalQuoteItems();
-    financialTransactions = (await loadCollection(FINANCE_STORAGE_KEY, [])).map(normalizeFinanceTransaction);
-    financialDeclarations = await loadCollection(FINANCIAL_DECLARATIONS_STORAGE_KEY, []);
-    accountsReceivable = await loadCollection(RECEIVABLES_STORAGE_KEY, []);
-    receivablePayments = await loadCollection(RECEIVABLE_PAYMENTS_STORAGE_KEY, []);
+    try {
+      legacySnapshot = await getLegacyStorage().read();
+      orders = await loadOrders();
+      clients = await loadCollection(CLIENT_STORAGE_KEY, demoClients);
+      catalogItems = (await loadCollection(CATALOG_STORAGE_KEY, demoCatalog)).map(normalizeCatalogItem);
+      attachLocalQuoteItems();
+      financialTransactions = (await loadCollection(FINANCE_STORAGE_KEY, [])).map(normalizeFinanceTransaction);
+      financialWallets = await loadCollection(FINANCE_WALLETS_STORAGE_KEY, []);
+      financialExchangeRates = await loadCollection(FINANCE_EXCHANGE_RATES_STORAGE_KEY, []);
+      financialTransfers = await loadCollection(FINANCIAL_TRANSFERS_STORAGE_KEY, []);
+      financialDeclarations = await loadCollection(FINANCIAL_DECLARATIONS_STORAGE_KEY, []);
+      accountsReceivable = await loadCollection(RECEIVABLES_STORAGE_KEY, []);
+      receivablePayments = await loadCollection(RECEIVABLE_PAYMENTS_STORAGE_KEY, []);
+      demoAccountsPayable = await loadCollection(PAYABLES_STORAGE_KEY, []);
+      demoPayablePayments = await loadCollection(PAYABLE_PAYMENTS_STORAGE_KEY, []);
+      demoPayableRecurrences = await loadCollection(PAYABLE_RECURRENCES_STORAGE_KEY, []);
+      financialReconciliations = await loadCollection(FINANCIAL_RECONCILIATIONS_STORAGE_KEY, []);
+      financialPeriodClosures = await loadCollection(FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY, []);
+    } catch (error) {
+      console.error("Não foi possível recuperar os dados locais.", error);
+      showStartupError(`Não foi possível recuperar os dados locais. ${error.message || "Tente novamente."}`);
+      return;
+    }
     elements.financeMonth.value = currentMonthValue();
     renderAccountProfile();
     elements.dataModeLabel.textContent = "DADOS NESTE DISPOSITIVO";
@@ -5669,6 +7996,7 @@ elements.financialClosureForm.addEventListener("submit", async (event) => {
     receivedAmount: Number(form.elements.receivedAmount.value),
     receivedDate: form.elements.receivedDate.value,
     paymentMethod: String(form.elements.paymentMethod.value || "").trim(),
+    walletId: String(form.elements.walletId.value || ""),
     dueDate: form.elements.dueDate.value,
     terms: String(form.elements.terms.value || "").trim(),
     notes: String(form.elements.notes.value || "").trim(),
@@ -5935,9 +8263,15 @@ elements.exportLocalData.addEventListener("click", () => {
     clients,
     catalogItems,
     financialTransactions: financialTransactions.map(normalizeFinanceTransaction),
+    financialWallets,
+    financialExchangeRates,
+    financialTransfers,
     financialDeclarations,
     accountsReceivable,
     receivablePayments,
+    accountsPayable: demoAccountsPayable,
+    payablePayments: demoPayablePayments,
+    payableRecurrences: demoPayableRecurrences,
   };
   const file = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
   const url = window.URL.createObjectURL(file);
@@ -5953,20 +8287,27 @@ async function importRecordsToCloud(importedData) {
   if (!isCloudEnvironment()) {
     throw new Error("A importação para o banco da equipe está bloqueada fora do ambiente cloud.");
   }
+  if ([importedData.accountsPayable, importedData.payablePayments, importedData.payableRecurrences]
+    .some((records) => Array.isArray(records) && records.length > 0)) {
+    throw new Error("A importação inicial de contas a pagar, pagamentos e recorrências ainda não é suportada.");
+  }
   const importedOrdersData = importedData.orders || [];
   const importedClients = importedData.clients || [];
   const importedCatalog = Array.isArray(importedData.catalogItems)
     ? importedData.catalogItems.map(normalizeCatalogItem)
     : importedData.catalogItems || [];
   const importedTransactions = importedData.financialTransactions || [];
+  const importedWallets = importedData.financialWallets || [];
+  const importedExchangeRates = importedData.financialExchangeRates || [];
+  const importedTransfers = importedData.financialTransfers || [];
   const importedDeclarations = importedData.financialDeclarations || [];
   const importedReceivables = importedData.accountsReceivable || [];
   const importedReceivablePayments = importedData.receivablePayments || [];
-  if (![importedOrdersData, importedClients, importedCatalog, importedTransactions, importedDeclarations, importedReceivables, importedReceivablePayments].every(Array.isArray)) {
+  if (![importedOrdersData, importedClients, importedCatalog, importedTransactions, importedWallets, importedExchangeRates, importedTransfers, importedDeclarations, importedReceivables, importedReceivablePayments].every(Array.isArray)) {
     throw new Error("O arquivo não contém listas válidas de ordens, clientes, catálogo e movimentações financeiras.");
   }
-  if (importedDeclarations.length || importedReceivables.length || importedReceivablePayments.length) {
-    throw new Error("O banco da equipe não importa declarações, contas a receber ou pagamentos de saldo. Preserve esses registros no arquivo de cópia e registre-os no fluxo de conferência antes de importar os demais dados.");
+  if (importedDeclarations.length || importedReceivables.length || importedReceivablePayments.length || importedTransfers.length) {
+    throw new Error("O banco da equipe não importa declarações, contas a receber, pagamentos de saldo ou transferências. Preserve esses registros no arquivo de cópia e registre-os pelos fluxos financeiros apropriados antes de importar os demais dados.");
   }
   const importedClientIds = new Set(importedClients.map((client) => client.id));
   const importedOrders = importedOrdersData
@@ -6046,7 +8387,7 @@ async function importRecordsToCloud(importedData) {
 
   const total = importedOrders.length + importedClients.length + importedCatalog.length + importedTransactions.length;
   if (total === 0) throw new Error("O arquivo não contém cadastros para importar.");
-  if (!window.confirm(`Importar ${importedOrders.length} ordens, ${importedOrderItems.length} itens de OS, ${importedClients.length} clientes, ${importedCatalog.length} itens de catálogo e ${importedTransactions.length} movimentações financeiras para o banco da equipe?`)) return;
+  if (!window.confirm(`Importar ${importedOrders.length} ordens, ${importedOrderItems.length} itens de OS, ${importedClients.length} clientes, ${importedCatalog.length} itens de catálogo, ${importedWallets.length} carteiras, ${importedExchangeRates.length} cotações e ${importedTransactions.length} movimentações financeiras para o banco da equipe?`)) return;
 
   if (importedClients.length) {
     const { error } = await supabaseClient.from("clients").insert(importedClients.map((record) => collectionToCloud(CLIENT_STORAGE_KEY, record)));
@@ -6054,6 +8395,16 @@ async function importRecordsToCloud(importedData) {
   }
   if (importedCatalog.length) {
     const { error } = await supabaseClient.from("catalog_items").insert(importedCatalog.map((record) => collectionToCloud(CATALOG_STORAGE_KEY, record)));
+    if (error) throw error;
+  }
+  if (importedWallets.length) {
+    const { error } = await supabaseClient.from("financial_wallets").insert(importedWallets.map((record) =>
+      collectionToCloud(FINANCE_WALLETS_STORAGE_KEY, { ...record, createdBy: null })));
+    if (error) throw error;
+  }
+  if (importedExchangeRates.length) {
+    const { error } = await supabaseClient.from("financial_exchange_rates").insert(importedExchangeRates.map((record) =>
+      collectionToCloud(FINANCE_EXCHANGE_RATES_STORAGE_KEY, { ...record, createdBy: null })));
     if (error) throw error;
   }
   if (importedOrders.length) {
@@ -6108,15 +8459,19 @@ elements.importLocalData.addEventListener("click", async () => {
   if (!isCloudEnvironment()) return;
   elements.importLocalData.disabled = true;
   try {
-    if (hasImportableLocalData()) {
+    const snapshot = await getLegacyStorage().read();
+    if (hasImportableLocalData(snapshot)) {
       await importRecordsToCloud({
-        orders: readLocalRecords(STORAGE_KEY),
-        clients: readLocalRecords(CLIENT_STORAGE_KEY),
-        catalogItems: readLocalRecords(CATALOG_STORAGE_KEY),
-        financialTransactions: readLocalRecords(FINANCE_STORAGE_KEY),
-        financialDeclarations: readLocalRecords(FINANCIAL_DECLARATIONS_STORAGE_KEY),
-        accountsReceivable: readLocalRecords(RECEIVABLES_STORAGE_KEY),
-        receivablePayments: readLocalRecords(RECEIVABLE_PAYMENTS_STORAGE_KEY),
+        orders: readLocalRecords(STORAGE_KEY, snapshot),
+        clients: readLocalRecords(CLIENT_STORAGE_KEY, snapshot),
+        catalogItems: readLocalRecords(CATALOG_STORAGE_KEY, snapshot),
+        financialTransactions: readLocalRecords(FINANCE_STORAGE_KEY, snapshot),
+        financialWallets: readLocalRecords(FINANCE_WALLETS_STORAGE_KEY, snapshot),
+        financialExchangeRates: readLocalRecords(FINANCE_EXCHANGE_RATES_STORAGE_KEY, snapshot),
+        financialTransfers: readLocalRecords(FINANCIAL_TRANSFERS_STORAGE_KEY, snapshot),
+        financialDeclarations: readLocalRecords(FINANCIAL_DECLARATIONS_STORAGE_KEY, snapshot),
+        accountsReceivable: readLocalRecords(RECEIVABLES_STORAGE_KEY, snapshot),
+        receivablePayments: readLocalRecords(RECEIVABLE_PAYMENTS_STORAGE_KEY, snapshot),
       });
     } else {
       elements.localDataFile.click();
@@ -6774,9 +9129,845 @@ document.querySelectorAll(".is-disabled").forEach((link) => {
   link.addEventListener("click", (event) => event.preventDefault());
 });
 
+const demoPayableForm = document.querySelector("#demo-payable-form");
+const demoPayablePaymentForm = document.querySelector("#demo-payable-payment-form");
+const demoPayableReversalForm = document.querySelector("#demo-payable-reversal-form");
+const demoPayableCancellationForm = document.querySelector("#demo-payable-cancellation-form");
+const demoRecurrenceActionForm = document.querySelector("#demo-recurrence-action-form");
+const demoRecurrenceEditForm = document.querySelector("#demo-recurrence-edit-form");
+let demoPayableEditSnapshot = null;
+let demoPayableCancellationSnapshot = null;
+function renderDemoPayableHistory(account) {
+  const records = demoPayablePayments.filter((entry) => entry.payableId === account.id);
+  document.querySelector("#demo-payable-history").innerHTML = `<h3>Histórico · ${escapeHtml(account.description)}</h3>`
+    + demoPayableAudit.filter((entry) => entry.payableId === account.id).map((entry) =>
+      `<p>${escapeHtml(formatDateTime(entry.createdAt))} · ${escapeHtml(entry.actorName)} · ${escapeHtml(entry.action)}${entry.reason ? ` · ${escapeHtml(entry.reason)}` : ""}</p>`,
+    ).join("")
+    + (account.cancelled ? `<p>Cancelado${account.cancelledAmount ? ` ${escapeHtml(formatCurrency(Number(account.cancelledAmount), account.currency))}` : ""} por ${escapeHtml(account.cancelledByName || "responsável não informado")}${account.cancelledAt ? ` · ${escapeHtml(formatDateTime(account.cancelledAt))}` : ""} · ${escapeHtml(account.cancellationReason || "justificativa não registrada")}</p>` : "")
+    + ((account.history || []).map((item) =>
+      `<p>${escapeHtml(formatDateTime(item.at))} · ${escapeHtml(item.by || "Responsável não informado")} · ${escapeHtml(item.action || "alteração")}${item.reason ? ` · ${escapeHtml(item.reason)}` : ""}</p>`,
+    ).join(""))
+    + (records.length ? records.map((entry) => {
+      const reversal = financialTransactions.find((transaction) => transaction.payableReversalOf === entry.id);
+      const reversalAudit = demoPayableAudit.find((record) => record.paymentId === entry.id && record.action === "payment_reversed");
+      return `<p>${escapeHtml(formatDate(entry.paymentDate))} · principal ${escapeHtml(formatCurrency(Number(entry.principal), account.currency))} · pago ${escapeHtml(formatCurrency(Number(entry.walletAmount), entry.walletCurrency))} · tarifa ${escapeHtml(formatCurrency(Number(entry.fee), entry.walletCurrency))} · ${escapeHtml(entry.createdByName)}
+        ${reversal ? `<br>Estornado em ${escapeHtml(formatDate(reversal.date))} por ${escapeHtml(reversalAudit ? reversalAudit.actorName : reversal.payableReversedByName || "Responsável não informado")} · ${escapeHtml(reversalAudit ? reversalAudit.reason : reversal.payableReversalReason || "Justificativa não informada")}. Tarifa mantida.`
+          : hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-demo-payable-reverse="${escapeHtml(entry.id)}">Estornar</button>` : ""}</p>`;
+    }).join("") : "<p>Nenhum pagamento registrado.</p>");
+}
+function updateDemoPayableSuppliers() {
+  const company = demoPayableForm.elements.company.value;
+  const suppliers = clients.filter((client) => (!client.company || client.company === company)
+    && (!Array.isArray(client.companies) || !client.companies.length || client.companies.includes(company)));
+  const existingSupplier = demoPayableEditSnapshot && demoPayableEditSnapshot.company === company
+    ? demoPayableEditSnapshot.supplierId : null;
+  demoPayableForm.elements.supplierId.innerHTML = '<option value="">Sem fornecedor</option>' + suppliers.map((client) =>
+    `<option value="${escapeHtml(client.id)}">${escapeHtml(client.name)}</option>`).join("")
+    + (existingSupplier && !suppliers.some((client) => client.id === existingSupplier)
+      ? `<option value="${escapeHtml(existingSupplier)}">Fornecedor vinculado indisponível</option>` : "");
+}
+document.querySelector("#demo-payable-new").addEventListener("click", () => {
+  if (!hasPermission("finance.create")) return;
+  demoPayableForm.reset();
+  demoPayableEditSnapshot = null;
+  demoPayableForm.elements.company.disabled = false;
+  document.querySelector("#demo-payable-recurrence-field").hidden = false;
+  document.querySelector("#demo-payable-recurrence-end-field").hidden = false;
+  document.querySelector("#demo-payable-form-title").textContent = "Nova conta";
+  demoPayableForm.querySelector('button[type="submit"]').textContent = "Cadastrar conta";
+  demoPayableForm.elements.company.innerHTML = payableCompanyScope().map((company) =>
+    `<option value="${escapeHtml(company)}">${escapeHtml(companyLabel(company))}</option>`).join("");
+  demoPayableForm.elements.company.value = payableCompanyScope().includes(defaultCompany()) ? defaultCompany() : payableCompanyScope()[0];
+  demoPayableForm.elements.issueDate.value = todayDateValue();
+  demoPayableForm.elements.dueDate.value = todayDateValue();
+  updateDemoPayableSuppliers();
+  demoPayableForm.hidden = false;
+});
+demoPayableForm.elements.company.addEventListener("change", updateDemoPayableSuppliers);
+document.querySelector("#demo-payable-cancel").addEventListener("click", () => { demoPayableForm.hidden = true; });
+document.querySelector("#demo-payable-payment-cancel").addEventListener("click", () => { demoPayablePaymentForm.hidden = true; });
+demoPayableForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const isEdit = Boolean(demoPayableForm.elements.payableId.value);
+  if (!hasPermission(isEdit ? "finance.edit" : "finance.create") || !demoPayableForm.reportValidity()) return;
+  const form = demoPayableForm;
+  const company = form.elements.company.value;
+  if (!payableCompanyScope().includes(company)) {
+    announce("Empresa fora do escopo atual.");
+    return;
+  }
+  if (!isEdit && !form.elements.frequency.value && form.elements.recurrenceEnd.value) {
+    announce("Selecione uma frequência para definir o fim da recorrência.");
+    return;
+  }
+  const generation = demoGeneration;
+  const account = {
+    ...(isEdit && demoPayableEditSnapshot ? demoPayableEditSnapshot : {}),
+    id: isEdit ? form.elements.payableId.value : newPayableRecordId("AP-", demoAccountsPayable), company,
+    description: form.elements.description.value.trim(), category: form.elements.category.value.trim(),
+    supplierId: form.elements.supplierId.value || null, currency: form.elements.currency.value,
+    amount: form.elements.amount.value, issueDate: form.elements.issueDate.value, dueDate: form.elements.dueDate.value,
+    documentNumber: form.elements.documentNumber.value.trim(), notes: form.elements.notes.value.trim(),
+    cancelled: false,
+    createdByName: isEdit && demoPayableEditSnapshot ? demoPayableEditSnapshot.createdByName : currentActorName(),
+    createdAt: isEdit && demoPayableEditSnapshot ? demoPayableEditSnapshot.createdAt : new Date().toISOString(),
+  };
+  if (!isEdit && !isDemoEnvironment()) {
+    account.history = [{ action: "created", at: account.createdAt, by: currentActorName() }];
+  }
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  let saved = false;
+  try {
+    if (isEdit) {
+      if (!demoPayableEditSnapshot || demoPayableEditSnapshot.id !== account.id) throw new Error("A conta selecionada para edição não está disponível.");
+      if (isDemoEnvironment()) {
+        await runDemoProviderOperation(() => currentDataProvider().updatePendingPayable(demoPayableEditSnapshot,
+          { ...account, updatedByName: currentActorName() }, { companyScope: demoCompanyScope() }));
+      } else if (isCloudEnvironment()) {
+        await callPayableRpc("update_account_payable", {
+          p_id: account.id, p_company: account.company, p_description: account.description, p_category: account.category,
+          p_supplier_id: account.supplierId, p_currency: account.currency, p_amount: account.amount,
+          p_issue_date: account.issueDate, p_due_date: account.dueDate, p_document_number: account.documentNumber, p_notes: account.notes,
+        });
+      } else {
+        const payments = activePayablePayments(account.id);
+        const paid = payments.reduce((sum, payment) => sum + Math.round(Number(payment.principal) * 100), 0);
+        if (paid > Math.round(Number(account.amount) * 100)
+          || (paid > 0 && demoPayableEditSnapshot.currency !== account.currency)) {
+          throw new Error("O valor editado não pode ser inferior aos pagamentos preservados nem alterar a moeda.");
+        }
+        account.history = [...(demoPayableEditSnapshot.history || []), {
+          action: "updated", at: new Date().toISOString(), by: currentActorName(),
+          before: demoPayableEditSnapshot, after: { ...account },
+        }];
+        const nextAccounts = demoAccountsPayable.map((entry) => entry.id === account.id ? account : entry);
+        await persistLocalWorkflowCollections({ [PAYABLES_STORAGE_KEY]: nextAccounts });
+        demoAccountsPayable = nextAccounts;
+      }
+    } else if (form.elements.frequency.value) {
+      const recurrence = {
+        ...account, id: newPayableRecordId("APR-", demoPayableRecurrences), frequency: form.elements.frequency.value,
+        startDate: account.dueDate, endDate: form.elements.recurrenceEnd.value || null, nextIndex: 1,
+        status: "active", history: [], createdByName: currentActorName(), createdAt: new Date().toISOString(),
+      };
+      account.recurrenceId = recurrence.id;
+      account.recurrenceIndex = 0;
+      account.recurrenceDate = account.dueDate;
+      if (isDemoEnvironment()) {
+        await runDemoProviderOperation(() => currentDataProvider().createPayableRecurrence({
+          ...account, id: recurrence.id, firstAccountId: account.id, frequency: recurrence.frequency,
+          startDate: recurrence.startDate, endDate: recurrence.endDate,
+        }, { companyScope: demoCompanyScope() }));
+      } else if (isCloudEnvironment()) {
+        await callPayableRpc("create_payable_recurrence", {
+          p_id: recurrence.id, p_first_account_id: account.id, p_company: company,
+          p_description: account.description, p_category: account.category, p_supplier_id: account.supplierId,
+          p_currency: account.currency, p_amount: account.amount, p_issue_date: account.issueDate,
+          p_start_date: recurrence.startDate, p_end_date: recurrence.endDate,
+          p_document_number: account.documentNumber, p_notes: account.notes, p_frequency: recurrence.frequency,
+        });
+      } else {
+        await persistLocalWorkflowCollections({
+          [PAYABLES_STORAGE_KEY]: [...demoAccountsPayable, account],
+          [PAYABLE_RECURRENCES_STORAGE_KEY]: [...demoPayableRecurrences, recurrence],
+        });
+        demoAccountsPayable = [...demoAccountsPayable, account];
+        demoPayableRecurrences = [...demoPayableRecurrences, recurrence];
+      }
+    } else if (isDemoEnvironment()) {
+      if (!await saveCollection("accountsPayable", [...demoAccountsPayable, account], "a conta", { record: account, isUpdate: false })) return;
+    } else if (isCloudEnvironment()) {
+      await callPayableRpc("create_account_payable", {
+        p_id: account.id, p_company: company, p_description: account.description, p_category: account.category,
+        p_supplier_id: account.supplierId, p_currency: account.currency, p_amount: account.amount,
+        p_issue_date: account.issueDate, p_due_date: account.dueDate,
+        p_document_number: account.documentNumber, p_notes: account.notes,
+      });
+    } else {
+      await persistLocalWorkflowCollections({ [PAYABLES_STORAGE_KEY]: [...demoAccountsPayable, account] });
+      demoAccountsPayable = [...demoAccountsPayable, account];
+    }
+    saved = true;
+    form.hidden = true;
+    if (await reloadDemoPayables(generation)) {
+      announce(isEdit ? "Conta atualizada; pagamentos anteriores foram preservados." : "Conta cadastrada; nenhuma saída foi registrada.");
+    }
+  } catch (error) {
+    console.error("Não foi possível atualizar as contas fictícias.", error);
+    announce(saved ? "Conta salva, mas não foi possível atualizar a lista. Recarregue a página." : error.message || "Não foi possível atualizar as contas.");
+  } finally {
+    submit.disabled = false;
+  }
+});
+document.querySelector("#demo-payable-list").addEventListener("click", (event) => {
+  const pay = event.target.closest("[data-demo-payable-pay]");
+  const history = event.target.closest("[data-demo-payable-history]");
+  const edit = event.target.closest("[data-demo-payable-edit]");
+  const cancel = event.target.closest("[data-demo-payable-cancel-account]");
+  const accountId = pay ? pay.dataset.demoPayablePay : history ? history.dataset.demoPayableHistory
+    : edit ? edit.dataset.demoPayableEdit : cancel && cancel.dataset.demoPayableCancelAccount;
+  const account = demoAccountsPayable.find((entry) => entry.id === accountId);
+  if (!account || !hasPermission("finance.view") || !hasCompanyAccess(account.company)) return;
+  if (history) {
+    demoPayableReversalForm.hidden = true;
+    renderDemoPayableHistory(account);
+    return;
+  }
+  if (edit && hasPermission("finance.edit")) {
+    demoPayableForm.reset();
+    demoPayableEditSnapshot = { ...account };
+    demoPayableForm.elements.payableId.value = account.id;
+    demoPayableForm.elements.company.innerHTML = `<option value="${escapeHtml(account.company)}">${escapeHtml(companyLabel(account.company))}</option>`;
+    demoPayableForm.elements.company.disabled = true;
+    document.querySelector("#demo-payable-recurrence-field").hidden = true;
+    document.querySelector("#demo-payable-recurrence-end-field").hidden = true;
+    ["description", "category", "currency", "amount", "issueDate", "dueDate", "documentNumber", "notes"].forEach((name) => {
+      demoPayableForm.elements[name].value = account[name] || "";
+    });
+    updateDemoPayableSuppliers();
+    demoPayableForm.elements.supplierId.value = account.supplierId || "";
+    document.querySelector("#demo-payable-form-title").textContent = "Editar conta pendente";
+    demoPayableForm.querySelector('button[type="submit"]').textContent = "Salvar alterações";
+    demoPayableForm.hidden = false;
+    return;
+  }
+  if (cancel && hasPermission("finance.edit")) {
+    demoPayableCancellationForm.reset();
+    demoPayableCancellationSnapshot = {
+      account: { ...account },
+      paidCents: activePayablePayments(account.id)
+        .reduce((sum, payment) => sum + Math.round(Number(payment.principal) * 100), 0),
+    };
+    demoPayableCancellationForm.elements.payableId.value = account.id;
+    demoPayableCancellationForm.hidden = false;
+    return;
+  }
+  if (!pay || !hasPermission("finance.create")) return;
+  demoPayablePaymentForm.reset();
+  demoPayablePaymentForm.elements.payableId.value = account.id;
+  demoPayablePaymentForm.elements.requestId.value = isDemoEnvironment()
+    ? currentDataProvider().generateId("request") : createRequestUuid();
+  demoPayablePaymentForm.elements.paymentDate.value = todayDateValue();
+  demoPayablePaymentForm.elements.interest.value = "0";
+  demoPayablePaymentForm.elements.discount.value = "0";
+  demoPayablePaymentForm.elements.fee.value = "0";
+  demoPayablePaymentForm.elements.walletId.innerHTML = '<option value="">Selecione</option>' + financialWallets
+    .filter((wallet) => wallet.company === account.company && wallet.status === "active")
+    .map((wallet) => `<option value="${escapeHtml(wallet.id)}">${escapeHtml(wallet.name)} · ${escapeHtml(wallet.currency)}</option>`).join("");
+  document.querySelector("#demo-payable-payment-description").textContent = `${account.description} · moeda da conta ${account.currency}`;
+  demoPayablePaymentForm.hidden = false;
+});
+document.querySelector("#demo-recurrences-list").addEventListener("click", (event) => {
+  const editButton = event.target.closest("[data-recurrence-edit-scope]");
+  if (editButton) {
+    if (!hasPermission("finance.edit")) return;
+    const recurrence = demoPayableRecurrences.find((entry) => entry.id === editButton.dataset.recurrenceId);
+    if (!recurrence || !payableCompanyScope().includes(recurrence.company) || recurrence.status === "cancelled") return;
+    const occurrences = editablePayableOccurrences(recurrence, payablePaidCentsById());
+    if (!occurrences.length) {
+      announce("Não há ocorrências futuras pendentes para editar.");
+      return;
+    }
+    const seed = occurrences[0];
+    demoRecurrenceEditForm.reset();
+    demoRecurrenceEditForm.elements.recurrenceId.value = recurrence.id;
+    demoRecurrenceEditForm.elements.scope.value = editButton.dataset.recurrenceEditScope;
+    demoRecurrenceEditForm.elements.description.value = seed.description;
+    demoRecurrenceEditForm.elements.category.value = seed.category;
+    demoRecurrenceEditForm.elements.amount.value = seed.amount;
+    demoRecurrenceEditForm.elements.documentNumber.value = seed.documentNumber || "";
+    demoRecurrenceEditForm.elements.notes.value = seed.notes || "";
+    demoRecurrenceEditForm.elements.supplierId.innerHTML = '<option value="">Sem fornecedor</option>' + clients
+      .map((client) => `<option value="${escapeHtml(client.id)}">${escapeHtml(client.name)}</option>`).join("");
+    demoRecurrenceEditForm.elements.supplierId.value = seed.supplierId || "";
+    document.querySelector("#demo-recurrence-edit-title").textContent = editButton.dataset.recurrenceEditScope === "next"
+      ? `Editar próxima ocorrência · ${recurrence.description}`
+      : `Editar ocorrências futuras · ${recurrence.description}`;
+    demoRecurrenceActionForm.hidden = true;
+    demoRecurrenceEditForm.hidden = false;
+    return;
+  }
+  const button = event.target.closest("[data-recurrence-action]");
+  if (!button) return;
+  const action = button.dataset.recurrenceAction;
+  if (!hasPermission(action === "generate" ? "finance.create" : "finance.edit")) return;
+  const recurrence = demoPayableRecurrences.find((entry) => entry.id === button.dataset.recurrenceId);
+  if (!recurrence || !payableCompanyScope().includes(recurrence.company)) return;
+  demoRecurrenceActionForm.reset();
+  demoRecurrenceActionForm.elements.recurrenceId.value = recurrence.id;
+  demoRecurrenceActionForm.elements.action.value = action;
+  const generate = action === "generate";
+  document.querySelector("#demo-recurrence-action-title").textContent = `${generate ? "Gerar ocorrências" : "Alterar situação"} · ${recurrence.description}`;
+  document.querySelector("#demo-recurrence-through-field").hidden = !generate;
+  document.querySelector("#demo-recurrence-reason-field").hidden = generate;
+  demoRecurrenceActionForm.elements.throughDate.required = generate;
+  demoRecurrenceActionForm.elements.reason.required = !generate;
+  demoRecurrenceActionForm.elements.throughDate.value = todayDateValue();
+  demoRecurrenceActionForm.hidden = false;
+});
+document.querySelector("#demo-recurrence-action-close").addEventListener("click", () => { demoRecurrenceActionForm.hidden = true; });
+document.querySelector("#demo-recurrence-edit-close").addEventListener("click", () => { demoRecurrenceEditForm.hidden = true; });
+demoRecurrenceEditForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!hasPermission("finance.edit") || !demoRecurrenceEditForm.reportValidity()) return;
+  const form = demoRecurrenceEditForm;
+  const recurrence = demoPayableRecurrences.find((entry) => entry.id === form.elements.recurrenceId.value);
+  if (!recurrence || recurrence.status === "cancelled" || !payableCompanyScope().includes(recurrence.company)) {
+    announce("Recorrência fora do escopo atual.");
+    return;
+  }
+  const input = {
+    recurrenceId: recurrence.id,
+    company: recurrence.company,
+    scope: form.elements.scope.value,
+    description: form.elements.description.value.trim(),
+    category: form.elements.category.value.trim(),
+    amount: form.elements.amount.value,
+    supplierId: form.elements.supplierId.value || null,
+    documentNumber: form.elements.documentNumber.value.trim(),
+    notes: form.elements.notes.value.trim(),
+    todayDate: todayDateValue(),
+    createdByName: currentActorName(),
+  };
+  const generation = demoGeneration;
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  let saved = false;
+  try {
+    let result;
+    if (isDemoEnvironment()) {
+      result = await runDemoProviderOperation(() => currentDataProvider()
+        .editPayableRecurrenceOccurrences(input, { companyScope: demoCompanyScope() }));
+    } else if (isCloudEnvironment()) {
+      result = await callPayableRpc("edit_payable_recurrence_occurrences", {
+        p_recurrence_id: input.recurrenceId,
+        p_company: input.company,
+        p_scope: input.scope,
+        p_description: input.description,
+        p_category: input.category,
+        p_amount: input.amount,
+        p_supplier_id: input.supplierId,
+        p_document_number: input.documentNumber,
+        p_notes: input.notes,
+      });
+    } else {
+      const occurrences = editablePayableOccurrences(recurrence, payablePaidCentsById());
+      const targets = input.scope === "next" ? occurrences.slice(0, 1) : occurrences;
+      if (!targets.length) throw new Error("Nenhuma ocorrência futura pendente pode ser editada.");
+      const fields = ["description", "category", "amount", "supplierId", "documentNumber", "notes"];
+      const snapshots = targets.map((account) => ({
+        id: account.id,
+        ...Object.fromEntries(fields.map((field) => [field, account[field] == null ? null : account[field]])),
+      }));
+      const updatedAccounts = demoAccountsPayable.map((account) => targets.some((target) => target.id === account.id)
+        ? { ...account, description: input.description, category: input.category, amount: input.amount,
+          supplierId: input.supplierId, documentNumber: input.documentNumber, notes: input.notes }
+        : account);
+      const updatedRecurrence = {
+        ...recurrence,
+        history: [...(recurrence.history || []), {
+          action: "occurrences_edited", scope: input.scope, count: targets.length,
+          by: input.createdByName, at: new Date().toISOString(), before: snapshots,
+          after: updatedAccounts.filter((account) => targets.some((target) => target.id === account.id))
+            .map((account) => ({ id: account.id, ...Object.fromEntries(fields.map((field) =>
+              [field, account[field] == null ? null : account[field]])) })),
+        }],
+      };
+      await persistLocalWorkflowCollections({
+        [PAYABLES_STORAGE_KEY]: updatedAccounts,
+        [PAYABLE_RECURRENCES_STORAGE_KEY]: demoPayableRecurrences.map((entry) =>
+          entry.id === updatedRecurrence.id ? updatedRecurrence : entry),
+      });
+      demoAccountsPayable = updatedAccounts;
+      demoPayableRecurrences = demoPayableRecurrences.map((entry) =>
+        entry.id === updatedRecurrence.id ? updatedRecurrence : entry);
+      result = { updated: targets.length };
+    }
+    saved = true;
+    form.hidden = true;
+    if (await reloadDemoPayables(generation)) announce(`${result.updated} ocorrência(s) futura(s) atualizada(s).`);
+  } catch (error) {
+    console.error("Não foi possível editar as ocorrências futuras.", error);
+    announce(saved ? "Alteração salva, mas não foi possível atualizar a lista. Recarregue a página."
+      : error.message || "Não foi possível editar as ocorrências.");
+  } finally {
+    submit.disabled = false;
+  }
+});
+demoRecurrenceActionForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = demoRecurrenceActionForm;
+  const action = form.elements.action.value;
+  if (!hasPermission(action === "generate" ? "finance.create" : "finance.edit") || !form.reportValidity()) return;
+  const recurrence = demoPayableRecurrences.find((entry) => entry.id === form.elements.recurrenceId.value);
+  if (!recurrence || !payableCompanyScope().includes(recurrence.company)) {
+    announce("Recorrência fora do escopo atual.");
+    return;
+  }
+  const generation = demoGeneration;
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  let saved = false;
+  try {
+    let result;
+    if (isDemoEnvironment()) {
+      result = await runDemoProviderOperation(() => action === "generate"
+        ? currentDataProvider().generatePayableOccurrences({
+          recurrenceId: recurrence.id, company: recurrence.company, throughDate: form.elements.throughDate.value, createdByName: currentActorName(),
+        }, { companyScope: demoCompanyScope() })
+        : currentDataProvider().setPayableRecurrenceStatus({
+          recurrenceId: recurrence.id, company: recurrence.company, status: action, expectedStatus: recurrence.status,
+          reason: form.elements.reason.value, createdByName: currentActorName(),
+        }, { companyScope: demoCompanyScope() }));
+    } else if (isCloudEnvironment()) {
+      result = action === "generate"
+        ? await callPayableRpc("generate_payable_occurrences", {
+          p_recurrence_id: recurrence.id, p_company: recurrence.company, p_through_date: form.elements.throughDate.value,
+        })
+        : await callPayableRpc("set_payable_recurrence_status", {
+          p_recurrence_id: recurrence.id, p_company: recurrence.company, p_status: action,
+          p_expected_status: recurrence.status, p_reason: form.elements.reason.value,
+        });
+    } else if (action === "generate") {
+      const accounts = [...demoAccountsPayable];
+      const updated = { ...recurrence };
+      let count = 0;
+      let iterations = 0;
+      while (updated.nextIndex < 12000) {
+        const dueDate = window.AceguaAccountsPayableRules.occurrenceDate(updated.startDate, updated.frequency, updated.nextIndex);
+        if (dueDate > form.elements.throughDate.value || (updated.endDate && dueDate > updated.endDate)) break;
+        if (iterations >= 500) throw new Error("Gere no máximo 500 ocorrências por vez.");
+        if (!accounts.some((entry) => entry.recurrenceId === updated.id && entry.recurrenceIndex === updated.nextIndex)) {
+          accounts.push({
+            id: nextRecordId(accounts, "AP-"), company: updated.company, description: updated.description,
+            category: updated.category, supplierId: updated.supplierId, currency: updated.currency,
+            amount: updated.amount, issueDate: dueDate, dueDate, documentNumber: updated.documentNumber,
+            notes: updated.notes, cancelled: false, recurrenceId: updated.id, recurrenceIndex: updated.nextIndex,
+            recurrenceDate: dueDate, createdByName: currentActorName(), createdAt: new Date().toISOString(),
+          });
+          count += 1;
+        }
+        updated.nextIndex += 1;
+        iterations += 1;
+      }
+      if (count > 0) updated.history = [...(updated.history || []), {
+        count, through: form.elements.throughDate.value, by: currentActorName(), at: new Date().toISOString(),
+      }];
+      result = { count };
+      await persistLocalWorkflowCollections({
+        [PAYABLES_STORAGE_KEY]: accounts,
+        [PAYABLE_RECURRENCES_STORAGE_KEY]: demoPayableRecurrences.map((entry) => entry.id === updated.id ? updated : entry),
+      });
+      demoAccountsPayable = accounts;
+      demoPayableRecurrences = demoPayableRecurrences.map((entry) => entry.id === updated.id ? updated : entry);
+    } else {
+      const reason = form.elements.reason.value.trim();
+      const updated = {
+        ...recurrence, status: action, nextIndex: action === "cancelled" ? 12000 : recurrence.nextIndex,
+        history: [...(recurrence.history || []), {
+          from: recurrence.status, to: action, reason, by: currentActorName(), at: new Date().toISOString(),
+        }],
+      };
+      await persistLocalWorkflowCollections({
+        [PAYABLE_RECURRENCES_STORAGE_KEY]: demoPayableRecurrences.map((entry) => entry.id === updated.id ? updated : entry),
+      });
+      demoPayableRecurrences = demoPayableRecurrences.map((entry) => entry.id === updated.id ? updated : entry);
+    }
+    saved = true;
+    form.hidden = true;
+    if (await reloadDemoPayables(generation)) announce(action === "generate"
+      ? `${result.count} ocorrência(s) gerada(s), sem pagamentos automáticos.` : "Situação da recorrência atualizada.");
+  } catch (error) {
+    console.error("Não foi possível atualizar a recorrência fictícia.", error);
+    announce(saved ? "Alteração salva, mas não foi possível atualizar a lista. Recarregue a página." : error.message || "Não foi possível atualizar a recorrência.");
+  } finally {
+    submit.disabled = false;
+  }
+});
+document.querySelector("#demo-payable-cancellation-close").addEventListener("click", () => { demoPayableCancellationForm.hidden = true; });
+demoPayableCancellationForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!hasPermission("finance.edit") || !demoPayableCancellationForm.reportValidity()) return;
+  const form = demoPayableCancellationForm;
+  const account = demoAccountsPayable.find((entry) => entry.id === form.elements.payableId.value);
+  if (!account || !payableCompanyScope().includes(account.company)) {
+    announce("Conta fora do escopo atual.");
+    return;
+  }
+  const generation = demoGeneration;
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  let saved = false;
+  try {
+    if (!demoPayableCancellationSnapshot || demoPayableCancellationSnapshot.account.id !== account.id) {
+      throw new Error("A conta selecionada para cancelamento não está disponível.");
+    }
+    if (isDemoEnvironment()) {
+      await runDemoProviderOperation(() => currentDataProvider().cancelPayable({
+        payableId: account.id, company: account.company, reason: form.elements.reason.value, createdByName: currentActorName(),
+        expectedAccount: demoPayableCancellationSnapshot.account, expectedPaidCents: demoPayableCancellationSnapshot.paidCents,
+      }, { companyScope: demoCompanyScope() }));
+    } else if (isCloudEnvironment()) {
+      await callPayableRpc("cancel_account_payable", {
+        p_id: account.id, p_company: account.company, p_reason: form.elements.reason.value,
+      });
+    } else {
+      const updated = {
+        ...account, cancelled: true, cancellationReason: form.elements.reason.value.trim(),
+        cancelledByName: currentActorName(), cancelledAt: new Date().toISOString(),
+        history: [...(account.history || []), {
+          action: "cancelled", at: new Date().toISOString(), by: currentActorName(),
+          reason: form.elements.reason.value.trim(),
+        }],
+      };
+      await persistLocalWorkflowCollections({
+        [PAYABLES_STORAGE_KEY]: demoAccountsPayable.map((entry) => entry.id === account.id ? updated : entry),
+      });
+      demoAccountsPayable = demoAccountsPayable.map((entry) => entry.id === account.id ? updated : entry);
+    }
+    saved = true;
+    form.hidden = true;
+    if (await reloadDemoPayables(generation)) {
+      renderDemoPayableHistory(demoAccountsPayable.find((entry) => entry.id === account.id));
+      announce("Saldo pendente cancelado; pagamentos e lançamentos foram preservados.");
+    }
+  } catch (error) {
+    console.error("Não foi possível cancelar a conta fictícia.", error);
+    announce(saved ? "Cancelamento salvo, mas não foi possível atualizar a lista. Recarregue a página." : error.message || "Não foi possível cancelar a conta.");
+  } finally {
+    submit.disabled = false;
+  }
+});
+document.querySelector("#demo-payable-history").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-demo-payable-reverse]");
+  if (!button || !hasPermission("finance.edit")) return;
+  const payment = demoPayablePayments.find((entry) => entry.id === button.dataset.demoPayableReverse);
+  if (!payment || !hasCompanyAccess(payment.company)) return;
+  demoPayableReversalForm.reset();
+  demoPayableReversalForm.elements.paymentId.value = payment.id;
+  demoPayableReversalForm.elements.requestId.value = isDemoEnvironment()
+    ? currentDataProvider().generateId("request") : createRequestUuid();
+  demoPayableReversalForm.elements.reversalDate.value = todayDateValue();
+  demoPayableReversalForm.hidden = false;
+});
+document.querySelector("#demo-payable-reversal-cancel").addEventListener("click", () => { demoPayableReversalForm.hidden = true; });
+demoPayableReversalForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!hasPermission("finance.edit") || !demoPayableReversalForm.reportValidity()) return;
+  const form = demoPayableReversalForm;
+  const payment = demoPayablePayments.find((entry) => entry.id === form.elements.paymentId.value);
+  if (!payment || !payableCompanyScope().includes(payment.company)) {
+    announce("Pagamento fora do escopo atual.");
+    return;
+  }
+  const generation = demoGeneration;
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  let saved = false;
+  try {
+    if (isDemoEnvironment()) {
+      await runDemoProviderOperation(() => currentDataProvider().reversePayablePayment({
+        requestId: form.elements.requestId.value, paymentId: payment.id, company: payment.company,
+        reversalDate: form.elements.reversalDate.value, reason: form.elements.reason.value, createdByName: currentActorName(),
+      }, { companyScope: demoCompanyScope() }));
+    } else if (isCloudEnvironment()) {
+      await callPayableRpc("reverse_account_payable_payment", {
+        p_request_id: form.elements.requestId.value, p_payment_id: payment.id,
+        p_reversal_date: form.elements.reversalDate.value, p_reason: form.elements.reason.value,
+      });
+    } else {
+      const requestReplay = financialTransactions.find((entry) =>
+        entry.payableReversalRequestId === form.elements.requestId.value);
+      if (requestReplay) {
+        if (requestReplay.payableReversalOf !== payment.id
+          || requestReplay.date !== form.elements.reversalDate.value
+          || requestReplay.payableReversalReason !== form.elements.reason.value.trim()) {
+          throw new Error("Identificador de estorno reutilizado com outros dados.");
+        }
+      } else if (financialTransactions.some((entry) => entry.payableReversalOf === payment.id)) {
+        throw new Error("Este pagamento já foi estornado.");
+      } else {
+        const account = demoAccountsPayable.find((entry) => entry.id === payment.payableId);
+        if (!account) throw new Error("A conta vinculada ao pagamento não está disponível.");
+        const reversal = normalizeFinanceTransaction({
+          id: `AP-REV-${form.elements.requestId.value}`, kind: "receita",
+          description: `Estorno: ${account.description}`, category: account.category,
+          amount: payment.walletAmount, company: payment.company, date: form.elements.reversalDate.value,
+          walletId: payment.walletId, currency: payment.walletCurrency, payableReversalOf: payment.id,
+          payableReversalRequestId: form.elements.requestId.value,
+          payableReversalReason: form.elements.reason.value.trim(), payableReversedByName: currentActorName(),
+          fxSnapshotRate: payment.fxSnapshotRate, fxSnapshotEffectiveAt: payment.fxSnapshotEffectiveAt,
+        });
+        const nextTransactions = [...financialTransactions, reversal];
+        await persistLocalWorkflowCollections({ [FINANCE_STORAGE_KEY]: nextTransactions });
+        financialTransactions = nextTransactions;
+      }
+    }
+    saved = true;
+    form.hidden = true;
+    if (await reloadDemoPayables(generation)) {
+      const account = demoAccountsPayable.find((entry) => entry.id === payment.payableId);
+      if (account) renderDemoPayableHistory(account);
+      announce("Pagamento estornado; a tarifa permanece como despesa.");
+    }
+  } catch (error) {
+    console.error("Não foi possível estornar o pagamento fictício.", error);
+    announce(saved ? "Estorno salvo, mas não foi possível atualizar a lista. Recarregue a página." : error.message || "Não foi possível estornar o pagamento.");
+  } finally {
+    submit.disabled = false;
+  }
+});
+demoPayablePaymentForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!hasPermission("finance.create") || !demoPayablePaymentForm.reportValidity()) return;
+  const form = demoPayablePaymentForm;
+  const account = demoAccountsPayable.find((entry) => entry.id === form.elements.payableId.value);
+  if (!account || !payableCompanyScope().includes(account.company)) {
+    announce("Conta fora do escopo atual.");
+    return;
+  }
+  const generation = demoGeneration;
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  let saved = false;
+  try {
+    const input = {
+      requestId: form.elements.requestId.value, company: account.company, payableId: account.id,
+      walletId: form.elements.walletId.value, principal: form.elements.principal.value,
+      interest: form.elements.interest.value, discount: form.elements.discount.value, fee: form.elements.fee.value,
+      paymentDate: form.elements.paymentDate.value, paymentMethod: form.elements.paymentMethod.value,
+      notes: form.elements.notes.value, conversionReason: form.elements.conversionReason.value,
+      createdByName: currentActorName(),
+    };
+    if (isDemoEnvironment()) {
+      await runDemoProviderOperation(() => currentDataProvider().recordPayablePayment(input, { companyScope: demoCompanyScope() }));
+    } else if (isCloudEnvironment()) {
+      await callPayableRpc("record_account_payable_payment", {
+        p_request_id: input.requestId, p_company: input.company, p_payable_id: input.payableId,
+        p_wallet_id: input.walletId, p_principal: input.principal, p_interest: input.interest,
+        p_discount: input.discount, p_fee: input.fee, p_payment_date: input.paymentDate,
+        p_payment_method: input.paymentMethod, p_notes: input.notes, p_conversion_reason: input.conversionReason,
+      });
+    } else {
+      const existing = demoPayablePayments.find((entry) => entry.requestId === input.requestId);
+      const signature = JSON.stringify([
+        input.company, input.payableId, input.walletId, input.principal, input.interest,
+        input.discount, input.fee, input.paymentDate, input.paymentMethod, input.notes, input.conversionReason,
+      ]);
+      if (existing) {
+        if (existing.requestSignature !== signature) throw new Error("Solicitação já utilizada com outros dados.");
+      } else {
+        if (account.cancelled) throw new Error("Não é possível pagar uma conta cancelada.");
+        const wallet = financialWallets.find((entry) => entry.id === input.walletId);
+        const paid = activePayablePayments(account.id).reduce((sum, entry) => sum + Math.round(Number(entry.principal) * 100), 0);
+        const balance = (Math.round(Number(account.amount) * 100) - paid) / 100;
+        if (!wallet || wallet.company !== account.company || wallet.status !== "active"
+          || wallet.openingDate > input.paymentDate) throw new Error("Carteira inválida para o pagamento.");
+        const needsRate = account.currency !== wallet.currency || wallet.currency === "UYU";
+        const rate = needsRate ? currentExchangeRate(account.company, input.paymentDate) : null;
+        if (needsRate && !rate) throw new Error("Não há cotação histórica vigente para o pagamento.");
+        const quote = window.AceguaAccountsPayableRules.paymentQuote({
+          accountCurrency: account.currency, walletCurrency: wallet.currency,
+          balance: balance.toFixed(2), principal: input.principal, interest: input.interest,
+          discount: input.discount, fee: input.fee,
+          rate: account.currency !== wallet.currency ? String(rate.rate) : null,
+          conversionReason: input.conversionReason,
+        });
+        if (Math.round(walletBalance(wallet) * 100) < Math.round(Number(quote.walletDebit) * 100)) {
+          throw new Error("Saldo insuficiente na carteira.");
+        }
+        const payment = {
+          id: nextRecordId(demoPayablePayments, "APP-"), requestId: input.requestId, requestSignature: signature,
+          company: account.company, payableId: account.id, walletId: wallet.id, payableCurrency: account.currency,
+          walletCurrency: wallet.currency,
+          principal: Number(quote.principal), interest: Number(input.interest), discount: Number(input.discount),
+          fee: Number(quote.fee), walletAmount: Number(quote.walletAmount), paymentDate: input.paymentDate,
+          paymentMethod: input.paymentMethod.trim(), notes: input.notes.trim(),
+          conversionReason: input.conversionReason.trim(), fxSnapshotRate: rate ? Number(rate.rate) : null,
+          fxSnapshotEffectiveAt: rate ? rate.effectiveAt : "", createdByName: currentActorName(),
+          createdAt: new Date().toISOString(),
+        };
+        const transaction = (amount, payableFee) => normalizeFinanceTransaction({
+          id: nextRecordId(financialTransactions, payableFee ? "APF-" : "APPAY-"),
+          kind: "despesa", description: payableFee ? `Tarifa: ${account.description}` : account.description,
+          category: payableFee ? "Tarifa bancária ou de conversão" : account.category, amount,
+          company: account.company, date: input.paymentDate, walletId: wallet.id, currency: wallet.currency,
+          payablePaymentId: payment.id, payableFee, fxSnapshotRate: rate ? Number(rate.rate) : null,
+          fxSnapshotEffectiveAt: rate ? rate.effectiveAt : "",
+        });
+        const nextPayments = [...demoPayablePayments, payment];
+        const nextTransactions = [...financialTransactions, transaction(payment.walletAmount, false)];
+        if (payment.fee > 0) nextTransactions.push(transaction(payment.fee, true));
+        await persistLocalWorkflowCollections({
+          [PAYABLE_PAYMENTS_STORAGE_KEY]: nextPayments,
+          [FINANCE_STORAGE_KEY]: nextTransactions,
+        });
+        demoPayablePayments = nextPayments;
+        financialTransactions = nextTransactions;
+      }
+    }
+    saved = true;
+    form.hidden = true;
+    if (await reloadDemoPayables(generation)) {
+      announce("Pagamento fictício registrado; tarifa lançada separadamente.");
+    }
+  } catch (error) {
+    console.error("Não foi possível registrar o pagamento fictício.", error);
+    announce(saved ? "Pagamento salvo, mas não foi possível atualizar a lista. Recarregue a página." : error.message || "Não foi possível registrar o pagamento.");
+  } finally {
+    submit.disabled = false;
+  }
+});
+
 document.querySelector("#new-client-button").addEventListener("click", () => openEntityModal(elements.clientModal, elements.clientForm, "cliente", null, "cliente"));
 document.querySelector("#new-catalog-item-button").addEventListener("click", () => openEntityModal(elements.catalogModal, elements.catalogForm, "item", null, "item"));
 elements.newFinanceButton.addEventListener("click", () => openFinanceModal());
+elements.newFinanceWallet.addEventListener("click", () => openFinanceWalletModal());
+elements.newFinancialTransfer.addEventListener("click", openFinancialTransferModal);
+elements.financeWalletForm.addEventListener("submit", saveFinanceWallet);
+elements.financeExchangeRateForm.addEventListener("submit", registerFinanceExchangeRate);
+elements.financialTransferForm.addEventListener("submit", saveFinancialTransfer);
+elements.financialTransferForm.addEventListener("input", updateFinancialTransferPreview);
+elements.financialTransferForm.addEventListener("change", (event) => {
+  if (event.target === elements.financialTransferForm.elements.company) {
+    populateTransferFormWallets();
+  }
+  updateFinancialTransferPreview();
+});
+document.querySelectorAll("[data-close-financial-transfer]").forEach((button) => {
+  button.addEventListener("click", closeFinancialTransferModal);
+});
+document.querySelectorAll("[data-close-financial-transfer-detail]").forEach((button) => {
+  button.addEventListener("click", closeFinancialTransferDetail);
+});
+elements.financialTransferModal.addEventListener("click", (event) => {
+  if (event.target === elements.financialTransferModal) closeFinancialTransferModal();
+});
+elements.financialTransferDetailModal.addEventListener("click", (event) => {
+  if (event.target === elements.financialTransferDetailModal) closeFinancialTransferDetail();
+});
+elements.financialTransferReverseButton.addEventListener("click", reverseFinancialTransfer);
+elements.financialTransfersList.addEventListener("click", (event) => {
+  const detailButton = event.target.closest("[data-view-financial-transfer]");
+  if (detailButton) openFinancialTransferDetail(detailButton.dataset.viewFinancialTransfer);
+});
+[
+  elements.financialTransferCompanyFilter,
+  elements.financialTransferWalletFilter,
+  elements.financialTransferCurrencyFilter,
+  elements.financialTransferFromFilter,
+  elements.financialTransferToFilter,
+].forEach((filter) => filter.addEventListener("change", renderFinancialTransfers));
+["#cash-flow-from", "#cash-flow-to", "#cash-flow-company", "#cash-flow-wallet", "#cash-flow-currency"].forEach((selector) => {
+  document.querySelector(selector).addEventListener("change", renderCashFlow);
+});
+["#reconciliation-company", "#reconciliation-wallet", "#reconciliation-from", "#reconciliation-to",
+  "#reconciliation-opening", "#reconciliation-closing", "#reconciliation-adjustment-amount",
+  "#reconciliation-adjustment-reason"].forEach((selector) => {
+  document.querySelector(selector).addEventListener("change", renderFinancialReconciliation);
+  if (selector.endsWith("opening") || selector.endsWith("closing") || selector.endsWith("amount")) {
+    document.querySelector(selector).addEventListener("input", renderFinancialReconciliation);
+  }
+});
+document.querySelector("#reconciliation-movements").addEventListener("change", () => {
+  reconciliationDraftMatches = Array.from(document.querySelectorAll("[data-reconciliation-match]:checked"))
+    .map((checkbox) => checkbox.dataset.reconciliationMatch);
+  renderFinancialReconciliation();
+});
+document.querySelector("#save-reconciliation").addEventListener("click", () => saveFinancialReconciliation("open"));
+document.querySelector("#finalize-reconciliation").addEventListener("click", () => saveFinancialReconciliation("reconciled"));
+document.querySelector("#reopen-reconciliation").addEventListener("click", reopenFinancialReconciliation);
+document.querySelector("#reconciliation-history").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-load-reconciliation]");
+  if (!button) return;
+  const record = financialReconciliations.find((entry) => entry.id === button.dataset.loadReconciliation);
+  if (!record) return;
+  reconciliationDraftKey = "";
+  document.querySelector("#reconciliation-company").value = record.company;
+  document.querySelector("#reconciliation-wallet").value = record.walletId;
+  document.querySelector("#reconciliation-from").value = record.periodStart;
+  document.querySelector("#reconciliation-to").value = record.periodEnd;
+  renderFinancialReconciliation();
+});
+document.querySelector("#period-close-company").addEventListener("change", renderFinancialPeriodClosures);
+document.querySelector("#period-close-month").addEventListener("change", renderFinancialPeriodClosures);
+document.querySelector("#close-financial-period").addEventListener("click", closeFinancialPeriod);
+document.querySelector("#period-closures-history").addEventListener("click", async (event) => {
+  const reopenButton = event.target.closest("[data-reopen-period]");
+  if (reopenButton) {
+    await reopenFinancialPeriod(reopenButton.dataset.reopenPeriod);
+    return;
+  }
+  const detailButton = event.target.closest("[data-view-period-closure]");
+  if (!detailButton) return;
+  const entry = financialPeriodClosures.find((closure) => closure.id === detailButton.dataset.viewPeriodClosure);
+  if (entry) {
+    document.querySelector("#period-close-company").value = entry.company;
+    document.querySelector("#period-close-month").value = entry.periodStart.slice(0, 7);
+    document.querySelector("#period-close-preview").textContent = JSON.stringify(entry.snapshot, null, 2);
+  }
+});
+["#report-from", "#report-to", "#report-company", "#report-wallet", "#report-currency",
+  "#report-compare-from", "#report-compare-to"].forEach((selector) => {
+  document.querySelector(selector).addEventListener("change", renderFinancialReports);
+});
+document.querySelector("#export-financial-report").addEventListener("click", exportFinancialReport);
+["#payable-filter-from", "#payable-filter-to", "#payable-filter-company", "#payable-filter-status",
+  "#payable-filter-supplier", "#payable-filter-wallet", "#payable-filter-currency"].forEach((selector) => {
+  document.querySelector(selector).addEventListener("change", renderDemoPayables);
+});
+elements.financeExchangeRateForm.elements.company.addEventListener("change", renderFinanceWallets);
+elements.financeCompanySelect.addEventListener("change", () => renderFinanceWalletOptions());
+elements.financeWalletSelect.addEventListener("change", () => {
+  const wallet = financialWallets.find((entry) => entry.id === elements.financeWalletSelect.value);
+  elements.financeTransactionCurrency.value = wallet ? wallet.currency : "";
+});
+elements.financeWalletList.addEventListener("click", async (event) => {
+  const historyButton = event.target.closest("[data-history-finance-wallet]");
+  const editButton = event.target.closest("[data-edit-finance-wallet]");
+  const toggleButton = event.target.closest("[data-toggle-finance-wallet]");
+  if (historyButton) {
+    selectedWalletHistoryId = historyButton.dataset.historyFinanceWallet;
+    document.querySelector("#wallet-history-from").value = "";
+    document.querySelector("#wallet-history-to").value = "";
+    document.querySelector("#wallet-history-kind").value = "all";
+    renderWalletHistory();
+    return;
+  }
+  if (editButton) {
+    const wallet = financialWallets.find((entry) => entry.id === editButton.dataset.editFinanceWallet);
+    if (wallet) openFinanceWalletModal(wallet);
+    return;
+  }
+  if (!toggleButton) return;
+  const wallet = financialWallets.find((entry) => entry.id === toggleButton.dataset.toggleFinanceWallet);
+  if (!wallet || !hasPermission("finance.edit")) return;
+  const nextStatus = wallet.status === "active" ? "archived" : "active";
+  if (nextStatus === "archived" && !window.confirm(`Arquivar "${wallet.name}"? O histórico será preservado e novas movimentações serão bloqueadas.`)) return;
+  const updatedWallet = { ...wallet, status: nextStatus, updatedAt: new Date().toISOString() };
+  const nextWallets = financialWallets.map((entry) => entry.id === wallet.id ? updatedWallet : entry);
+  if (!await saveCollection(FINANCE_WALLETS_STORAGE_KEY, nextWallets, "a carteira financeira", {
+    record: updatedWallet,
+    isUpdate: true,
+  })) return;
+  financialWallets = nextWallets;
+  renderFinance();
+  announce(nextStatus === "archived" ? "Carteira arquivada." : "Carteira reativada.");
+});
+document.querySelector("#close-finance-wallet-history").addEventListener("click", () => {
+  selectedWalletHistoryId = "";
+  renderWalletHistory();
+});
+["#wallet-history-from", "#wallet-history-to", "#wallet-history-kind"].forEach((selector) => {
+  document.querySelector(selector).addEventListener("change", renderWalletHistory);
+});
+document.querySelectorAll("[data-close-wallet-modal]").forEach((button) => {
+  button.addEventListener("click", closeFinanceWalletModal);
+});
+elements.financeWalletModal.addEventListener("click", (event) => {
+  if (event.target === elements.financeWalletModal) closeFinanceWalletModal();
+});
 elements.financeMonth.addEventListener("change", renderFinance);
 elements.financeKindFilter.addEventListener("change", renderFinance);
 elements.financeCompanyFilter.addEventListener("change", renderFinance);
@@ -6982,6 +10173,20 @@ elements.financeForm.addEventListener("submit", async (event) => {
     : existingTransaction && existingTransaction.clientId || "";
   const shouldUseOrderClient = linkedOrder && linkedOrder.clientId
     && (!existingTransaction || existingTransaction.serviceOrderId !== serviceOrderId);
+  const walletId = String(formData.get("walletId") || "");
+  const wallet = financialWallets.find((entry) => entry.id === walletId) || null;
+  const currency = wallet ? wallet.currency : existingTransaction && existingTransaction.currency || "BRL";
+  const exchangeRate = currency === "UYU"
+    ? existingTransaction
+      && existingTransaction.currency === currency
+      && existingTransaction.date === date
+      && existingTransaction.fxSnapshotRate
+      ? {
+        rate: existingTransaction.fxSnapshotRate,
+        effectiveAt: existingTransaction.fxSnapshotEffectiveAt,
+      }
+      : currentExchangeRate(company, date)
+    : null;
   const transaction = {
     id: existingId || nextRecordId(financialTransactions, "FIN-"),
     kind: String(formData.get("kind") || ""),
@@ -6990,6 +10195,10 @@ elements.financeForm.addEventListener("submit", async (event) => {
     amount,
     company,
     date,
+    walletId: wallet ? wallet.id : existingTransaction && existingTransaction.walletId || null,
+    currency,
+    fxSnapshotRate: exchangeRate ? Number(exchangeRate.rate) : null,
+    fxSnapshotEffectiveAt: exchangeRate ? exchangeRate.effectiveAt : "",
     serviceOrderId,
     clientId: shouldUseOrderClient ? linkedOrder.clientId : selectedClientId || null,
   };
@@ -7007,6 +10216,17 @@ elements.financeForm.addEventListener("submit", async (event) => {
     announce("A ordem de serviço selecionada não está disponível.");
     return;
   }
+  if ((!existingTransaction && !wallet)
+    || wallet && (wallet.company !== company || wallet.currency !== currency)
+    || existingTransaction && wallet && wallet.currency !== existingTransaction.currency
+    || wallet && wallet.status !== "active" && (!existingTransaction || existingTransaction.walletId !== wallet.id)
+    || existingTransaction && existingTransaction.walletId && !wallet
+    || currency === "UYU" && !exchangeRate) {
+    announce(currency === "UYU" && !exchangeRate
+      ? "Configure uma cotação vigente 1 BRL = X UYU para a data do lançamento."
+      : "Selecione uma carteira ativa da mesma empresa e moeda do lançamento.");
+    return;
+  }
 
   const previousTransactions = financialTransactions;
   financialTransactions = existingId
@@ -7022,6 +10242,7 @@ elements.financeForm.addEventListener("submit", async (event) => {
 
   closeEntityModal(elements.financeModal, elements.financeForm);
   renderFinance();
+  renderFinanceWalletOptions();
   announce(existingId ? "Movimentação atualizada." : "Movimentação registrada.");
 });
 
@@ -7031,12 +10252,20 @@ elements.financeTable.addEventListener("click", async (event) => {
   if (editButton) {
     if (!hasPermission("finance.edit")) return;
     const transaction = financialTransactions.find((record) => record.id === editButton.dataset.editTransaction);
+    if (transaction && (transaction.payablePaymentId || transaction.payableReversalOf)) {
+      announce("Pagamentos de contas a pagar não podem ser alterados diretamente.");
+      return;
+    }
     if (transaction) openFinanceModal(transaction);
     return;
   }
   if (deleteButton) {
     if (!hasPermission("finance.delete")) return;
     const transaction = financialTransactions.find((record) => record.id === deleteButton.dataset.deleteTransaction);
+    if (transaction && (transaction.payablePaymentId || transaction.payableReversalOf)) {
+      announce("Pagamentos de contas a pagar não podem ser excluídos diretamente.");
+      return;
+    }
     if (!transaction || !window.confirm(`Excluir a movimentação "${transaction.description}"?`)) return;
     const previousTransactions = financialTransactions;
     financialTransactions = financialTransactions.filter((record) => record.id !== transaction.id);

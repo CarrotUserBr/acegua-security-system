@@ -40,10 +40,16 @@
     });
   }
 
+  function dateOffset(value, days) {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  }
+
   async function run() {
     const api = globalThis.AceguaDemoIndexedDB;
     assert(api, "O módulo IndexedDB DEMO não foi carregado.");
-    assert(api.schemaVersion === 1, "A versão inicial do schema deve ser explícita.");
+    assert(api.schemaVersion === 7, "A versão atual do schema deve ser explícita.");
 
     const name = `acegua-demo-test-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     databaseNames.push(name);
@@ -57,10 +63,18 @@
       "orders",
       "orderItems",
       "financialTransactions",
+      "financialWallets",
+      "financialExchangeRates",
+      "financialTransfers",
       "financialDeclarations",
       "receivables",
       "receivablePayments",
+      "accountsPayable",
+      "payableRecurrences",
+      "payablePayments",
       "completionOverrides",
+      "financialReconciliations",
+      "financialPeriodClosures",
       "roles",
       "userProfiles",
     ];
@@ -82,6 +96,358 @@
     assert(schemaMetadata && schemaMetadata.value === api.schemaVersion, "Metadata da versão do schema ausente.");
     await provider.writeMetadata({ key: "test-write", value: "persisted" });
     assert((await provider.readMetadata("test-write")).value === "persisted", "A gravação de metadata falhou.");
+
+    const upgradeName = `${name}-schema-upgrade`;
+    databaseNames.push(upgradeName);
+    const upgradeWalletId = provider.generateId("wallet");
+    const oldDatabase = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(upgradeName, 3);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("metadata", { keyPath: "key" });
+        const walletStore = request.result.createObjectStore("financialWallets", { keyPath: "id" });
+        walletStore.put({ id: upgradeWalletId, company: companies.acegua, name: "Saldo preservado", currency: "BRL", openingBalance: 100, openingDate: "2026-01-01", status: "active" });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    oldDatabase.close();
+    const upgradedProvider = api.createProvider({ databaseName: upgradeName });
+    providers.push(upgradedProvider);
+    assert((await upgradedProvider.readCollection("financialWallets"))[0].id === upgradeWalletId, "A atualização do schema removeu uma carteira existente.");
+    assert((await upgradedProvider.readCollection("accountsPayable")).length === 0, "A atualização do schema não criou o store de contas.");
+    upgradedProvider.close();
+
+    const recurrenceName = `${name}-recurrences`;
+    databaseNames.push(recurrenceName);
+    let recurrenceProvider = api.createProvider({ databaseName: recurrenceName });
+    providers.push(recurrenceProvider);
+    const recurrenceInput = {
+      id: recurrenceProvider.generateId("recurrence"), firstAccountId: recurrenceProvider.generateId("payable"),
+      company: companies.acegua, description: "Aluguel recorrente", category: "Despesas",
+      currency: "BRL", amount: "100.00", issueDate: "2026-01-30", startDate: "2026-01-31",
+      endDate: "2026-04-30", frequency: "monthly", createdByName: "Usuário DEMO",
+    };
+    const recurrenceScope = { companyScope: [companies.acegua] };
+    await recurrenceProvider.createPayableRecurrence(recurrenceInput, recurrenceScope);
+    await expectReject(() => recurrenceProvider.createPayableRecurrence(recurrenceInput, recurrenceScope), "já cadastrada");
+    const generateInput = { recurrenceId: recurrenceInput.id, company: companies.acegua,
+      throughDate: "2026-04-30", createdByName: "Usuário DEMO" };
+    await expectReject(() => recurrenceProvider.generatePayableOccurrences(generateInput, { companyScope: [companies.cenoura] }), "escopo");
+    const generated = await Promise.all([
+      recurrenceProvider.generatePayableOccurrences(generateInput, recurrenceScope),
+      recurrenceProvider.generatePayableOccurrences(generateInput, recurrenceScope),
+    ]);
+    assert(generated[0].count + generated[1].count === 3, "Geração concorrente criou ocorrências duplicadas.");
+    const recurringAccounts = (await recurrenceProvider.readCollection("accountsPayable"))
+      .sort((a, b) => a.recurrenceIndex - b.recurrenceIndex);
+    assert(recurringAccounts.map((entry) => entry.dueDate).join(",") === "2026-01-31,2026-02-28,2026-03-31,2026-04-30",
+      "Ocorrências mensais não preservaram o dia original ou a data final.");
+    assert((await recurrenceProvider.readCollection("payablePayments")).length === 0, "A recorrência gerou pagamentos.");
+    await recurrenceProvider.updatePendingPayable(recurringAccounts[1], {
+      ...recurringAccounts[1], description: "Fevereiro ajustado", updatedByName: "Usuário DEMO",
+    }, recurrenceScope);
+    const today = new Date().toISOString().slice(0, 10);
+    const editableSeries = {
+      ...recurrenceInput, id: recurrenceProvider.generateId("recurrence"),
+      firstAccountId: recurrenceProvider.generateId("payable"), issueDate: today,
+      startDate: dateOffset(today, 1), endDate: dateOffset(today, 180),
+      description: "Contrato recorrente editável",
+    };
+    await recurrenceProvider.createPayableRecurrence(editableSeries, recurrenceScope);
+    const editableGeneration = await recurrenceProvider.generatePayableOccurrences({
+      recurrenceId: editableSeries.id, company: editableSeries.company,
+      throughDate: dateOffset(editableSeries.startDate, 65), createdByName: editableSeries.createdByName,
+    }, recurrenceScope);
+    assert(editableGeneration.count >= 1, "Não foram geradas ocorrências para testar a edição.");
+    const nextEdit = {
+      recurrenceId: editableSeries.id, company: editableSeries.company, scope: "next",
+      description: "Próxima ocorrência editada", category: "Despesas atualizadas", amount: "125.00",
+      supplierId: null, documentNumber: "DOC-EDIT", notes: "Edição unitária", todayDate: today,
+      createdByName: "Usuário DEMO",
+    };
+    assert((await recurrenceProvider.editPayableRecurrenceOccurrences(nextEdit, recurrenceScope)).updated === 1,
+      "A edição da próxima ocorrência não alterou exatamente uma conta.");
+    await expectReject(() => recurrenceProvider.editPayableRecurrenceOccurrences(nextEdit, {
+      companyScope: [companies.cenoura],
+    }), "escopo");
+    let editableAccounts = (await recurrenceProvider.readCollection("accountsPayable"))
+      .filter((entry) => entry.recurrenceId === editableSeries.id)
+      .sort((left, right) => left.recurrenceIndex - right.recurrenceIndex);
+    assert(editableAccounts[0].description === nextEdit.description
+      && editableAccounts.slice(1).every((entry) => entry.description === editableSeries.description),
+    "A edição da próxima ocorrência alterou ocorrências adicionais.");
+    const futureEdit = { ...nextEdit, scope: "future", description: "Lote futuro editado", amount: "140.00" };
+    const futureEditResult = await recurrenceProvider.editPayableRecurrenceOccurrences(futureEdit, recurrenceScope);
+    editableAccounts = (await recurrenceProvider.readCollection("accountsPayable"))
+      .filter((entry) => entry.recurrenceId === editableSeries.id);
+    assert(futureEditResult.updated === editableAccounts.length
+      && editableAccounts.every((entry) => entry.description === futureEdit.description && entry.amount === futureEdit.amount),
+    "A edição em lote não atualizou todas as ocorrências futuras pendentes.");
+    const recurrenceState = { recurrenceId: recurrenceInput.id, company: companies.acegua,
+      createdByName: "Usuário DEMO", reason: "Pausa administrativa autorizada" };
+    await recurrenceProvider.setPayableRecurrenceStatus({ ...recurrenceState, status: "paused", expectedStatus: "active" }, recurrenceScope);
+    await expectReject(() => recurrenceProvider.generatePayableOccurrences(generateInput, recurrenceScope), "não está ativa");
+    await recurrenceProvider.setPayableRecurrenceStatus({ ...recurrenceState, status: "active", expectedStatus: "paused" }, recurrenceScope);
+    assert((await recurrenceProvider.generatePayableOccurrences({ ...generateInput, throughDate: "2027-01-01" }, recurrenceScope)).count === 0,
+      "Geração ultrapassou o fim da recorrência.");
+    await recurrenceProvider.setPayableRecurrenceStatus({ ...recurrenceState, status: "cancelled", expectedStatus: "active" }, recurrenceScope);
+    await expectReject(() => recurrenceProvider.setPayableRecurrenceStatus({ ...recurrenceState, status: "active", expectedStatus: "cancelled" }, recurrenceScope), "inválida");
+    recurrenceProvider.close();
+    recurrenceProvider = api.createProvider({ databaseName: recurrenceName });
+    providers.push(recurrenceProvider);
+    const persistedSeriesList = await recurrenceProvider.readCollection("payableRecurrences");
+    const persistedSeries = persistedSeriesList.find((entry) => entry.id === recurrenceInput.id);
+    const persistedEditableSeries = persistedSeriesList.find((entry) => entry.id === editableSeries.id);
+    const persistedOccurrences = await recurrenceProvider.readCollection("accountsPayable");
+    assert(persistedSeries.status === "cancelled" && persistedSeries.history.length === 3
+      && persistedOccurrences.filter((entry) => entry.recurrenceId === recurrenceInput.id).length === 4
+      && persistedOccurrences.some((entry) => entry.description === "Fevereiro ajustado")
+      && persistedEditableSeries.history.filter((entry) => entry.action === "occurrences_edited").length === 2,
+    `Série, histórico ou edição individual não persistiram: ${JSON.stringify({
+      status: persistedSeries.status,
+      historyLength: persistedSeries.history.length,
+      recurrenceOccurrences: persistedOccurrences.filter((entry) => entry.recurrenceId === recurrenceInput.id).length,
+      editedOccurrence: persistedOccurrences.some((entry) => entry.description === "Fevereiro ajustado"),
+      editedHistoryLength: persistedEditableSeries.history.filter((entry) => entry.action === "occurrences_edited").length,
+    })}.`);
+    for (const [frequency, expected] of [["weekly", "2026-02-07"], ["yearly", "2027-01-31"]]) {
+      const input = { ...recurrenceInput, id: recurrenceProvider.generateId("recurrence"),
+        firstAccountId: recurrenceProvider.generateId("payable"), frequency, endDate: "" };
+      await recurrenceProvider.createPayableRecurrence(input, recurrenceScope);
+      await recurrenceProvider.generatePayableOccurrences({ recurrenceId: input.id, company: input.company,
+        throughDate: expected, createdByName: input.createdByName }, recurrenceScope);
+      const occurrences = (await recurrenceProvider.readCollection("accountsPayable")).filter((entry) => entry.recurrenceId === input.id);
+      assert(occurrences.length === 2 && occurrences.some((entry) => entry.recurrenceDate === expected),
+        `A geração ${frequency} não respeitou a próxima data.`);
+    }
+    const largeInput = { ...recurrenceInput, id: recurrenceProvider.generateId("recurrence"),
+      firstAccountId: recurrenceProvider.generateId("payable"), frequency: "weekly", endDate: "" };
+    await recurrenceProvider.createPayableRecurrence(largeInput, recurrenceScope);
+    await expectReject(() => recurrenceProvider.generatePayableOccurrences({ recurrenceId: largeInput.id,
+      company: largeInput.company, throughDate: "2040-01-01", createdByName: largeInput.createdByName }, recurrenceScope), "500");
+    assert((await recurrenceProvider.readCollection("accountsPayable")).filter((entry) => entry.recurrenceId === largeInput.id).length === 1,
+      "Geração acima do limite deixou ocorrências parciais.");
+    recurrenceProvider.close();
+
+    const upgradeV4Name = `${name}-schema-upgrade-v4`;
+    databaseNames.push(upgradeV4Name);
+    const v4Database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(upgradeV4Name, 4);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("financialTransactions", { keyPath: "id" })
+          .put({ id: "demo-transaction-v4", company: companies.acegua, amount: 25 });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    v4Database.close();
+    const v4UpgradeProvider = api.createProvider({ databaseName: upgradeV4Name });
+    providers.push(v4UpgradeProvider);
+    assert((await v4UpgradeProvider.readCollection("financialTransactions"))[0].id === "demo-transaction-v4",
+      "A atualização v4 para v5 removeu movimentações existentes.");
+    const v4UpgradedDatabase = await v4UpgradeProvider.open();
+    const v4Transactions = v4UpgradedDatabase.transaction("financialTransactions").objectStore("financialTransactions");
+    assert(v4Transactions.index("payableReversalOf").unique && v4Transactions.index("payableReversalRequestId").unique,
+      "A atualização v4 para v5 não criou índices de estorno.");
+    v4UpgradeProvider.close();
+
+    const upgradeV5Name = `${name}-schema-upgrade-v5`;
+    databaseNames.push(upgradeV5Name);
+    const v5Database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(upgradeV5Name, 5);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("accountsPayable", { keyPath: "id" }).put({
+          id: "demo-payable-v5", company: companies.acegua, description: "Conta existente",
+          category: "Teste", currency: "BRL", amount: "10.00", dueDate: "2026-01-31", cancelled: false,
+        });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    v5Database.close();
+    const v5UpgradeProvider = api.createProvider({ databaseName: upgradeV5Name });
+    providers.push(v5UpgradeProvider);
+    assert((await v5UpgradeProvider.readCollection("accountsPayable"))[0].id === "demo-payable-v5"
+      && (await v5UpgradeProvider.readCollection("payableRecurrences")).length === 0,
+    "A atualização v5 para v6 não preservou as contas existentes.");
+    v5UpgradeProvider.close();
+
+    const payableDatabaseName = `${name}-payable`;
+    databaseNames.push(payableDatabaseName);
+    const payableProvider = api.createProvider({ databaseName: payableDatabaseName });
+    providers.push(payableProvider);
+    const payableWallet = {
+      id: payableProvider.generateId("wallet"), company: companies.acegua, name: "Conta teste",
+      currency: "BRL", openingBalance: 100, openingDate: "2026-01-01", status: "active",
+    };
+    const payableWalletUyu = { ...payableWallet, id: payableProvider.generateId("wallet"), currency: "UYU", openingBalance: 1000 };
+    const payable = {
+      id: payableProvider.generateId("payable"), company: companies.acegua, description: "Despesa teste",
+      category: "Serviços", currency: "BRL", amount: "80.00", dueDate: "2026-12-10", cancelled: false,
+    };
+    const rate = {
+      id: payableProvider.generateId("rate"), company: companies.acegua,
+      rate: 7.5, effectiveAt: "2026-01-01",
+    };
+    await payableProvider.saveCollectionsAtomically({
+      financialWallets: [payableWallet, payableWalletUyu], financialExchangeRates: [rate], accountsPayable: [payable],
+    }, { companyScope: [companies.acegua] });
+    const paymentInput = {
+      requestId: payableProvider.generateId("request"), company: companies.acegua,
+      payableId: payable.id, walletId: payableWallet.id, principal: "25.00",
+      interest: "0", discount: "0", fee: "1.00", paymentDate: "2026-12-03",
+      paymentMethod: "Pix", notes: "", conversionReason: "", createdByName: "Usuário DEMO",
+    };
+    const firstPayment = await payableProvider.recordPayablePayment(paymentInput, { companyScope: [companies.acegua] });
+    assert(!firstPayment.existing, "O pagamento parcial não foi criado.");
+    assert((await payableProvider.recordPayablePayment(paymentInput, { companyScope: [companies.acegua] })).existing, "Repetição da solicitação não foi identificada.");
+    await expectReject(() => payableProvider.recordPayablePayment({ ...paymentInput, principal: "26.00" }, { companyScope: [companies.acegua] }), "outros dados");
+    await expectReject(() => payableProvider.recordPayablePayment({ ...paymentInput, requestId: payableProvider.generateId("request") }, { companyScope: [companies.cenoura] }), "escopo");
+    await expectReject(() => payableProvider.recordPayablePayment({
+      ...paymentInput, requestId: payableProvider.generateId("request"), principal: "55.00", fee: "30.00",
+    }, { companyScope: [companies.acegua] }), "Saldo insuficiente");
+    assert((await payableProvider.readCollection("payablePayments")).length === 1, "Saldo insuficiente deixou pagamento parcial.");
+    await expectReject(() => payableProvider.recordPayablePayment({
+      ...paymentInput, requestId: payableProvider.generateId("request"), paymentDate: "2026-02-30",
+    }, { companyScope: [companies.acegua] }), "Data inválida");
+    await payableProvider.recordPayablePayment({
+      ...paymentInput, requestId: payableProvider.generateId("request"), walletId: payableWalletUyu.id,
+      principal: "10.00", fee: "0", conversionReason: "Pagamento em pesos",
+    }, { companyScope: [companies.acegua] });
+    const parallelPayments = await Promise.allSettled([1, 2].map(() => payableProvider.recordPayablePayment({
+      ...paymentInput, requestId: payableProvider.generateId("request"), principal: "40.00", fee: "0",
+    }, { companyScope: [companies.acegua] })));
+    assert(parallelPayments.filter((entry) => entry.status === "fulfilled").length === 1, "Pagamentos concorrentes excederam o saldo.");
+    assert((await payableProvider.readCollection("payablePayments")).length === 3, "Histórico de pagamentos incorreto.");
+    const payableTransactions = await payableProvider.readCollection("financialTransactions");
+    assert(payableTransactions.length === 4 && payableTransactions.filter((entry) => entry.payableFee).length === 1, "Tarifa ou lançamentos foram duplicados.");
+    assert(payableTransactions.some((entry) => entry.currency === "UYU" && entry.amount === 75 && entry.fxSnapshotRate === 7.5), "Conversão e snapshot não foram persistidos.");
+    await expectReject(() => payableProvider.saveCollectionsAtomically({
+      financialTransactions: payableTransactions.filter((entry) => !entry.payableFee),
+    }), "não pode ser alterado ou removido");
+    await expectReject(() => payableProvider.saveCollection("accountsPayable", [{ ...payable, amount: "90.00" }], {
+      record: { ...payable, amount: "90.00" }, isUpdate: true,
+    }), "Conta com pagamentos");
+    const reopenedPayableProvider = api.createProvider({ databaseName: payableDatabaseName });
+    providers.push(reopenedPayableProvider);
+    assert((await reopenedPayableProvider.readCollection("payablePayments")).length === 3, "Pagamentos não persistiram após reabrir.");
+    reopenedPayableProvider.close();
+    const uyuPayment = (await payableProvider.readCollection("payablePayments")).find((entry) => entry.walletId === payableWalletUyu.id);
+    await payableProvider.reversePayablePayment({
+      requestId: payableProvider.generateId("request"), company: companies.acegua, paymentId: uyuPayment.id,
+      reversalDate: "2026-12-04", reason: "Estorno de pagamento convertido", createdByName: "Usuário DEMO",
+    }, { companyScope: [companies.acegua] });
+    const uyuReversal = (await payableProvider.readCollection("financialTransactions")).find((entry) => entry.payableReversalOf === uyuPayment.id);
+    assert(uyuReversal.currency === "UYU" && uyuReversal.amount === 75 && uyuReversal.fxSnapshotRate === 7.5,
+      "Estorno de pagamento convertido não preservou moeda e snapshot.");
+
+    const referenceName = `${name}-payable-reference`;
+    databaseNames.push(referenceName);
+    let reference = api.createProvider({ databaseName: referenceName });
+    providers.push(reference);
+    const referenceWallet = { ...payableWallet, id: reference.generateId("wallet"), openingBalance: 500 };
+    const referenceAccount = { ...payable, id: reference.generateId("payable"), amount: "100.00", issueDate: "2026-01-01" };
+    await reference.saveCollectionsAtomically({ financialWallets: [referenceWallet], accountsPayable: [referenceAccount] },
+      { companyScope: [companies.acegua] });
+    const referenceInput = { ...paymentInput, requestId: reference.generateId("request"), payableId: referenceAccount.id, walletId: referenceWallet.id };
+    const referencePayment = await reference.recordPayablePayment(referenceInput, { companyScope: [companies.acegua] });
+    reference.close();
+    reference = api.createProvider({ databaseName: referenceName });
+    providers.push(reference);
+    let referenceTransactions = await reference.readCollection("financialTransactions");
+    let referencePayments = await reference.readCollection("payablePayments");
+    assert(referencePayments.length === 1 && Number(referencePayments[0].principal) === 25, "Principal do pagamento não persistiu.");
+    assert(referenceTransactions.length === 2 && referenceTransactions.filter((entry) => entry.payableFee).length === 1
+      && referenceTransactions.every((entry) => entry.walletId === referenceWallet.id && entry.payablePaymentId === referencePayment.id),
+    "Pagamento e tarifa não persistiram separadamente na carteira.");
+    const balance = (entries) => referenceWallet.openingBalance + entries.reduce((sum, entry) =>
+      sum + (entry.kind === "receita" ? Number(entry.amount) : -Number(entry.amount)), 0);
+    assert(100 - Number(referencePayments[0].principal) === 75 && balance(referenceTransactions) === 474,
+      "Cenário de referência não produziu pendência de 75 e saldo de 474 após reabrir.");
+    const reversalInput = {
+      requestId: reference.generateId("request"), paymentId: referencePayment.id, company: companies.acegua,
+      reversalDate: "2026-12-04", reason: "Pagamento realizado incorretamente", createdByName: "Usuário DEMO",
+    };
+    await expectReject(() => reference.reversePayablePayment(reversalInput, { companyScope: [companies.cenoura] }), "escopo");
+    await expectReject(() => reference.reversePayablePayment({ ...reversalInput, reason: "curta" }, { companyScope: [companies.acegua] }), "justificativa");
+    await expectReject(() => reference.reversePayablePayment({ ...reversalInput, reversalDate: "2026-12-02" }, { companyScope: [companies.acegua] }), "preceder");
+    const concurrentReversals = await Promise.allSettled([
+      reference.reversePayablePayment(reversalInput, { companyScope: [companies.acegua] }),
+      reference.reversePayablePayment({ ...reversalInput, requestId: reference.generateId("request") }, { companyScope: [companies.acegua] }),
+    ]);
+    assert(concurrentReversals.filter((entry) => entry.status === "fulfilled").length === 1,
+      "Estornos concorrentes foram duplicados.");
+    const reversed = concurrentReversals[0].status === "fulfilled" ? concurrentReversals[0].value : concurrentReversals[1].value;
+    const savedReversal = (await reference.readCollection("financialTransactions")).find((entry) => entry.id === reversed.id);
+    const repeatedInput = { ...reversalInput, requestId: savedReversal.payableReversalRequestId };
+    assert(!reversed.existing && (await reference.reversePayablePayment(repeatedInput, { companyScope: [companies.acegua] })).existing,
+      "Estorno não é idempotente.");
+    await expectReject(() => reference.reversePayablePayment({ ...reversalInput, requestId: reference.generateId("request") },
+      { companyScope: [companies.acegua] }), "já foi estornado");
+    referenceTransactions = await reference.readCollection("financialTransactions");
+    assert(referenceTransactions.length === 3 && balance(referenceTransactions) === 499
+      && referenceTransactions.filter((entry) => entry.payableReversalOf === referencePayment.id).length === 1,
+    "Estorno não restaurou o pagamento mantendo a tarifa e o histórico.");
+    await expectReject(() => reference.saveCollectionsAtomically({
+      financialTransactions: referenceTransactions.filter((entry) => entry.id !== reversed.id),
+    }), "não pode ser alterado ou removido");
+    reference.close();
+    reference = api.createProvider({ databaseName: referenceName });
+    providers.push(reference);
+    referenceTransactions = await reference.readCollection("financialTransactions");
+    referencePayments = await reference.readCollection("payablePayments");
+    assert(balance(referenceTransactions) === 499 && referencePayments.length === 1
+      && referenceTransactions.some((entry) => entry.payableReversalOf === referencePayments[0].id),
+    "Estorno e histórico não persistiram após reabrir.");
+    await reference.recordPayablePayment({ ...referenceInput, requestId: reference.generateId("request"), principal: "100.00", fee: "0" },
+      { companyScope: [companies.acegua] });
+    const pendingAccount = { ...referenceAccount, id: reference.generateId("payable"), description: "Conta editável" };
+    await reference.saveCollection("accountsPayable", [], { record: pendingAccount, isUpdate: false }, { companyScope: [companies.acegua] });
+    const updatedAccount = await reference.updatePendingPayable(pendingAccount, {
+      ...pendingAccount, description: "Conta atualizada", amount: "100.00", updatedByName: "Usuário DEMO",
+    }, { companyScope: [companies.acegua] });
+    assert(updatedAccount.description === "Conta atualizada" && updatedAccount.updatedByName === "Usuário DEMO",
+      "Edição de conta pendente não foi registrada.");
+    await expectReject(() => reference.updatePendingPayable(pendingAccount, {
+      ...pendingAccount, updatedByName: "Usuário DEMO",
+    }, { companyScope: [companies.acegua] }), "alterada");
+    await expectReject(() => reference.updatePendingPayable(updatedAccount, {
+      ...updatedAccount, updatedByName: "Usuário DEMO",
+    }, { companyScope: [companies.cenoura] }), "escopo");
+    await expectReject(() => reference.saveCollection("accountsPayable", [], {
+      record: { ...updatedAccount, amount: "500.00" }, isUpdate: true,
+    }, { companyScope: [companies.acegua] }), "não pode ser alterado ou removido");
+    const cancelledPayment = await reference.recordPayablePayment({
+      ...referenceInput, requestId: reference.generateId("request"), payableId: pendingAccount.id, principal: "25.00", fee: "0",
+    }, { companyScope: [companies.acegua] });
+    await expectReject(() => reference.updatePendingPayable(updatedAccount, {
+      ...updatedAccount, updatedByName: "Usuário DEMO",
+    }, { companyScope: [companies.acegua] }), "sem pagamentos");
+    await expectReject(() => reference.cancelPayable({
+      payableId: pendingAccount.id, company: companies.acegua, reason: "curta", createdByName: "Usuário DEMO",
+    }, { companyScope: [companies.acegua] }), "justificativa");
+    await expectReject(() => reference.cancelPayable({
+      payableId: pendingAccount.id, company: companies.acegua, expectedAccount: updatedAccount, expectedPaidCents: 0,
+      reason: "Cancelamento do saldo restante", createdByName: "Usuário DEMO",
+    }, { companyScope: [companies.acegua] }), "alterados");
+    const cancelled = await reference.cancelPayable({
+      payableId: pendingAccount.id, company: companies.acegua,
+      reason: "Cancelamento do saldo restante", createdByName: "Usuário DEMO",
+      expectedAccount: updatedAccount, expectedPaidCents: 2500,
+    }, { companyScope: [companies.acegua] });
+    assert(cancelled.cancelled && cancelled.cancelledAt && cancelled.cancelledByName === "Usuário DEMO" && cancelled.cancelledAmount === "75.00",
+      "Cancelamento não gravou auditoria.");
+    await expectReject(() => reference.recordPayablePayment({
+      ...referenceInput, requestId: reference.generateId("request"), payableId: pendingAccount.id,
+    }, { companyScope: [companies.acegua] }), "inválida");
+    reference.close();
+    reference = api.createProvider({ databaseName: referenceName });
+    providers.push(reference);
+    const persistedCancellation = (await reference.readCollection("accountsPayable")).find((entry) => entry.id === pendingAccount.id);
+    assert(persistedCancellation.cancelled && persistedCancellation.cancellationReason === "Cancelamento do saldo restante"
+      && (await reference.readCollection("payablePayments")).some((entry) => entry.id === cancelledPayment.id),
+    "Cancelamento ou pagamento anterior não persistiu.");
+    reference.close();
 
     const clientA = { id: provider.generateId("client"), name: "Cliente A", company: companies.acegua };
     const clientB = { id: provider.generateId("client"), name: "Cliente B", company: companies.cenoura };
@@ -227,6 +593,49 @@
       serviceOrderId: orderA.id,
       date: "2026-01-01",
     };
+    const wallet = {
+      id: provider.generateId("wallet"),
+      company: companies.acegua,
+      name: "Carteira de teste",
+      currency: "BRL",
+      openingBalance: 100,
+      openingDate: "2025-12-01",
+      status: "active",
+    };
+    await provider.saveCollection("financialWallets", [wallet], {
+      record: wallet,
+      isUpdate: false,
+    });
+    const walletDestination = {
+      ...wallet,
+      id: provider.generateId("wallet"),
+      name: "Carteira de destino",
+      openingBalance: 80,
+    };
+    const walletUyu = {
+      ...wallet,
+      id: provider.generateId("wallet"),
+      name: "Carteira UYU origem",
+      currency: "UYU",
+      openingBalance: 800,
+    };
+    const walletUyuDestination = {
+      ...walletUyu,
+      id: provider.generateId("wallet"),
+      name: "Carteira UYU destino",
+      openingBalance: 900,
+    };
+    const walletOtherCompany = {
+      ...wallet,
+      id: provider.generateId("wallet"),
+      company: companies.cenoura,
+      name: "Carteira de outra empresa",
+    };
+    await provider.saveCollection("financialWallets", [
+      wallet, walletDestination, walletUyu, walletUyuDestination, walletOtherCompany,
+    ]);
+    transaction.walletId = wallet.id;
+    transaction.currency = "BRL";
     await provider.saveCollection("financialTransactions", [transaction], {
       record: transaction,
       isUpdate: false,
@@ -237,6 +646,64 @@
       isUpdate: true,
     });
     assert((await provider.readCollection("financialTransactions"))[0].amount === 30, "A atualização financeira falhou.");
+    const reconciliation = {
+      id: provider.generateId("reconciliation"),
+      company: companies.acegua,
+      walletId: wallet.id,
+      periodStart: "2026-01-01",
+      periodEnd: "2026-01-31",
+      currency: "BRL",
+      statementOpening: 100,
+      statementClosing: 130,
+      matchedMovementIds: [`transaction:${transaction.id}`],
+      adjustmentAmount: 0,
+      adjustmentReason: "",
+      status: "reconciled",
+      history: [],
+    };
+    await provider.saveCollection("financialReconciliations", [reconciliation], {
+      record: reconciliation,
+      isUpdate: false,
+    });
+    const closure = {
+      id: provider.generateId("closure"),
+      company: companies.acegua,
+      periodStart: "2026-02-01",
+      periodEnd: "2026-02-28",
+      status: "closed",
+      snapshot: { totalsByCurrency: [{ currency: "BRL", income: 30 }] },
+      history: [],
+    };
+    await provider.saveCollection("financialPeriodClosures", [closure], {
+      record: closure,
+      isUpdate: false,
+    });
+    const closedPeriodTransaction = {
+      ...updatedTransaction,
+      id: provider.generateId("transaction"),
+      kind: "despesa",
+      amount: 1,
+      date: "2026-02-10",
+    };
+    await expectReject(() => provider.saveCollection("financialTransactions",
+      [updatedTransaction, closedPeriodTransaction], {
+        record: closedPeriodTransaction,
+        isUpdate: false,
+      }), "competência 2026-02 está fechada");
+    const updatedClosedReceivable = { ...receivable, dueDate: "2026-02-10", balanceDue: 90 };
+    await expectReject(() => provider.saveCollection("receivables",
+      [updatedClosedReceivable, secondReceivable], {
+        record: updatedClosedReceivable,
+        isUpdate: true,
+      }), "competência 2026-02 está fechada");
+    assert((await provider.readCollection("financialReconciliations", [], { company: companies.acegua })).length === 1,
+      "A conciliação não persistiu ou não respeitou a empresa.");
+    assert((await provider.readCollection("financialPeriodClosures", [], { company: companies.cenoura })).length === 0,
+      "O fechamento vazou para outra empresa.");
+    await expectReject(() => provider.saveCollection("financialPeriodClosures", [
+      closure, { ...closure, id: provider.generateId("closure") },
+    ]), "duplicado");
+    assert((await provider.readCollection("financialWallets", [], { company: companies.acegua })).length === 4, "Carteiras não foram persistidas no escopo da empresa.");
     await provider.saveCollection("financialTransactions", [], { deletedId: transaction.id });
     assert((await provider.readCollection("financialTransactions")).length === 0, "A exclusão financeira falhou.");
 
@@ -245,12 +712,26 @@
       requestId: provider.generateId("request"),
       receivableId: receivable.id,
       company: companies.acegua,
+      walletId: wallet.id,
       amount: 10,
     };
     await provider.saveCollection("receivablePayments", [payment], {
       record: payment,
       isUpdate: false,
     });
+    const invalidWalletPayment = {
+      ...payment,
+      id: provider.generateId("payment"),
+      requestId: provider.generateId("request"),
+      walletId: provider.generateId("wallet"),
+    };
+    await expectReject(
+      () => provider.saveCollection("receivablePayments", [payment, invalidWalletPayment], {
+        record: invalidWalletPayment,
+        isUpdate: false,
+      }),
+      "carteira incompatível",
+    );
     const override = {
       id: provider.generateId("override"),
       serviceOrderId: orderA.id,
@@ -309,6 +790,180 @@
       "empresas diferentes",
     );
     assert((await provider.readCollection("financialTransactions")).length === 0, "Transação inválida deixou gravação parcial.");
+    const invalidWalletTransaction = {
+      ...transaction,
+      id: provider.generateId("transaction"),
+      currency: "UYU",
+    };
+    await expectReject(
+      () => provider.saveCollection("financialTransactions", [invalidWalletTransaction], {
+        record: invalidWalletTransaction,
+        isUpdate: false,
+      }),
+      "carteira incompatível",
+    );
+    assert((await provider.readCollection("financialTransactions")).length === 0, "Uma moeda incompatível com a carteira deixou registro parcial.");
+
+    const transfer = {
+      id: provider.generateId("transfer"),
+      requestId: provider.generateId("request"),
+      company: companies.acegua,
+      sourceWalletId: wallet.id,
+      destinationWalletId: walletDestination.id,
+      sourceCurrency: "BRL",
+      destinationCurrency: "BRL",
+      sourceAmount: 10.25,
+      destinationAmount: 10.25,
+      feeAmount: 0.50,
+      fxSnapshotRate: null,
+      fxSnapshotEffectiveAt: "",
+      fxRateOverridden: false,
+      fxOverrideReason: "",
+      transferDate: "2026-12-03",
+      transferredAt: "2026-12-03T14:00:00.000Z",
+      description: "Transferência BRL de teste",
+      status: "completed",
+      transferType: "transfer",
+      reversalOf: "",
+      reversalId: "",
+      reversalReason: "",
+    };
+    const uyuTransfer = {
+      ...transfer,
+      id: provider.generateId("transfer"),
+      requestId: provider.generateId("request"),
+      sourceWalletId: walletUyu.id,
+      destinationWalletId: walletUyuDestination.id,
+      sourceCurrency: "UYU",
+      destinationCurrency: "UYU",
+      sourceAmount: 100,
+      destinationAmount: 100,
+      feeAmount: 0,
+      description: "Transferência UYU de teste",
+    };
+    const convertedTransfer = {
+      ...transfer,
+      id: provider.generateId("transfer"),
+      requestId: provider.generateId("request"),
+      sourceWalletId: wallet.id,
+      destinationWalletId: walletUyu.id,
+      destinationCurrency: "UYU",
+      sourceAmount: 10,
+      destinationAmount: 75,
+      feeAmount: 0.25,
+      fxSnapshotRate: 7.5,
+      fxSnapshotEffectiveAt: "2026-12-01",
+      description: "Conversão BRL para UYU",
+    };
+    const reverseConvertedTransfer = {
+      ...convertedTransfer,
+      id: provider.generateId("transfer"),
+      requestId: provider.generateId("request"),
+      sourceWalletId: walletUyu.id,
+      destinationWalletId: wallet.id,
+      sourceCurrency: "UYU",
+      destinationCurrency: "BRL",
+      sourceAmount: 75,
+      destinationAmount: 10,
+      feeAmount: 0,
+      description: "Conversão UYU para BRL",
+    };
+    const validTransfers = [transfer, uyuTransfer, convertedTransfer, reverseConvertedTransfer];
+    const transferFeeTransactions = [transfer, convertedTransfer].map((feeTransfer) => ({
+      id: provider.generateId("transaction"),
+      kind: "despesa",
+      description: `Tarifa da transferência ${feeTransfer.id}`,
+      category: "Tarifa bancária ou de conversão",
+      amount: feeTransfer.feeAmount,
+      company: companies.acegua,
+      date: feeTransfer.transferDate,
+      walletId: feeTransfer.sourceWalletId,
+      currency: feeTransfer.sourceCurrency,
+      financialTransferId: feeTransfer.id,
+    }));
+    await provider.saveCollectionsAtomically({
+      financialTransfers: validTransfers,
+      financialTransactions: [
+        ...(await provider.readCollection("financialTransactions")),
+        ...transferFeeTransactions,
+      ],
+    }, {
+      companyScope: [companies.acegua],
+    });
+    assert((await provider.readCollection("financialTransfers")).length === 4, "Transferências não foram persistidas no mesmo escopo.");
+    const reopenedTransferProvider = api.createProvider({ databaseName: name });
+    providers.push(reopenedTransferProvider);
+    assert((await reopenedTransferProvider.readCollection("financialTransfers")).length === 4, "As transferências não persistiram após reabrir o banco.");
+    reopenedTransferProvider.close();
+    await expectReject(
+      () => provider.saveCollectionsAtomically({ financialTransactions: [] }),
+      "tarifa da transferência",
+    );
+    assert((await provider.readCollection("financialTransactions")).length === 2, "A gravação removeu uma tarifa vinculada a transferência.");
+    const invalidCompanyTransfer = {
+      ...transfer,
+      id: provider.generateId("transfer"),
+      requestId: provider.generateId("request"),
+      destinationWalletId: walletOtherCompany.id,
+    };
+    await expectReject(
+      () => provider.saveCollectionsAtomically({
+        financialTransfers: [...validTransfers, invalidCompanyTransfer],
+      }, { companyScope: [companies.acegua] }),
+      "carteiras incompatíveis",
+    );
+    const invalidRateTransfer = {
+      ...convertedTransfer,
+      id: provider.generateId("transfer"),
+      requestId: provider.generateId("request"),
+      destinationAmount: 74,
+    };
+    await expectReject(
+      () => provider.saveCollectionsAtomically({
+        financialTransfers: [...validTransfers, invalidRateTransfer],
+      }, { companyScope: [companies.acegua] }),
+      "cotação",
+    );
+    const duplicateRequestTransfer = {
+      ...transfer,
+      id: provider.generateId("transfer"),
+    };
+    await expectReject(() => provider.saveCollectionsAtomically({
+      financialTransfers: [...validTransfers, duplicateRequestTransfer],
+    }, { companyScope: [companies.acegua] }));
+    assert((await provider.readCollection("financialTransfers")).length === 4, "Tentativa duplicada alterou o histórico de transferências.");
+
+    const reversedTransfer = {
+      ...convertedTransfer,
+      status: "reversed",
+      reversalId: provider.generateId("transfer"),
+      reversalReason: "Correção solicitada pelo responsável",
+      reversedAt: "2026-12-03T15:00:00.000Z",
+      reversedByName: "Financeiro DEMO",
+    };
+    const reversal = {
+      ...convertedTransfer,
+      id: reversedTransfer.reversalId,
+      requestId: provider.generateId("request"),
+      transferType: "reversal",
+      sourceWalletId: convertedTransfer.destinationWalletId,
+      destinationWalletId: convertedTransfer.sourceWalletId,
+      sourceCurrency: convertedTransfer.destinationCurrency,
+      destinationCurrency: convertedTransfer.sourceCurrency,
+      sourceAmount: convertedTransfer.destinationAmount,
+      destinationAmount: convertedTransfer.sourceAmount,
+      feeAmount: 0,
+      description: "Estorno da transferência convertida",
+      reversalOf: convertedTransfer.id,
+      reversalReason: reversedTransfer.reversalReason,
+      transferDate: "2026-12-03",
+      transferredAt: "2026-12-03T15:00:00.000Z",
+      createdAt: "2026-12-03T15:00:00.000Z",
+    };
+    await provider.saveCollectionsAtomically({
+      financialTransfers: [transfer, uyuTransfer, reversedTransfer, reverseConvertedTransfer, reversal],
+    }, { companyScope: [companies.acegua] });
+    assert((await provider.readCollection("financialTransfers")).length === 5, "O estorno não preservou o registro original e a contrapartida.");
 
     const invalidDeclaration = {
       ...declaration,
@@ -540,6 +1195,9 @@
     return [
       "PASS: abertura, versão, stores, índices e metadata",
       "PASS: CRUD, persistência após reabertura e IDs DEMO",
+      "PASS: contas a pagar DEMO, pagamentos, tarifa, câmbio, concorrência e persistência",
+      "PASS: recorrências DEMO, geração concorrente, pausa, cancelamento e persistência",
+      "PASS: conciliações e fechamentos mensais persistem e isolam empresas",
       "PASS: relacionamentos, exclusões restritas e integridade multi-store",
       "PASS: declaração pendente preserva finanças restritas, evita duplicação e reverte falhas",
       "PASS: isolamento por empresa e validação de referências cruzadas",

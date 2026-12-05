@@ -2,7 +2,7 @@
   "use strict";
 
   const DATABASE_NAME = "acegua-demo";
-  const SCHEMA_VERSION = 1;
+  const SCHEMA_VERSION = 7;
   const NO_WRITE = Symbol("no-write");
   const COMPANIES = new Set(["acegua_security", "cenoura_tech_solutions"]);
   const STORE_DEFINITIONS = [
@@ -51,6 +51,28 @@
         ["serviceOrderId", "serviceOrderId"],
         ["date", "date"],
         ["company_date", ["company", "date"]],
+        ["payableReversalOf", "payableReversalOf", { unique: true }],
+        ["payableReversalRequestId", "payableReversalRequestId", { unique: true }],
+      ],
+    },
+    {
+      name: "financialWallets",
+      keyPath: "id",
+      indexes: [["company", "company"], ["status", "status"], ["company_status", ["company", "status"]]],
+    },
+    {
+      name: "financialExchangeRates",
+      keyPath: "id",
+      indexes: [["company", "company"], ["effectiveAt", "effectiveAt"], ["company_effectiveAt", ["company", "effectiveAt"]]],
+    },
+    {
+      name: "financialTransfers",
+      keyPath: "id",
+      indexes: [
+        ["company", "company"],
+        ["transferDate", "transferDate"],
+        ["requestId", "requestId", { unique: true }],
+        ["reversalOf", "reversalOf"],
       ],
     },
     {
@@ -86,6 +108,32 @@
       ],
     },
     {
+      name: "accountsPayable",
+      keyPath: "id",
+      indexes: [["company", "company"], ["dueDate", "dueDate"],
+        ["recurrence_occurrence", ["recurrenceId", "recurrenceIndex"], { unique: true }]],
+    },
+    {
+      name: "payableRecurrences",
+      keyPath: "id",
+      indexes: [["company", "company"], ["status", "status"]],
+    },
+    {
+      name: "financialReconciliations",
+      keyPath: "id",
+      indexes: [["company", "company"], ["walletId", "walletId"], ["periodStart", "periodStart"]],
+    },
+    {
+      name: "financialPeriodClosures",
+      keyPath: "id",
+      indexes: [["company", "company"], ["periodStart", "periodStart"], ["status", "status"]],
+    },
+    {
+      name: "payablePayments",
+      keyPath: "id",
+      indexes: [["company", "company"], ["payableId", "payableId"], ["requestId", "requestId", { unique: true }]],
+    },
+    {
       name: "completionOverrides",
       keyPath: "id",
       indexes: [
@@ -119,9 +167,17 @@
     "orders",
     "orderItems",
     "financialTransactions",
+    "financialWallets",
+    "financialExchangeRates",
+    "financialTransfers",
     "financialDeclarations",
     "receivables",
     "receivablePayments",
+    "accountsPayable",
+    "payableRecurrences",
+    "financialReconciliations",
+    "financialPeriodClosures",
+    "payablePayments",
     "completionOverrides",
   ]);
   const COLLECTION_STORES = Object.freeze({
@@ -133,12 +189,27 @@
     orders: "orders",
     "acegua-financial-transactions-v1": "financialTransactions",
     financialTransactions: "financialTransactions",
+    "acegua-financial-wallets-v1": "financialWallets",
+    financialWallets: "financialWallets",
+    "acegua-financial-exchange-rates-v1": "financialExchangeRates",
+    financialExchangeRates: "financialExchangeRates",
+    "acegua-financial-transfers-v1": "financialTransfers",
+    financialTransfers: "financialTransfers",
     "acegua-financial-declarations-v1": "financialDeclarations",
     financialDeclarations: "financialDeclarations",
     "acegua-accounts-receivable-v1": "receivables",
     receivables: "receivables",
     "acegua-receivable-payments-v1": "receivablePayments",
     receivablePayments: "receivablePayments",
+    "acegua-accounts-payable-v1": "accountsPayable",
+    accountsPayable: "accountsPayable",
+    payableRecurrences: "payableRecurrences",
+    "acegua-financial-reconciliations-v1": "financialReconciliations",
+    financialReconciliations: "financialReconciliations",
+    "acegua-financial-period-closures-v1": "financialPeriodClosures",
+    financialPeriodClosures: "financialPeriodClosures",
+    "acegua-payable-payments-v1": "payablePayments",
+    payablePayments: "payablePayments",
     completionOverrides: "completionOverrides",
     roles: "roles",
     userProfiles: "userProfiles",
@@ -338,7 +409,46 @@
         const reads = STORE_NAMES.map((name) => readRequest(transaction.objectStore(name).getAll()));
         const results = await Promise.all(reads);
         const snapshot = Object.fromEntries(STORE_NAMES.map((name, index) => [name, results[index]]));
+        const previousSnapshot = JSON.parse(JSON.stringify(snapshot));
+        const previousPayments = new Map(snapshot.payablePayments.map((entry) => [entry.id, JSON.stringify(entry)]));
+        const previousPostings = new Map(snapshot.financialTransactions
+          .filter((entry) => entry.payablePaymentId || entry.payableReversalOf)
+          .map((entry) => [entry.id, JSON.stringify(entry)]));
+        const previousAccounts = new Map(snapshot.accountsPayable.map((entry) => [entry.id, JSON.stringify(entry)]));
+        const previousRecurrences = new Map(snapshot.payableRecurrences.map((entry) => [entry.id, JSON.stringify(entry)]));
         const result = update(snapshot);
+        const unchanged = (records, previous, label) => {
+          const current = new Map(records.map((entry) => [entry.id, JSON.stringify(entry)]));
+          previous.forEach((value, id) => {
+            if (current.get(id) !== value) throw new TypeError(`${label} "${id}" não pode ser alterado ou removido diretamente.`);
+          });
+        };
+        unchanged(snapshot.payablePayments, previousPayments, "Pagamento");
+        unchanged(snapshot.financialTransactions, previousPostings, "Movimentação de pagamento");
+        if (operation !== "edição de conta a pagar" && operation !== "cancelamento de conta a pagar"
+          && operation !== "edição de ocorrências futuras") {
+          unchanged(snapshot.accountsPayable, previousAccounts, "Conta com pagamentos ou histórico");
+        }
+        if (!["criação de recorrência", "geração de recorrência", "situação de recorrência",
+          "edição de ocorrências futuras"].includes(operation)) {
+          unchanged(snapshot.payableRecurrences, previousRecurrences, "Recorrência");
+          if (snapshot.payableRecurrences.some((entry) => !previousRecurrences.has(entry.id))
+            || snapshot.accountsPayable.some((entry) => entry.recurrenceId && !previousAccounts.has(entry.id))) {
+            throw new TypeError("Recorrências devem ser registradas pela operação financeira.");
+          }
+        }
+        if ((operation !== "pagamento de conta a pagar"
+          && (snapshot.payablePayments.some((entry) => !previousPayments.has(entry.id))
+            || snapshot.financialTransactions.some((entry) => entry.payablePaymentId && !previousPostings.has(entry.id))))
+          || (operation !== "estorno de pagamento de conta a pagar"
+            && snapshot.financialTransactions.some((entry) => entry.payableReversalOf && !previousPostings.has(entry.id)))) {
+          throw new TypeError("Pagamentos e suas movimentações devem ser registrados pela operação financeira.");
+        }
+        assertNoClosedPeriodChanges(previousSnapshot, snapshot);
+        if (snapshot.accountsPayable.some((entry) => !previousAccounts.has(entry.id)
+          && (entry.cancelled || entry.cancellationReason || entry.cancelledAt || entry.cancelledByName))) {
+          throw new TypeError("Uma nova conta não pode ser cadastrada como cancelada.");
+        }
         validateSnapshot(snapshot);
         if (result && result[NO_WRITE]) {
           await completed;
@@ -463,6 +573,64 @@
       }));
     }
 
+    function assertNoClosedPeriodChanges(previousSnapshot, snapshot) {
+      const closedPeriods = (snapshot.financialPeriodClosures || [])
+        .filter((entry) => entry.status === "closed");
+      if (!closedPeriods.length) return;
+      const protectedStores = new Map([
+        ["financialTransactions", ["date"]],
+        ["financialTransfers", ["transferDate"]],
+        ["receivables", ["dueDate"]],
+        ["accountsPayable", ["issueDate", "dueDate"]],
+        ["payablePayments", ["paymentDate"]],
+        ["receivablePayments", ["paymentDate"]],
+        ["financialExchangeRates", ["effectiveAt"]],
+      ]);
+      const isChanged = (left, right) => !right || JSON.stringify(left) !== JSON.stringify(right);
+      protectedStores.forEach((dateFields, storeName) => {
+        const previous = new Map((previousSnapshot[storeName] || []).map((entry) => [entry.id, entry]));
+        const next = new Map((snapshot[storeName] || []).map((entry) => [entry.id, entry]));
+        const changed = [];
+        previous.forEach((entry, id) => {
+          if (isChanged(entry, next.get(id))) changed.push(entry, next.get(id));
+        });
+        next.forEach((entry, id) => {
+          if (!previous.has(id)) changed.push(entry);
+        });
+        changed.filter(Boolean).forEach((entry) => {
+          const periods = closedPeriods.filter((period) => period.company === entry.company);
+          if (storeName === "financialExchangeRates") {
+            if (periods.some((period) => dateFields.some((field) => entry[field]
+              && period.periodEnd >= entry[field]))) {
+              throw new TypeError("A cotação afeta uma competência fechada; reabra o período antes de alterá-la.");
+            }
+            return;
+          }
+          if (periods.some((period) => dateFields.some((field) => entry[field]
+            && entry[field] >= period.periodStart && entry[field] <= period.periodEnd))) {
+            throw new TypeError(`A competência ${periods.find((period) => dateFields.some((field) => entry[field]
+              && entry[field] >= period.periodStart && entry[field] <= period.periodEnd)).periodStart.slice(0, 7)} está fechada.`);
+          }
+        });
+      });
+
+      const previousWallets = new Map((previousSnapshot.financialWallets || []).map((entry) => [entry.id, entry]));
+      const nextWallets = new Map((snapshot.financialWallets || []).map((entry) => [entry.id, entry]));
+      const changedWallets = [];
+      previousWallets.forEach((entry, id) => {
+        if (isChanged(entry, nextWallets.get(id))) changedWallets.push(entry, nextWallets.get(id));
+      });
+      nextWallets.forEach((entry, id) => {
+        if (!previousWallets.has(id)) changedWallets.push(entry);
+      });
+      changedWallets.filter(Boolean).forEach((wallet) => {
+        if (closedPeriods.some((period) => period.company === wallet.company
+          && wallet.openingDate && period.periodEnd >= wallet.openingDate)) {
+          throw new TypeError("A carteira afeta competência fechada; reabra o período antes de alterá-la.");
+        }
+      });
+    }
+
     function validateSnapshot(snapshot) {
       const idsByStore = new Map();
       STORE_NAMES.forEach((storeName) => {
@@ -501,8 +669,14 @@
       const clients = byId("clients");
       const catalog = byId("catalogItems");
       const orders = byId("orders");
+      const wallets = byId("financialWallets");
+      const transfers = byId("financialTransfers");
       const declarations = byId("financialDeclarations");
       const receivables = byId("receivables");
+      const payables = byId("accountsPayable");
+      const recurrences = byId("payableRecurrences");
+      const payablePayments = byId("payablePayments");
+      const reversedPayments = new Set();
       const roles = byId("roles");
       const assertClient = (clientId, company, parentLabel) => {
         if (!clientId) return;
@@ -559,11 +733,166 @@
         }
       });
 
+      const transferFeeIds = new Set();
       (snapshot.financialTransactions || []).forEach((transaction) => {
         assertClient(transaction.clientId, transaction.company, `Movimentação "${transaction.id}"`);
         const order = assertOrder(transaction.serviceOrderId, transaction.company, `Movimentação "${transaction.id}"`);
         if (order && transaction.clientId && order.clientId && transaction.clientId !== order.clientId) {
           throw new TypeError(`Movimentação "${transaction.id}" está vinculada a clientes inconsistentes.`);
+        }
+        if (transaction.walletId) {
+          const wallet = wallets.get(transaction.walletId);
+          if (!wallet || wallet.company !== transaction.company || wallet.currency !== transaction.currency) {
+            throw new TypeError(`Movimentação "${transaction.id}" referencia carteira incompatível.`);
+          }
+        }
+        if (transaction.financialTransferId) {
+          const transfer = transfers.get(transaction.financialTransferId);
+          if (!transfer || transfer.transferType !== "transfer"
+            || transfer.company !== transaction.company
+            || transaction.kind !== "despesa"
+            || transaction.walletId !== transfer.sourceWalletId
+            || transaction.currency !== transfer.sourceCurrency
+            || Math.round(Number(transaction.amount) * 100) !== Math.round(Number(transfer.feeAmount) * 100)
+            || transaction.date !== transfer.transferDate
+            || Number(transfer.feeAmount) <= 0
+            || transferFeeIds.has(transfer.id)) {
+            throw new TypeError(`Tarifa financeira "${transaction.id}" não corresponde à transferência vinculada.`);
+          }
+          transferFeeIds.add(transfer.id);
+        }
+        if (transaction.payablePaymentId) {
+          const payment = payablePayments.get(transaction.payablePaymentId);
+          const expected = payment && (transaction.payableFee === true ? payment.fee : payment.walletAmount);
+          if (!payment || payment.company !== transaction.company || payment.walletId !== transaction.walletId
+            || payment.walletCurrency !== transaction.currency || transaction.kind !== "despesa"
+            || transaction.date !== payment.paymentDate || Number(expected) <= 0
+            || (transaction.fxSnapshotRate || null) !== (payment.fxSnapshotRate || null)
+            || (transaction.fxSnapshotEffectiveAt || "") !== (payment.fxSnapshotEffectiveAt || "")
+            || Math.round(Number(transaction.amount) * 100) !== Math.round(Number(expected) * 100)) {
+            throw new TypeError(`Movimentação "${transaction.id}" não corresponde ao pagamento vinculado.`);
+          }
+        }
+        if (transaction.payableReversalOf) {
+          const payment = payablePayments.get(transaction.payableReversalOf);
+          if (!payment || transaction.payablePaymentId || transaction.financialTransferId
+            || transaction.kind !== "receita" || transaction.company !== payment.company
+            || transaction.walletId !== payment.walletId || transaction.currency !== payment.walletCurrency
+            || Math.round(Number(transaction.amount) * 100) !== Math.round(Number(payment.walletAmount) * 100)
+            || (transaction.fxSnapshotRate || null) !== (payment.fxSnapshotRate || null)
+            || (transaction.fxSnapshotEffectiveAt || "") !== (payment.fxSnapshotEffectiveAt || "")
+            || transaction.date < payment.paymentDate || !String(transaction.payableReversedByName || "").trim()
+            || String(transaction.payableReversalReason || "").trim().length < 10
+            || String(transaction.payableReversalReason || "").trim().length > 500
+            || reversedPayments.has(payment.id)) {
+            throw new TypeError(`Estorno "${transaction.id}" não corresponde ao pagamento vinculado.`);
+          }
+          assertDemoId(transaction.payableReversalRequestId, "financialTransactions.payableReversalRequestId");
+          global.AceguaAccountsPayableRules.status(payables.get(payment.payableId), "0", transaction.date);
+          reversedPayments.add(payment.id);
+        }
+      });
+
+      const reversalSources = new Set();
+      (snapshot.financialTransfers || []).forEach((transfer) => {
+        const sourceWallet = wallets.get(transfer.sourceWalletId);
+        const destinationWallet = wallets.get(transfer.destinationWalletId);
+        const sourceCents = Math.round(Number(transfer.sourceAmount) * 100);
+        const destinationCents = Math.round(Number(transfer.destinationAmount) * 100);
+        const feeCents = Math.round(Number(transfer.feeAmount || 0) * 100);
+        const hasCentPrecision = (amount) => Number.isFinite(Number(amount))
+          && Math.abs(Math.round(Number(amount) * 100) - Number(amount) * 100) < 0.000001;
+        if (!sourceWallet || !destinationWallet
+          || sourceWallet.company !== transfer.company
+          || destinationWallet.company !== transfer.company
+          || sourceWallet.currency !== transfer.sourceCurrency
+          || destinationWallet.currency !== transfer.destinationCurrency
+          || sourceWallet.id === destinationWallet.id) {
+          throw new TypeError(`Transferência "${transfer.id}" referencia carteiras incompatíveis.`);
+        }
+        if (sourceCents <= 0 || destinationCents <= 0
+          || !hasCentPrecision(transfer.sourceAmount)
+          || !hasCentPrecision(transfer.destinationAmount)
+          || feeCents < 0
+          || !hasCentPrecision(transfer.feeAmount || 0)
+          || !/^\d{4}-\d{2}-\d{2}$/.test(transfer.transferDate || "")
+          || !["completed", "reversed"].includes(transfer.status)
+          || !["transfer", "reversal"].includes(transfer.transferType)
+          || typeof transfer.requestId !== "string"
+          || !transfer.requestId.trim()) {
+          throw new TypeError(`Transferência "${transfer.id}" contém valores ou estado inválidos.`);
+        }
+        if (transfer.fxRateOverridden
+          ? String(transfer.fxOverrideReason || "").trim().length < 10
+            || String(transfer.fxOverrideReason || "").length > 500
+          : Boolean(transfer.fxOverrideReason)) {
+          throw new TypeError(`Transferência "${transfer.id}" contém uma justificativa cambial inválida.`);
+        }
+        if (transfer.sourceCurrency === transfer.destinationCurrency) {
+          if (transfer.transferType === "transfer" && sourceCents !== destinationCents
+            || transfer.fxSnapshotRate !== null && transfer.fxSnapshotRate !== undefined
+            || transfer.fxSnapshotEffectiveAt
+            || transfer.fxRateOverridden) {
+            throw new TypeError(`Transferência "${transfer.id}" contém câmbio incompatível com as moedas.`);
+          }
+        } else {
+          const rate = Number(transfer.fxSnapshotRate);
+          if (!Number.isFinite(rate) || rate <= 0
+            || !/^\d{4}-\d{2}-\d{2}$/.test(transfer.fxSnapshotEffectiveAt || "")) {
+            throw new TypeError(`Transferência "${transfer.id}" não contém snapshot cambial válido.`);
+          }
+          if (transfer.transferType === "transfer") {
+            const expectedCents = transfer.sourceCurrency === "BRL"
+              ? Math.round(sourceCents * rate)
+              : Math.round(sourceCents / rate);
+            if (expectedCents !== destinationCents) {
+              throw new TypeError(`Transferência "${transfer.id}" não corresponde à cotação registrada.`);
+            }
+          }
+        }
+
+        if (transfer.transferType === "transfer") {
+          if (transfer.reversalOf) {
+            throw new TypeError(`Transferência original "${transfer.id}" não pode apontar para outro estorno.`);
+          }
+          if (transfer.status === "reversed" && (!transfer.reversalId
+            || String(transfer.reversalReason || "").trim().length < 10
+            || String(transfer.reversalReason || "").length > 500)) {
+            throw new TypeError(`Transferência "${transfer.id}" foi estornada sem trilha de auditoria.`);
+          }
+          if (transfer.status === "completed" && transfer.reversalId) {
+            throw new TypeError(`Transferência "${transfer.id}" contém um estorno sem atualizar seu estado.`);
+          }
+        } else {
+          const original = transfers.get(transfer.reversalOf);
+          if (!original || original.transferType !== "transfer"
+            || original.status !== "reversed"
+            || original.reversalId !== transfer.id
+            || original.company !== transfer.company
+            || transfer.sourceWalletId !== original.destinationWalletId
+            || transfer.destinationWalletId !== original.sourceWalletId
+            || transfer.sourceCurrency !== original.destinationCurrency
+            || transfer.destinationCurrency !== original.sourceCurrency
+            || sourceCents !== Math.round(Number(original.destinationAmount) * 100)
+            || destinationCents !== Math.round(Number(original.sourceAmount) * 100)
+            || feeCents !== 0
+            || transfer.reversalReason !== original.reversalReason) {
+            throw new TypeError(`Estorno "${transfer.id}" não corresponde à transferência original.`);
+          }
+          if (reversalSources.has(transfer.reversalOf)) {
+            throw new TypeError(`A transferência "${transfer.reversalOf}" possui estornos duplicados.`);
+          }
+          reversalSources.add(transfer.reversalOf);
+        }
+      });
+      (snapshot.financialTransfers || []).forEach((transfer) => {
+        if (transfer.transferType === "transfer" && transfer.status === "reversed"
+          && !reversalSources.has(transfer.id)) {
+          throw new TypeError(`A transferência "${transfer.id}" não possui registro de estorno correspondente.`);
+        }
+        if (transfer.transferType === "transfer"
+          && (Number(transfer.feeAmount) > 0) !== transferFeeIds.has(transfer.id)) {
+          throw new TypeError(`A tarifa da transferência "${transfer.id}" não está registrada separadamente.`);
         }
       });
 
@@ -594,11 +923,124 @@
         if (receivable.company !== payment.company) {
           throw new TypeError(`Pagamento "${payment.id}" e recebível pertencem a empresas diferentes.`);
         }
+        if (payment.walletId) {
+          const wallet = wallets.get(payment.walletId);
+          if (!wallet || wallet.company !== payment.company || wallet.currency !== "BRL") {
+            throw new TypeError(`Pagamento "${payment.id}" referencia carteira incompatível.`);
+          }
+        }
         if (payment.requestId) assertDemoId(payment.requestId, "receivablePayments.requestId");
+      });
+
+      const payableTotals = new Map();
+      (snapshot.payableRecurrences || []).forEach((recurrence) => {
+        assertClient(recurrence.supplierId, recurrence.company, `Recorrência "${recurrence.id}"`);
+        if (!["weekly", "monthly", "yearly"].includes(recurrence.frequency)
+          || !["active", "paused", "cancelled"].includes(recurrence.status)
+          || !Number.isSafeInteger(recurrence.nextIndex) || recurrence.nextIndex < 1
+          || recurrence.nextIndex > 12000 || !String(recurrence.createdByName || "").trim()
+          || !Array.isArray(recurrence.history)) {
+          throw new TypeError(`Recorrência "${recurrence.id}" é inválida.`);
+        }
+        const rules = global.AceguaAccountsPayableRules;
+        rules.status({ ...recurrence, dueDate: recurrence.startDate, cancelled: false }, "0", recurrence.startDate);
+        if (recurrence.endDate) {
+          rules.status({ ...recurrence, dueDate: recurrence.endDate, cancelled: false }, "0", recurrence.endDate);
+          if (recurrence.endDate < recurrence.startDate) throw new TypeError("Fim da recorrência anterior ao início.");
+        }
+        if (!String(recurrence.description || "").trim() || !String(recurrence.category || "").trim()
+          || !["BRL", "UYU"].includes(recurrence.currency)) throw new TypeError(`Recorrência "${recurrence.id}" é inválida.`);
+      });
+      (snapshot.accountsPayable || []).forEach((account) => {
+        assertClient(account.supplierId, account.company, `Conta a pagar "${account.id}"`);
+        if (!String(account.description || "").trim() || !String(account.category || "").trim()
+          || !["BRL", "UYU"].includes(account.currency) || !Number.isFinite(Number(account.amount))
+          || Number(account.amount) <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(account.dueDate || "")
+          || typeof account.cancelled !== "boolean") {
+          throw new TypeError(`Conta a pagar "${account.id}" é inválida.`);
+        }
+        if (!global.AceguaAccountsPayableRules) throw new Error("As regras de contas a pagar não foram carregadas.");
+        global.AceguaAccountsPayableRules.status(account, "0", account.dueDate);
+        if (account.recurrenceId) {
+          const recurrence = recurrences.get(account.recurrenceId);
+          if (!recurrence || recurrence.company !== account.company || !Number.isSafeInteger(account.recurrenceIndex)
+            || account.recurrenceIndex < 0 || account.recurrenceIndex >= recurrence.nextIndex
+            || account.recurrenceDate !== global.AceguaAccountsPayableRules.occurrenceDate(recurrence.startDate, recurrence.frequency, account.recurrenceIndex)) {
+            throw new TypeError(`Conta "${account.id}" referencia uma recorrência inválida.`);
+          }
+        }
+      });
+      (snapshot.payablePayments || []).forEach((payment) => {
+        const account = payables.get(payment.payableId);
+        const wallet = wallets.get(payment.walletId);
+        const postings = (snapshot.financialTransactions || [])
+          .filter((entry) => entry.payablePaymentId === payment.id);
+        if (!account || !wallet || account.company !== payment.company || wallet.company !== payment.company
+          || wallet.currency !== payment.walletCurrency || Number(payment.principal) <= 0
+          || postings.filter((entry) => entry.payableFee !== true).length !== 1
+          || postings.filter((entry) => entry.payableFee === true).length !== (Number(payment.fee) > 0 ? 1 : 0)) {
+          throw new TypeError(`Pagamento "${payment.id}" é incompatível com a conta, carteira ou movimentações.`);
+        }
+        assertDemoId(payment.requestId, "payablePayments.requestId");
+        global.AceguaAccountsPayableRules.status(account, "0", payment.paymentDate);
+        const quote = global.AceguaAccountsPayableRules.paymentQuote({
+          accountCurrency: account.currency, walletCurrency: wallet.currency,
+          balance: String(account.amount), principal: payment.principal,
+          interest: payment.interest, discount: payment.discount, fee: payment.fee,
+          rate: account.currency !== wallet.currency ? String(payment.fxSnapshotRate) : null,
+          conversionReason: payment.conversionReason,
+        });
+        if (quote.walletAmount !== payment.walletAmount || quote.fee !== payment.fee
+          || !payment.paymentMethod || !payment.createdByName
+          || (wallet.currency === "UYU" && (!Number.isFinite(Number(payment.fxSnapshotRate))
+            || Number(payment.fxSnapshotRate) <= 0))
+          || (payment.fxSnapshotRate && (!payment.fxSnapshotEffectiveAt
+            || payment.fxSnapshotEffectiveAt > payment.paymentDate))) {
+          throw new TypeError(`Pagamento "${payment.id}" contém valores ou snapshot cambial inválidos.`);
+        }
+        if (!reversedPayments.has(payment.id)) {
+          payableTotals.set(account.id, (payableTotals.get(account.id) || 0) + Math.round(Number(payment.principal) * 100));
+        }
+      });
+      (snapshot.accountsPayable || []).forEach((account) => {
+        if ((payableTotals.get(account.id) || 0) > Math.round(Number(account.amount) * 100)) {
+          throw new TypeError(`Pagamentos excedem o saldo da conta "${account.id}".`);
+        }
       });
 
       (snapshot.completionOverrides || []).forEach((entry) => {
         assertOrder(entry.serviceOrderId, entry.company, `Exceção de conclusão "${entry.id}"`);
+      });
+
+      const reconciliationKeys = new Set();
+      (snapshot.financialReconciliations || []).forEach((entry) => {
+        const wallet = wallets.get(entry.walletId);
+        const key = `${entry.walletId}|${entry.periodStart}|${entry.periodEnd}`;
+        if (!entry.id || !COMPANIES.has(entry.company) || !wallet || wallet.company !== entry.company
+          || !/^\d{4}-\d{2}-\d{2}$/.test(entry.periodStart || "")
+          || !/^\d{4}-\d{2}-\d{2}$/.test(entry.periodEnd || "")
+          || entry.periodStart > entry.periodEnd || !["open", "reconciled"].includes(entry.status)
+          || !Array.isArray(entry.matchedMovementIds) || !Array.isArray(entry.history)
+          || !Number.isFinite(Number(entry.statementOpening))
+          || !Number.isFinite(Number(entry.statementClosing))
+          || reconciliationKeys.has(key)) {
+          throw new TypeError(`Conciliação financeira "${entry.id}" inválida.`);
+        }
+        reconciliationKeys.add(key);
+      });
+
+      const closureKeys = new Set();
+      (snapshot.financialPeriodClosures || []).forEach((entry) => {
+        const key = `${entry.company}|${entry.periodStart}`;
+        if (!entry.id || !COMPANIES.has(entry.company)
+          || !/^\d{4}-\d{2}-01$/.test(entry.periodStart || "")
+          || !/^\d{4}-\d{2}-\d{2}$/.test(entry.periodEnd || "")
+          || !["closed", "reopened"].includes(entry.status)
+          || !entry.snapshot || typeof entry.snapshot !== "object" || Array.isArray(entry.snapshot)
+          || !Array.isArray(entry.history) || closureKeys.has(key)) {
+          throw new TypeError(`Fechamento financeiro "${entry.id}" inválido ou duplicado.`);
+        }
+        closureKeys.add(key);
       });
 
       (snapshot.userProfiles || []).forEach((profile) => {
@@ -792,6 +1234,345 @@
       });
     }
 
+    async function createPayableRecurrence(input, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope || !scope.has(input.company)) throw new TypeError("Recorrência fora do escopo de empresa atual.");
+      assertDemoId(input.id, "payableRecurrences.id");
+      assertDemoId(input.firstAccountId, "accountsPayable.id");
+      if (!String(input.createdByName || "").trim()) throw new TypeError("Informe o responsável pela recorrência.");
+      global.AceguaAccountsPayableRules.status({ amount: input.amount, dueDate: input.startDate, cancelled: false }, "0", input.issueDate);
+      return writeSnapshot("criação de recorrência", ["payableRecurrences", "accountsPayable"], (snapshot) => {
+        if (snapshot.payableRecurrences.some((entry) => entry.id === input.id)
+          || snapshot.accountsPayable.some((entry) => entry.id === input.firstAccountId)) {
+          throw new TypeError("Recorrência ou primeira ocorrência já cadastrada.");
+        }
+        const recurrence = {
+          id: input.id, company: input.company, description: String(input.description || "").trim(),
+          category: String(input.category || "").trim(), supplierId: input.supplierId || null,
+          currency: input.currency, amount: input.amount, documentNumber: String(input.documentNumber || "").trim(),
+          notes: String(input.notes || "").trim(), frequency: input.frequency, startDate: input.startDate,
+          endDate: input.endDate || "", status: "active", nextIndex: 1,
+          createdByName: String(input.createdByName).trim(), createdAt: new Date().toISOString(), history: [],
+        };
+        snapshot.payableRecurrences.push(recurrence);
+        snapshot.accountsPayable.push({
+          id: input.firstAccountId, company: recurrence.company, description: recurrence.description,
+          category: recurrence.category, supplierId: recurrence.supplierId, currency: recurrence.currency,
+          amount: recurrence.amount, issueDate: input.issueDate, dueDate: recurrence.startDate,
+          documentNumber: recurrence.documentNumber, notes: recurrence.notes, cancelled: false,
+          recurrenceId: recurrence.id, recurrenceIndex: 0, recurrenceDate: recurrence.startDate,
+          createdByName: recurrence.createdByName, createdAt: recurrence.createdAt,
+        });
+        return { recurrenceId: recurrence.id, accountId: input.firstAccountId };
+      });
+    }
+
+    async function generatePayableOccurrences(input, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope || !scope.has(input.company)) throw new TypeError("Recorrência fora do escopo de empresa atual.");
+      if (!String(input.createdByName || "").trim()) throw new TypeError("Informe o responsável pela geração.");
+      return writeSnapshot("geração de recorrência", ["payableRecurrences", "accountsPayable"], (snapshot) => {
+        const recurrence = snapshot.payableRecurrences.find((entry) => entry.id === input.recurrenceId && entry.company === input.company);
+        if (!recurrence) throw new TypeError("Recorrência não encontrada na empresa informada.");
+        if (recurrence.status !== "active") throw new TypeError("A recorrência não está ativa.");
+        const rules = global.AceguaAccountsPayableRules;
+        rules.status({ ...recurrence, dueDate: input.throughDate, cancelled: false }, "0", input.throughDate);
+        if (recurrence.nextIndex >= 12000) throw new RangeError("Limite de ocorrências da recorrência atingido.");
+        const accounts = [];
+        let next = recurrence.nextIndex;
+        while (next < 12000) {
+          const date = rules.occurrenceDate(recurrence.startDate, recurrence.frequency, next);
+          if (date > input.throughDate || recurrence.endDate && date > recurrence.endDate) break;
+          if (accounts.length >= 500) throw new RangeError("Gere no máximo 500 ocorrências por vez.");
+          accounts.push({
+            id: generateId("payable"), company: recurrence.company, description: recurrence.description,
+            category: recurrence.category, supplierId: recurrence.supplierId, currency: recurrence.currency,
+            amount: recurrence.amount, issueDate: date, dueDate: date, documentNumber: recurrence.documentNumber,
+            notes: recurrence.notes, cancelled: false, recurrenceId: recurrence.id, recurrenceIndex: next,
+            recurrenceDate: date, createdByName: String(input.createdByName).trim(), createdAt: new Date().toISOString(),
+          });
+          next += 1;
+        }
+        if (!accounts.length) return { [NO_WRITE]: true, value: { count: 0 } };
+        snapshot.accountsPayable.push(...accounts);
+        recurrence.nextIndex = next;
+        return { count: accounts.length };
+      });
+    }
+
+    async function setPayableRecurrenceStatus(input, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope || !scope.has(input.company)) throw new TypeError("Recorrência fora do escopo de empresa atual.");
+      if (!["active", "paused", "cancelled"].includes(input.status) || !String(input.createdByName || "").trim()) {
+        throw new TypeError("Informe situação e responsável válidos.");
+      }
+      const reason = String(input.reason || "").trim();
+      if (reason.length < 10 || reason.length > 500) throw new TypeError("Informe justificativa de 10 a 500 caracteres.");
+      return writeSnapshot("situação de recorrência", ["payableRecurrences"], (snapshot) => {
+        const recurrence = snapshot.payableRecurrences.find((entry) => entry.id === input.recurrenceId && entry.company === input.company);
+        if (!recurrence) throw new TypeError("Recorrência não encontrada na empresa informada.");
+        if (recurrence.status === "cancelled" || recurrence.status === input.status) throw new TypeError("Mudança de situação inválida.");
+        if (recurrence.status !== input.expectedStatus) throw new TypeError("A situação da recorrência mudou. Recarregue.");
+        recurrence.history.push({ from: recurrence.status, to: input.status, reason,
+          by: String(input.createdByName).trim(), at: new Date().toISOString() });
+        recurrence.status = input.status;
+        return { status: recurrence.status };
+      });
+    }
+
+    async function editPayableRecurrenceOccurrences(input, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope || !scope.has(input.company)) throw new TypeError("Recorrência fora do escopo de empresa atual.");
+      const description = String(input.description || "").trim();
+      const category = String(input.category || "").trim();
+      const documentNumber = String(input.documentNumber || "").trim();
+      const notes = String(input.notes || "").trim();
+      const actor = String(input.createdByName || "").trim();
+      if (!["next", "future"].includes(input.scope) || !description || description.length > 200
+        || !category || category.length > 100 || documentNumber.length > 100 || notes.length > 500 || !actor) {
+        throw new TypeError("Informe dados válidos para editar ocorrências futuras.");
+      }
+      global.AceguaAccountsPayableRules.status(
+        { amount: input.amount, dueDate: input.todayDate, cancelled: false }, "0", input.todayDate,
+      );
+      return writeSnapshot("edição de ocorrências futuras", ["payableRecurrences", "accountsPayable"], (snapshot) => {
+        const recurrence = snapshot.payableRecurrences.find((entry) =>
+          entry.id === input.recurrenceId && entry.company === input.company);
+        if (!recurrence || recurrence.status === "cancelled") {
+          throw new TypeError("Recorrência indisponível para edição.");
+        }
+        if (input.supplierId && !snapshot.clients.some((client) => client.id === input.supplierId)) {
+          throw new TypeError("Fornecedor não encontrado.");
+        }
+        const reversedPayments = new Set(snapshot.financialTransactions
+          .filter((entry) => entry.payableReversalOf).map((entry) => entry.payableReversalOf));
+        const paidByPayable = new Map();
+        snapshot.payablePayments.forEach((payment) => {
+          if (!reversedPayments.has(payment.id)) {
+            paidByPayable.set(payment.payableId, (paidByPayable.get(payment.payableId) || 0)
+              + Math.round(Number(payment.principal) * 100));
+          }
+        });
+        const eligible = snapshot.accountsPayable
+          .filter((account) => account.recurrenceId === recurrence.id && account.company === input.company
+            && global.AceguaAccountsPayableRules.status(
+              account, ((paidByPayable.get(account.id) || 0) / 100).toFixed(2), input.todayDate,
+            ) === "pending")
+          .sort((left, right) => left.recurrenceIndex - right.recurrenceIndex);
+        const targets = input.scope === "next" ? eligible.slice(0, 1) : eligible;
+        if (!targets.length) throw new TypeError("Nenhuma ocorrência futura pendente pode ser editada.");
+        const fields = ["description", "category", "amount", "supplierId", "documentNumber", "notes"];
+        const snapshotFields = (account) => Object.fromEntries(fields.map((field) => [
+          field, account[field] == null ? null : account[field],
+        ]));
+        const before = targets.map((account) => ({ id: account.id, ...snapshotFields(account) }));
+        targets.forEach((account) => Object.assign(account, {
+          description, category, amount: input.amount, supplierId: input.supplierId || null,
+          documentNumber, notes,
+        }));
+        recurrence.history = Array.isArray(recurrence.history) ? recurrence.history : [];
+        recurrence.history.push({
+          action: "occurrences_edited", scope: input.scope, count: targets.length,
+          by: actor, at: new Date().toISOString(), before,
+          after: targets.map((account) => ({ id: account.id, ...snapshotFields(account) })),
+        });
+        return { updated: targets.length };
+      });
+    }
+
+    async function recordPayablePayment(input, options = {}) {
+      const rules = global.AceguaAccountsPayableRules;
+      if (!rules) throw new Error("As regras de contas a pagar não foram carregadas.");
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope || !scope.has(input.company)) {
+        throw new TypeError("Pagamento fora do escopo de empresa atual.");
+      }
+      assertDemoId(input.requestId, "payablePayments.requestId");
+      const signature = JSON.stringify([
+        input.company, input.payableId, input.walletId, input.principal, input.interest,
+        input.discount, input.fee, input.paymentDate, input.paymentMethod, input.notes, input.conversionReason,
+      ]);
+      return writeSnapshot("pagamento de conta a pagar", ["payablePayments", "financialTransactions"], (snapshot) => {
+        const existing = snapshot.payablePayments.find((entry) => entry.requestId === input.requestId);
+        if (existing) {
+          if (existing.requestSignature !== signature) throw new TypeError("Solicitação já utilizada com outros dados.");
+          return { [NO_WRITE]: true, value: { id: existing.id, existing: true } };
+        }
+        const account = snapshot.accountsPayable.find((entry) => entry.id === input.payableId);
+        const wallet = snapshot.financialWallets.find((entry) => entry.id === input.walletId);
+        if (!account || !wallet || account.company !== input.company || wallet.company !== input.company
+          || account.cancelled || wallet.status !== "active"
+          || !/^\d{4}-\d{2}-\d{2}$/.test(input.paymentDate || "")
+          || wallet.openingDate > input.paymentDate || !String(input.paymentMethod || "").trim()
+          || !String(input.createdByName || "").trim()) {
+          throw new TypeError("Conta, carteira, data ou forma de pagamento inválida.");
+        }
+        rules.status(account, "0", input.paymentDate);
+        const reversedIds = new Set(snapshot.financialTransactions
+          .filter((entry) => entry.payableReversalOf).map((entry) => entry.payableReversalOf));
+        const paidCents = snapshot.payablePayments.filter((entry) => entry.payableId === account.id && !reversedIds.has(entry.id))
+          .reduce((sum, entry) => sum + Math.round(Number(entry.principal) * 100), 0);
+        const balanceCents = Math.round(Number(account.amount) * 100) - paidCents;
+        const needsRate = account.currency !== wallet.currency || wallet.currency === "UYU";
+        const rate = needsRate ? snapshot.financialExchangeRates
+          .filter((entry) => entry.company === account.company && entry.effectiveAt <= input.paymentDate)
+          .sort((a, b) => b.effectiveAt.localeCompare(a.effectiveAt)
+            || String(b.createdAt || "").localeCompare(String(a.createdAt || "")))[0] : null;
+        if (needsRate && !rate) throw new TypeError("Não há cotação vigente para o pagamento.");
+        const quote = rules.paymentQuote({
+          accountCurrency: account.currency,
+          walletCurrency: wallet.currency,
+          balance: (balanceCents / 100).toFixed(2),
+          principal: input.principal,
+          interest: input.interest,
+          discount: input.discount,
+          fee: input.fee,
+          rate: account.currency !== wallet.currency ? String(rate.rate) : null,
+          conversionReason: input.conversionReason,
+        });
+        const transactionCents = snapshot.financialTransactions
+          .filter((entry) => entry.walletId === wallet.id && entry.date >= wallet.openingDate)
+          .reduce((sum, entry) => sum + Math.round(Number(entry.amount) * 100) * (entry.kind === "receita" ? 1 : -1), 0);
+        const transferCents = snapshot.financialTransfers
+          .filter((entry) => entry.company === wallet.company && entry.transferDate >= wallet.openingDate
+            && ["completed", "reversed"].includes(entry.status))
+          .reduce((sum, entry) => sum + (entry.sourceWalletId === wallet.id ? -Math.round(Number(entry.sourceAmount) * 100) : 0)
+            + (entry.destinationWalletId === wallet.id ? Math.round(Number(entry.destinationAmount) * 100) : 0), 0);
+        const available = Math.round(Number(wallet.openingBalance) * 100) + transactionCents + transferCents;
+        if (available < Math.round(Number(quote.walletDebit) * 100)) throw new RangeError("Saldo insuficiente na carteira.");
+        const payment = {
+          id: generateId("payable-payment"), requestId: input.requestId, requestSignature: signature,
+          company: account.company, payableId: account.id, walletId: wallet.id, walletCurrency: wallet.currency,
+          principal: quote.principal, interest: input.interest, discount: input.discount, fee: quote.fee,
+          walletAmount: quote.walletAmount, paymentDate: input.paymentDate,
+          paymentMethod: String(input.paymentMethod).trim(), notes: String(input.notes || "").trim(),
+          conversionReason: String(input.conversionReason || "").trim(),
+          fxSnapshotRate: rate ? Number(rate.rate) : null, fxSnapshotEffectiveAt: rate ? rate.effectiveAt : "",
+          createdByName: String(input.createdByName || "").trim(), createdAt: new Date().toISOString(),
+        };
+        const posting = (amount, payableFee) => ({
+          id: generateId("payable-transaction"), kind: "despesa",
+          description: payableFee ? `Tarifa: ${account.description}` : account.description,
+          category: payableFee ? "Tarifa bancária ou de conversão" : account.category,
+          amount: Number(amount), company: account.company, date: input.paymentDate,
+          walletId: wallet.id, currency: wallet.currency, payablePaymentId: payment.id, payableFee,
+          fxSnapshotRate: rate ? Number(rate.rate) : null, fxSnapshotEffectiveAt: rate ? rate.effectiveAt : "",
+        });
+        snapshot.payablePayments.push(payment);
+        snapshot.financialTransactions.push(posting(quote.walletAmount, false));
+        if (Number(quote.fee) > 0) snapshot.financialTransactions.push(posting(quote.fee, true));
+        return { id: payment.id, existing: false };
+      });
+    }
+
+    async function updatePendingPayable(expected, changes, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!expected || !scope || !scope.has(expected.company)) throw new TypeError("Conta fora do escopo de empresa atual.");
+      if (!changes || !String(changes.updatedByName || "").trim()) throw new TypeError("Informe o responsável pela edição.");
+      if (String(changes.description || "").trim().length > 200 || String(changes.category || "").trim().length > 100
+        || String(changes.documentNumber || "").trim().length > 100 || String(changes.notes || "").trim().length > 500) {
+        throw new TypeError("Os dados da conta excedem os limites permitidos.");
+      }
+      return writeSnapshot("edição de conta a pagar", ["accountsPayable"], (snapshot) => {
+        const index = snapshot.accountsPayable.findIndex((entry) => entry.id === expected.id);
+        const account = snapshot.accountsPayable[index];
+        if (!account || JSON.stringify(account) !== JSON.stringify(expected)) {
+          throw new TypeError("A conta foi alterada. Recarregue antes de editar.");
+        }
+        if (account.cancelled || snapshot.payablePayments.some((entry) => entry.payableId === account.id)) {
+          throw new TypeError("Somente contas sem pagamentos e não canceladas podem ser editadas.");
+        }
+        const updated = {
+          ...account,
+          description: String(changes.description || "").trim(),
+          category: String(changes.category || "").trim(),
+          supplierId: changes.supplierId || null,
+          currency: changes.currency,
+          amount: changes.amount,
+          issueDate: changes.issueDate,
+          dueDate: changes.dueDate,
+          documentNumber: String(changes.documentNumber || "").trim(),
+          notes: String(changes.notes || "").trim(),
+          updatedByName: String(changes.updatedByName).trim(),
+          updatedAt: new Date().toISOString(),
+        };
+        global.AceguaAccountsPayableRules.status(updated, "0", updated.issueDate);
+        snapshot.accountsPayable[index] = updated;
+        return updated;
+      });
+    }
+
+    async function cancelPayable(input, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope || !scope.has(input.company)) throw new TypeError("Conta fora do escopo de empresa atual.");
+      const reason = String(input.reason || "").trim();
+      if (reason.length < 10 || reason.length > 500 || !String(input.createdByName || "").trim()) {
+        throw new TypeError("O cancelamento exige responsável e justificativa de 10 a 500 caracteres.");
+      }
+      return writeSnapshot("cancelamento de conta a pagar", ["accountsPayable"], (snapshot) => {
+        const index = snapshot.accountsPayable.findIndex((entry) => entry.id === input.payableId);
+        const account = snapshot.accountsPayable[index];
+        if (!account || account.company !== input.company) throw new TypeError("Conta não encontrada na empresa informada.");
+        if (account.cancelled) throw new TypeError("A conta já foi cancelada.");
+        const reversed = new Set(snapshot.financialTransactions.filter((entry) => entry.payableReversalOf)
+          .map((entry) => entry.payableReversalOf));
+        const paid = snapshot.payablePayments.filter((entry) => entry.payableId === account.id && !reversed.has(entry.id))
+          .reduce((sum, entry) => sum + Math.round(Number(entry.principal) * 100), 0);
+        if (JSON.stringify(account) !== JSON.stringify(input.expectedAccount) || paid !== input.expectedPaidCents) {
+          throw new TypeError("A conta ou seus pagamentos foram alterados. Recarregue antes de cancelar.");
+        }
+        if (paid >= Math.round(Number(account.amount) * 100)) throw new TypeError("Não há saldo pendente para cancelar.");
+        snapshot.accountsPayable[index] = {
+          ...account, cancelled: true, cancellationReason: reason,
+          cancelledAmount: ((Math.round(Number(account.amount) * 100) - paid) / 100).toFixed(2),
+          cancelledByName: String(input.createdByName).trim(), cancelledAt: new Date().toISOString(),
+        };
+        return snapshot.accountsPayable[index];
+      });
+    }
+
+    async function reversePayablePayment(input, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope || !scope.has(input.company)) throw new TypeError("Estorno fora do escopo de empresa atual.");
+      assertDemoId(input.requestId, "financialTransactions.payableReversalRequestId");
+      const reason = String(input.reason || "").trim();
+      if (reason.length < 10 || reason.length > 500 || !String(input.createdByName || "").trim()) {
+        throw new TypeError("O estorno exige responsável e justificativa de 10 a 500 caracteres.");
+      }
+      return writeSnapshot("estorno de pagamento de conta a pagar", ["financialTransactions"], (snapshot) => {
+        const existing = snapshot.financialTransactions.find((entry) => entry.payableReversalRequestId === input.requestId);
+        if (existing) {
+          if (existing.company !== input.company || existing.payableReversalOf !== input.paymentId
+            || existing.date !== input.reversalDate || existing.payableReversalReason !== reason) {
+            throw new TypeError("Solicitação de estorno já utilizada com outros dados.");
+          }
+          return { [NO_WRITE]: true, value: { id: existing.id, existing: true } };
+        }
+        const payment = snapshot.payablePayments.find((entry) => entry.id === input.paymentId);
+        const account = payment && snapshot.accountsPayable.find((entry) => entry.id === payment.payableId);
+        if (!payment || !account || payment.company !== input.company || account.company !== input.company) {
+          throw new TypeError("Pagamento não encontrado na empresa informada.");
+        }
+        global.AceguaAccountsPayableRules.status(account, "0", input.reversalDate);
+        if (input.reversalDate < payment.paymentDate) throw new TypeError("A data do estorno não pode preceder o pagamento.");
+        if (snapshot.financialTransactions.some((entry) => entry.payableReversalOf === payment.id)) {
+          throw new TypeError("O pagamento já foi estornado.");
+        }
+        const reversal = {
+          id: generateId("payable-reversal"), kind: "receita",
+          description: `Estorno: ${account.description}`, category: account.category,
+          amount: Number(payment.walletAmount), company: payment.company, date: input.reversalDate,
+          walletId: payment.walletId, currency: payment.walletCurrency,
+          payableReversalOf: payment.id, payableReversalRequestId: input.requestId,
+          payableReversalReason: reason, payableReversedByName: String(input.createdByName).trim(),
+          payableReversedAt: new Date().toISOString(),
+          fxSnapshotRate: payment.fxSnapshotRate, fxSnapshotEffectiveAt: payment.fxSnapshotEffectiveAt,
+        };
+        snapshot.financialTransactions.push(reversal);
+        return { id: reversal.id, existing: false };
+      });
+    }
+
     async function submitPendingFinancialDeclaration(declaration, companyScope) {
       const scope = normalizeCompanyScope(companyScope);
       if (!scope || !declaration || !scope.has(declaration.company)) {
@@ -890,16 +1671,17 @@
       });
 
       return writeSnapshot("inicialização do seed", Array.from(targetStores), (snapshot) => {
-        validateSnapshot(snapshot);
         const versionEntry = snapshot.metadata.find((entry) => entry.key === "demoSeedVersion");
         const currentVersion = versionEntry ? Number(versionEntry.value) : 0;
         if (!Number.isInteger(currentVersion) || currentVersion < 0) {
           throw new TypeError("A versão de seed registrada na metadata é inválida.");
         }
         if (currentVersion > seedVersion) {
+          validateSnapshot(snapshot);
           throw new TypeError(`O seed versão ${seedVersion} não pode substituir a versão atual ${currentVersion}.`);
         }
         if (currentVersion === seedVersion) {
+          validateSnapshot(snapshot);
           return {
             [NO_WRITE]: true,
             value: {
@@ -963,6 +1745,35 @@
           inserted[storeName] = newRecords.length;
           registerSeedIds(storeName, records);
         });
+
+        const recordedTransferFees = new Set(
+          snapshot.financialTransactions
+            .filter((transaction) => transaction.financialTransferId)
+            .map((transaction) => transaction.financialTransferId),
+        );
+        const migratedTransferFees = snapshot.financialTransfers
+          .filter((transfer) => transfer.transferType === "transfer"
+            && Number(transfer.feeAmount) > 0
+            && !recordedTransferFees.has(transfer.id))
+          .map((transfer) => ({
+            id: `demo-transfer-fee-migrated-${transfer.id}`,
+            kind: "despesa",
+            description: `Tarifa da transferência ${transfer.id}`,
+            category: "Tarifa bancária ou de conversão",
+            amount: transfer.feeAmount,
+            company: transfer.company,
+            date: transfer.transferDate,
+            walletId: transfer.sourceWalletId,
+            currency: transfer.sourceCurrency,
+            fxSnapshotRate: transfer.fxSnapshotRate || null,
+            fxSnapshotEffectiveAt: transfer.fxSnapshotEffectiveAt || "",
+            financialTransferId: transfer.id,
+          }));
+        const existingTransactionIds = new Set(snapshot.financialTransactions.map((transaction) => transaction.id));
+        if (migratedTransferFees.some((transaction) => existingTransactionIds.has(transaction.id))) {
+          throw new TypeError("A atualização do seed encontrou um ID de tarifa já utilizado.");
+        }
+        snapshot.financialTransactions = [...snapshot.financialTransactions, ...migratedTransferFees];
 
         const now = new Date().toISOString();
         const seededAt = versionEntry && versionEntry.seededAt || seedMetadata.seededAt || now;
@@ -1044,6 +1855,14 @@
       saveOrders,
       deleteOrder,
       saveCollectionsAtomically,
+      recordPayablePayment,
+      createPayableRecurrence,
+      generatePayableOccurrences,
+      setPayableRecurrenceStatus,
+      editPayableRecurrenceOccurrences,
+      updatePendingPayable,
+      cancelPayable,
+      reversePayablePayment,
       submitPendingFinancialDeclaration,
       initializeSeed,
     });

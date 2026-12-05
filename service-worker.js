@@ -1,9 +1,12 @@
-const CACHE_NAME = "acegua-shell-v30";
+const CACHE_NAME = "acegua-shell-v45";
 const APP_SHELL_PATHS = [
   "./index.html",
   "./manifest.webmanifest",
   "./assets/styles/style.css",
   "./assets/scripts/app.js",
+  "./assets/scripts/accounts-payable-rules.js",
+  "./assets/scripts/financial-workflows.js",
+  "./assets/scripts/legacy-storage.js",
   "./assets/scripts/demo-indexeddb.js",
   "./assets/scripts/demo-seed.js",
   "./assets/scripts/supabase-config.js",

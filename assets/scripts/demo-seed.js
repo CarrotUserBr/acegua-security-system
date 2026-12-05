@@ -2,12 +2,13 @@
   "use strict";
 
   // Seed upgrades remain append-only; the provider tracks seeded IDs to preserve user edits and deletions.
-  const SEED_VERSION = 1;
+  const SEED_VERSION = 4;
+  const SEED_ID_VERSION = 1;
   const COMPANY_CENOURA = "cenoura_tech_solutions";
   const COMPANY_ACEGUA = "acegua_security";
 
   function makeId(entity, key) {
-    return `demo-seed-v${SEED_VERSION}-${entity}-${key}`;
+    return `demo-seed-v${SEED_ID_VERSION}-${entity}-${key}`;
   }
 
   function dateAtOffset(baseDate, offset) {
@@ -484,6 +485,7 @@
         requestId: makeId("request", key),
         receivableId: receivable.id,
         company: receivable.company,
+        walletId: makeId("wallet", receivable.company === COMPANY_CENOURA ? "cts-brl" : "acegua-brl"),
         amount,
         paymentDate: dateAtOffset(baseDate, dateOffset),
         paymentMethod: "Pix (DEMO)",
@@ -498,7 +500,90 @@
       makePayment("acegua-partial", aceguaReceivable, 500, -1),
     ];
 
+    const financialWallets = [
+      { key: "cts-brl", company: COMPANY_CENOURA, name: "Caixa principal (DEMO)", currency: "BRL", openingBalance: 1250 },
+      { key: "cts-brl-reserve", company: COMPANY_CENOURA, name: "Reserva em reais (DEMO)", currency: "BRL", openingBalance: 850 },
+      { key: "cts-uyu", company: COMPANY_CENOURA, name: "Carteira uruguaia (DEMO)", currency: "UYU", openingBalance: 4500 },
+      { key: "cts-uyu-reserve", company: COMPANY_CENOURA, name: "Reserva em pesos (DEMO)", currency: "UYU", openingBalance: 6200 },
+      { key: "acegua-brl", company: COMPANY_ACEGUA, name: "Conta operacional (DEMO)", currency: "BRL", openingBalance: 3200 },
+      { key: "acegua-brl-cash", company: COMPANY_ACEGUA, name: "Caixa de atendimento (DEMO)", currency: "BRL", openingBalance: 780 },
+      { key: "acegua-uyu", company: COMPANY_ACEGUA, name: "Dinheiro em pesos (DEMO)", currency: "UYU", openingBalance: 7200 },
+      { key: "acegua-uyu-reserve", company: COMPANY_ACEGUA, name: "Reserva em pesos (DEMO)", currency: "UYU", openingBalance: 9500 },
+    ].map((wallet) => ({
+      id: makeId("wallet", wallet.key),
+      company: wallet.company,
+      name: wallet.name,
+      description: "Carteira fictícia do ambiente DEMO.",
+      kind: "Conta",
+      currency: wallet.currency,
+      icon: wallet.currency === "BRL" ? "R$" : "$U",
+      color: wallet.currency === "BRL" ? "#a40a10" : "#216e53",
+      openingBalance: wallet.openingBalance,
+      openingDate: dateAtOffset(baseDate, -30),
+      status: "active",
+      createdBy: null,
+      createdAt: timestampAtOffset(baseDate, -30),
+      updatedAt: timestampAtOffset(baseDate, -30),
+    }));
+
+    const financialExchangeRates = [COMPANY_CENOURA, COMPANY_ACEGUA].map((company, index) => ({
+      id: makeId("exchange-rate", index === 0 ? "cts" : "acegua"),
+      company,
+      sourceCurrency: "BRL",
+      targetCurrency: "UYU",
+      rate: index === 0 ? 7.42 : 7.5,
+      effectiveAt: dateAtOffset(baseDate, -30),
+      createdByName: "Financeiro DEMO",
+      createdBy: null,
+      createdAt: timestampAtOffset(baseDate, 0),
+    }));
+
+    function makeTransfer(key, company, sourceWalletKey, destinationWalletKey, sourceAmount, destinationAmount, feeAmount, dateOffset) {
+      const sourceWallet = financialWallets.find((wallet) => wallet.id === makeId("wallet", sourceWalletKey));
+      const destinationWallet = financialWallets.find((wallet) => wallet.id === makeId("wallet", destinationWalletKey));
+      const rate = sourceWallet.currency === destinationWallet.currency
+        ? null
+        : financialExchangeRates.find((entry) => entry.company === company);
+      return {
+        id: makeId("transfer", key),
+        requestId: makeId("transfer-request", key),
+        company,
+        transferType: "transfer",
+        sourceWalletId: sourceWallet.id,
+        destinationWalletId: destinationWallet.id,
+        sourceCurrency: sourceWallet.currency,
+        destinationCurrency: destinationWallet.currency,
+        sourceAmount,
+        destinationAmount,
+        feeAmount,
+        fxSnapshotRate: rate ? rate.rate : null,
+        fxSnapshotEffectiveAt: rate ? rate.effectiveAt : "",
+        fxRateOverridden: false,
+        fxOverrideReason: "",
+        transferDate: dateAtOffset(baseDate, dateOffset),
+        transferredAt: timestampAtOffset(baseDate, dateOffset),
+        description: `Transferência fictícia ${key}.`,
+        status: "completed",
+        reversalOf: "",
+        reversalId: "",
+        reversalReason: "",
+        reversedAt: "",
+        reversedByName: "",
+        createdByName: "Financeiro DEMO",
+        createdAt: timestampAtOffset(baseDate, dateOffset),
+      };
+    }
+
+    const financialTransfers = [
+      makeTransfer("cts-brl-between-accounts", COMPANY_CENOURA, "cts-brl", "cts-brl-reserve", 80, 80, 1.25, -15),
+      makeTransfer("cts-uyu-between-wallets", COMPANY_CENOURA, "cts-uyu", "cts-uyu-reserve", 300, 300, 0, -14),
+      makeTransfer("cts-brl-to-uyu", COMPANY_CENOURA, "cts-brl", "cts-uyu", 50, 371, 0, -13),
+      makeTransfer("cts-uyu-to-brl", COMPANY_CENOURA, "cts-uyu", "cts-brl", 371, 50, 0, -12),
+      makeTransfer("acegua-brl-between-accounts", COMPANY_ACEGUA, "acegua-brl", "acegua-brl-cash", 100, 100, 0.75, -11),
+    ];
+
     function makeTransaction(key, company, kind, description, category, amount, dateOffset, order) {
+      const rate = financialExchangeRates.find((entry) => entry.company === company);
       return {
         id: makeId("transaction", key),
         kind,
@@ -506,11 +591,32 @@
         category,
         amount,
         company,
+        walletId: makeId("wallet", company === COMPANY_CENOURA ? "cts-brl" : "acegua-brl"),
+        currency: "BRL",
+        fxSnapshotRate: rate.rate,
+        fxSnapshotEffectiveAt: rate.effectiveAt,
         date: dateAtOffset(baseDate, dateOffset),
         serviceOrderId: order ? order.id : "",
         clientId: order ? order.clientId : null,
       };
     }
+
+    const financialTransferFeeTransactions = financialTransfers
+      .filter((transfer) => transfer.feeAmount > 0)
+      .map((transfer) => ({
+        id: makeId("transfer-fee", transfer.id),
+        kind: "despesa",
+        description: `Tarifa da transferência ${transfer.id}`,
+        category: "Tarifa bancária ou de conversão",
+        amount: transfer.feeAmount,
+        company: transfer.company,
+        date: transfer.transferDate,
+        walletId: transfer.sourceWalletId,
+        currency: transfer.sourceCurrency,
+        fxSnapshotRate: transfer.fxSnapshotRate,
+        fxSnapshotEffectiveAt: transfer.fxSnapshotEffectiveAt,
+        financialTransferId: transfer.id,
+      }));
 
     const financialTransactions = [
       makeTransaction("cts-initial-receipt", COMPANY_CENOURA, "receita", "Recebimento inicial OS DEMO", "Serviço", 400, -18, ctsCompleted),
@@ -521,6 +627,7 @@
       makeTransaction("acegua-receivable-payment", COMPANY_ACEGUA, "receita", "Pagamento parcial OS DEMO", "Serviço", 500, -1, aceguaCompleted),
       makeTransaction("acegua-equipment-expense", COMPANY_ACEGUA, "despesa", "Equipamento aplicado na OS DEMO", "Equipamentos", 650, -19, aceguaCompleted),
       makeTransaction("acegua-outsourced-monitoring", COMPANY_ACEGUA, "despesa", "Serviço terceirizado DEMO", "Monitoramento", 190, -4, aceguaCompleted),
+      ...financialTransferFeeTransactions,
     ];
 
     const roles = [
@@ -663,6 +770,9 @@
         catalogItems,
         orders,
         financialTransactions,
+        financialWallets,
+        financialExchangeRates,
+        financialTransfers,
         financialDeclarations,
         receivables,
         receivablePayments,
