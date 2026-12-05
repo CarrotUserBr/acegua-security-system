@@ -80,7 +80,7 @@ const daysFromToday = (offset) => {
   const date = new Date();
   date.setHours(12, 0, 0, 0);
   date.setDate(date.getDate() + offset);
-  return date.toISOString().slice(0, 10);
+  return dateToIsoString(date);
 };
 
 const demoOrders = [
@@ -312,6 +312,8 @@ const elements = {
   financeWalletsEmpty: document.querySelector("#finance-wallets-empty"),
   financeCenouraWalletTotal: document.querySelector("#finance-cenoura-wallet-total"),
   financeAceguaWalletTotal: document.querySelector("#finance-acegua-wallet-total"),
+  financeCenouraSummaryWalletTotal: document.querySelector("#finance-cenoura-summary-wallet-total"),
+  financeAceguaSummaryWalletTotal: document.querySelector("#finance-acegua-summary-wallet-total"),
   newFinanceWallet: document.querySelector("#new-finance-wallet"),
   financeExchangeRateForm: document.querySelector("#finance-exchange-rate-form"),
   financeCurrentRate: document.querySelector("#finance-current-rate"),
@@ -365,6 +367,7 @@ const elements = {
 };
 
 let activeFilter = "todas";
+let agendaTodayOnly = false;
 let activeCatalogFilter = "todos";
 let activeCatalogStatus = "ativos";
 let activeCatalogCompany = COMPANY_ACEGUA_SECURITY;
@@ -571,10 +574,11 @@ function syncCompanySelectors() {
     select.value = allowedCompanies.includes(selectedCompany) ? selectedCompany : defaultCompany();
   });
 
-  elements.catalogCompanyFilter.innerHTML = allowedCompanies.map((company) =>
+  elements.catalogCompanyFilter.innerHTML = (allowedCompanies.length > 1 ? '<option value="all">Todas as empresas</option>' : "") + allowedCompanies.map((company) =>
     `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`
   ).join("");
-  activeCatalogCompany = allowedCompanies.includes(activeCatalogCompany) ? activeCatalogCompany : defaultCompany();
+  activeCatalogCompany = allowedCompanies.includes(activeCatalogCompany) || (activeCatalogCompany === "all" && allowedCompanies.length > 1)
+    ? activeCatalogCompany : defaultCompany();
   elements.catalogCompanyFilter.value = activeCatalogCompany;
 
   const selectedFilter = elements.financeCompanyFilter.value;
@@ -1676,7 +1680,11 @@ function addQuoteItemRow(item = {}) {
 function getVisibleOrders() {
   const query = elements.search.value.trim().toLocaleLowerCase("pt-BR");
   return orders.filter((order) => {
-    const matchesFilter = activeFilter === "orcamento"
+    const matchesFilter = activeFilter === "atrasadas"
+      ? isOverdueAppointment(order)
+      : activeFilter === "orcamento_pendente"
+        ? order.status === "orcamento" && !isConvertedQuote(order)
+        : activeFilter === "orcamento"
       ? order.status === "orcamento" || isApprovedQuote(order)
       : activeFilter === "todas"
         ? !isQuoteRecord(order)
@@ -1718,7 +1726,7 @@ function renderOrders() {
 
   elements.empty.hidden = visibleOrders.length > 0;
   elements.table.closest(".table-wrap").querySelector("table").hidden = visibleOrders.length === 0;
-  const recordType = activeFilter === "orcamento"
+  const recordType = ["orcamento", "orcamento_pendente"].includes(activeFilter)
     ? visibleOrders.length === 1 ? "orçamento" : "orçamentos"
     : visibleOrders.length === 1 ? "ordem" : "ordens";
   elements.summary.textContent = `Mostrando ${visibleOrders.length} ${recordType}`;
@@ -1729,15 +1737,25 @@ function renderOrders() {
   renderAgenda();
 }
 
+function isPendingAppointment(order) {
+  return ["andamento", "agendada"].includes(order.status) && !isQuoteRecord(order);
+}
+
+function isOverdueAppointment(order) {
+  return isPendingAppointment(order) && typeof order.date === "string"
+    && /^\d{4}-\d{2}-\d{2}$/.test(order.date) && order.date < todayDateValue();
+}
+
 function renderStats() {
-  const count = (status) => orders.filter((order) => order.status === status && !isConvertedQuote(order)).length;
-  const today = daysFromToday(0);
-  const activeOrders = orders.filter((order) => order.status !== "concluida" && order.status !== "orcamento" && !isConvertedQuote(order));
+  const count = (status) => orders.filter((order) => order.status === status
+    && (status === "orcamento" ? !isConvertedQuote(order) : !isQuoteRecord(order))).length;
+  const today = todayDateValue();
+  const activeOrders = orders.filter(isPendingAppointment);
   const activeCatalogItems = catalogItems.filter((item) => item.isActive);
   document.querySelector("#stat-progress").textContent = count("andamento");
   document.querySelector("#stat-scheduled").textContent = count("agendada");
   document.querySelector("#stat-quotes").textContent = count("orcamento");
-  elements.homeOverdueCount.textContent = activeOrders.filter((order) => order.date < today).length;
+  elements.homeOverdueCount.textContent = activeOrders.filter(isOverdueAppointment).length;
   elements.homeTodayCount.textContent = activeOrders.filter((order) => order.date === today).length;
   elements.homePendingCount.textContent = count("orcamento");
   document.querySelector("#stat-quotes").closest(".stat-card").classList.toggle("has-pending", count("orcamento") > 0);
@@ -1760,11 +1778,11 @@ function renderStats() {
 }
 
 function renderSchedule() {
-  const today = daysFromToday(0);
+  const today = todayDateValue();
   const activeOrders = orders
-    .filter((order) => order.status !== "concluida" && order.status !== "orcamento" && !isConvertedQuote(order))
+    .filter(isPendingAppointment)
     .sort((first, second) => first.date.localeCompare(second.date));
-  const overdue = activeOrders.filter((order) => order.date < today);
+  const overdue = activeOrders.filter(isOverdueAppointment);
   const todayOrders = activeOrders.filter((order) => order.date === today);
   const upcoming = activeOrders.filter((order) => order.date > today);
   const priorities = [
@@ -2135,6 +2153,12 @@ function renderWeatherForecast() {
 }
 
 function renderAgenda() {
+  if (agendaTodayOnly) agendaSelectedDate = todayDateValue();
+  const agendaPage = document.querySelector("#agenda");
+  agendaPage.classList.toggle("is-today-view", agendaTodayOnly);
+  document.querySelector("#agenda-today-view").hidden = !agendaTodayOnly;
+  agendaPage.querySelector(".agenda-calendar-panel").hidden = agendaTodayOnly;
+  agendaPage.querySelector(".agenda-weather-panel").hidden = agendaTodayOnly;
   const year = agendaMonth.getFullYear();
   const month = agendaMonth.getMonth();
   const firstOfMonth = new Date(year, month, 1);
@@ -2165,7 +2189,7 @@ function renderAgenda() {
     const dateString = dateToIsoString(date);
     const dayOrders = eventsByDate.get(dateString) || [];
     const isOutsideMonth = date.getMonth() !== month;
-    const isToday = dateString === daysFromToday(0);
+    const isToday = dateString === todayDateValue();
     const isSelected = dateString === agendaSelectedDate;
     const cellClasses = [
       "agenda-day",
@@ -2200,7 +2224,8 @@ function renderAgenda() {
     month: "long",
     year: "numeric",
   });
-  const selectedOrders = eventsByDate.get(agendaSelectedDate) || [];
+  const selectedOrders = (eventsByDate.get(agendaSelectedDate) || [])
+    .filter((order) => !agendaTodayOnly || isPendingAppointment(order));
   elements.agendaDayCount.textContent = selectedOrders.length;
   renderWeatherForecast();
   elements.agendaDayList.innerHTML = selectedOrders.length
@@ -2212,6 +2237,7 @@ function renderAgenda() {
           <strong>${escapeHtml(order.service)}</strong>
           <span>${escapeHtml(order.client)}</span>
           <small>Ordem ${escapeHtml(order.id)}</small>
+          ${agendaTodayOnly ? "<small>Horário não informado</small>" : ""}
         </button>
         ${clientProfileLinkMarkup(order.clientId, order.client, { label: "↗", className: "agenda-appointment-profile-link", accessibleName: `Abrir ficha central de ${order.client}`, compact: true })}
       </div>`;
@@ -2922,13 +2948,22 @@ function navigateToInitialRoute() {
 
   const knownPages = ["inicio", "ordens", "agenda", "orcamentos", "clientes", "catalogo", "equipe", "financeiro"];
   const requestedPage = window.location.hash.slice(1);
-  const page = knownPages.includes(requestedPage) && canAccessPage(requestedPage)
-    ? requestedPage
+  const routes = {
+    "ordens/andamento": { page: "ordens", filter: "andamento" },
+    "ordens/agendada": { page: "ordens", filter: "agendada" },
+    "ordens/concluida": { page: "ordens", filter: "concluida" },
+    "ordens/atrasadas": { page: "ordens", filter: "atrasadas" },
+    "orcamentos/pendentes": { page: "orcamentos", filter: "orcamento_pendente" },
+    "agenda/hoje": { page: "agenda", todayOnly: true },
+  };
+  const route = routes[requestedPage] || { page: requestedPage };
+  const page = knownPages.includes(route.page) && canAccessPage(route.page)
+    ? route.page
     : getDefaultPage();
   const link = document.querySelector(`.nav-link[data-page="${page}"]`);
 
-  if (requestedPage !== page) replaceLocationHash(page);
-  if (!navigateToPage(page, link)) {
+  if (route.page !== page || (!routes[requestedPage] && requestedPage !== page)) replaceLocationHash(page);
+  if (!navigateToPage(page, link, null, route.page === page ? route : {})) {
     const defaultPage = getDefaultPage();
     replaceLocationHash(defaultPage);
     navigateToPage(defaultPage, document.querySelector(`.nav-link[data-page="${defaultPage}"]`));
@@ -2958,7 +2993,7 @@ function captureClientProfileReturnState() {
   const activeLink = document.querySelector('.nav-link[data-page][aria-current="page"]');
   const state = {
     page: activeLink ? activeLink.dataset.page : "clientes",
-    hash: `#${activeLink ? activeLink.dataset.page : "clientes"}`,
+    hash: window.location.hash || `#${activeLink ? activeLink.dataset.page : "clientes"}`,
     scrollY: window.scrollY,
     activeFilter,
     search: elements.search.value,
@@ -2969,6 +3004,7 @@ function captureClientProfileReturnState() {
     financeCompany: elements.financeCompanyFilter.value,
     agendaMonth: new Date(agendaMonth),
     agendaSelectedDate,
+    agendaTodayOnly,
     activeTeamTab,
     openModalIds: Array.from(document.querySelectorAll(".modal-backdrop:not([hidden])"))
       .map((modal) => modal.id)
@@ -2988,7 +3024,7 @@ function restoreClientProfileReturnState() {
 
   const page = state.page || "clientes";
   const link = document.querySelector(`.nav-link[data-page="${page}"]`);
-  if (!navigateToPage(page, link)) {
+  if (!navigateToPage(page, link, null, { todayOnly: state.agendaTodayOnly })) {
     const defaultPage = getDefaultPage();
     navigateToPage(defaultPage, document.querySelector(`.nav-link[data-page="${defaultPage}"]`));
     return false;
@@ -3270,7 +3306,7 @@ function clearClientProfileData() {
 function renderCatalog() {
   const query = elements.catalogSearch.value.trim().toLocaleLowerCase("pt-BR");
   const canSeeFinancials = hasPermission("finance.view");
-  const companyItems = catalogItems.filter((item) => item.company === activeCatalogCompany && hasCompanyAccess(item.company));
+  const companyItems = catalogItems.filter((item) => (activeCatalogCompany === "all" || item.company === activeCatalogCompany) && hasCompanyAccess(item.company));
   const statisticItems = activeCatalogStatus === "todos"
     ? companyItems
     : companyItems.filter((item) => activeCatalogStatus === "ativos" ? item.isActive : !item.isActive);
@@ -3337,7 +3373,7 @@ function renderCatalog() {
   document.querySelector("#catalog-product-total").textContent = statisticItems.filter((item) => item.kind === "produto").length;
   document.querySelector("#catalog-material-total").textContent = statisticItems.filter((item) => item.kind === "material").length;
   elements.homeCatalogCount.textContent = companyItems.filter((item) => item.isActive).length;
-  renderCatalogOptions(activeCatalogCompany);
+  renderCatalogOptions(activeCatalogCompany === "all" ? defaultCompany() : activeCatalogCompany);
   renderStats();
 }
 
@@ -4882,9 +4918,14 @@ function renderFinanceWallets() {
       if (converted === null) unavailable = true;
       else totalCents += Math.round(converted * 100);
     });
-    totalElement.textContent = `${companyLabel(company)} · Total em BRL: ${unavailable
+    const formattedTotal = unavailable
       ? "indisponível — configure a cotação"
-      : formatCurrency(totalCents / 100, "BRL")}`;
+      : formatCurrency(totalCents / 100, "BRL");
+    totalElement.textContent = `${companyLabel(company)} · Total em BRL: ${formattedTotal}`;
+    const summaryTotal = company === COMPANY_CENOURA_TECH
+      ? elements.financeCenouraSummaryWalletTotal
+      : elements.financeAceguaSummaryWalletTotal;
+    summaryTotal.textContent = formattedTotal;
   });
 
   const visibleRates = financialExchangeRates
@@ -5706,6 +5747,9 @@ function renderFinance() {
     const summary = document.querySelector(`[data-company-summary="${company}"]`);
     summary.hidden = !hasCompanyAccess(company);
     if (!hasCompanyAccess(company)) return;
+    summary.querySelector(".finance-company-period").textContent = selectedMonth
+      ? `Resultado de ${selectedMonth.slice(5, 7)}/${selectedMonth.slice(0, 4)} (BRL)`
+      : "Resultado de todos os períodos (BRL)";
     const companyTransactions = monthTransactions.filter((transaction) => financeTransactionCompany(transaction) === company);
     const totals = { receita: 0, despesa: 0 };
     const missingRate = { receita: false, despesa: false };
@@ -7459,10 +7503,15 @@ function updateDateHeading() {
   document.querySelector("#today-date").textContent = `SISTEMA DE GESTÃO · ${today.toLocaleUpperCase("pt-BR")}`;
 }
 
-document.querySelectorAll(".filter-tab").forEach((button) => {
+document.querySelectorAll(".filter-tab[data-filter]").forEach((button) => {
   button.addEventListener("click", () => {
     activeFilter = button.dataset.filter;
-    document.querySelectorAll(".filter-tab").forEach((tab) => tab.classList.toggle("is-selected", tab === button));
+    document.querySelectorAll(".filter-tab[data-filter]").forEach((tab) => tab.classList.toggle("is-selected", tab === button));
+    const quotesPage = document.querySelector(".orders-panel").classList.contains("is-quotes-view");
+    const hash = quotesPage
+      ? activeFilter === "orcamento_pendente" ? "orcamentos/pendentes" : "orcamentos"
+      : activeFilter === "todas" ? "ordens" : `ordens/${activeFilter}`;
+    replaceLocationHash(hash);
     renderOrders();
   });
 });
@@ -7542,9 +7591,13 @@ elements.clientProfileView.addEventListener("click", (event) => {
 elements.agendaPrevMonth.addEventListener("click", () => changeAgendaMonth(-1));
 elements.agendaNextMonth.addEventListener("click", () => changeAgendaMonth(1));
 elements.agendaToday.addEventListener("click", () => {
-  agendaSelectedDate = daysFromToday(0);
+  agendaSelectedDate = todayDateValue();
   agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   renderAgenda();
+});
+document.querySelector("#agenda-show-all").addEventListener("click", () => {
+  navigateToPage("agenda", document.querySelector('.nav-link[data-page="agenda"]'));
+  replaceLocationHash("agenda");
 });
 elements.agendaWeatherDays.addEventListener("click", (event) => {
   const dayButton = event.target.closest("[data-weather-date]");
@@ -7579,9 +7632,28 @@ elements.agendaDayList.addEventListener("click", (event) => {
   if (order) openOrderDetails(order);
 });
 document.querySelectorAll("[data-dashboard-page]").forEach((shortcut) => {
-  shortcut.addEventListener("click", () => {
+  shortcut.addEventListener("click", (event) => {
+    event.preventDefault();
     const page = shortcut.dataset.dashboardPage;
-    navigateToPage(page, document.querySelector(`.nav-link[data-page="${page}"]`));
+    const filter = shortcut.dataset.dashboardFilter;
+    const todayOnly = shortcut.dataset.dashboardToday === "true";
+    if (shortcut.classList.contains("stat-card") && page === "clientes") elements.clientSearch.value = "";
+    if (shortcut.classList.contains("stat-card") && page === "catalogo") {
+      activeCatalogFilter = "todos";
+      activeCatalogStatus = "ativos";
+      if (Array.from(elements.catalogCompanyFilter.options).some((option) => option.value === "all")) {
+        activeCatalogCompany = "all";
+        elements.catalogCompanyFilter.value = "all";
+      }
+      elements.catalogSearch.value = "";
+      document.querySelectorAll("[data-catalog-filter]").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.catalogFilter === activeCatalogFilter));
+      document.querySelectorAll("[data-catalog-status]").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.catalogStatus === activeCatalogStatus));
+    }
+    if (!navigateToPage(page, document.querySelector(`.nav-link[data-page="${page}"]`), null, { filter, todayOnly })) return;
+    const hash = todayOnly ? "agenda/hoje"
+      : filter === "orcamento_pendente" ? "orcamentos/pendentes"
+        : filter ? `${page}/${filter}` : page;
+    replaceLocationHash(hash);
   });
 });
 document.querySelector("#close-modal").addEventListener("click", closeModal);
@@ -7683,8 +7755,10 @@ elements.form.addEventListener("submit", async (event) => {
     return;
   }
 
-  activeFilter = "todas";
-  document.querySelectorAll(".filter-tab").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.filter === "todas"));
+  const quotesPageIsOpen = !document.querySelector(".orders-page").hidden && document.querySelector(".orders-panel").classList.contains("is-quotes-view");
+  activeFilter = quotesPageIsOpen ? "orcamento" : "todas";
+  document.querySelectorAll(".filter-tab[data-filter]").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.filter === activeFilter));
+  if (!document.querySelector(".orders-page").hidden) replaceLocationHash(quotesPageIsOpen ? "orcamentos" : "ordens");
   elements.search.value = "";
   closeModal();
   renderOrders();
@@ -7854,7 +7928,8 @@ elements.quoteForm.addEventListener("submit", async (event) => {
     }
     const quotesPageIsOpen = !document.querySelector(".orders-page").hidden && document.querySelector(".orders-panel").classList.contains("is-quotes-view");
     activeFilter = quotesPageIsOpen ? "orcamento" : "todas";
-    document.querySelectorAll(".filter-tab").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.filter === activeFilter));
+    document.querySelectorAll(".filter-tab[data-filter]").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.filter === activeFilter));
+    if (!document.querySelector(".orders-page").hidden) replaceLocationHash(quotesPageIsOpen ? "orcamentos" : "ordens");
     elements.search.value = "";
     closeEntityModal(elements.quoteModal, form);
     renderOrders();
@@ -8503,7 +8578,7 @@ elements.localDataFile.addEventListener("change", async () => {
   }
 });
 
-function navigateToPage(page, activeLink, clientId = null) {
+function navigateToPage(page, activeLink, clientId = null, options = {}) {
   if (!canAccessPage(page)) {
     announce("Seu cargo não permite acessar esta área.");
     return false;
@@ -8520,6 +8595,16 @@ function navigateToPage(page, activeLink, clientId = null) {
   const isQuotePage = page === "orcamentos";
   if (isQuotePage) activeFilter = "orcamento";
   else if (page === "inicio" || page === "ordens") activeFilter = "todas";
+  if (page === "ordens" && ["andamento", "agendada", "atrasadas", "concluida"].includes(options.filter)) {
+    activeFilter = options.filter;
+  } else if (isQuotePage && options.filter === "orcamento_pendente") {
+    activeFilter = options.filter;
+  }
+  agendaTodayOnly = page === "agenda" && options.todayOnly === true;
+  if (agendaTodayOnly) {
+    agendaSelectedDate = todayDateValue();
+    agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  }
 
   const visiblePage = page === "orcamentos" ? "ordens" : page;
   document.querySelectorAll(".app-page").forEach((section) => {
@@ -8547,7 +8632,7 @@ function navigateToPage(page, activeLink, clientId = null) {
   document.querySelector(".orders-toolbar .filter-tabs").setAttribute("aria-label", isQuotePage ? "Filtrar orçamentos" : "Filtrar ordens de serviço");
   elements.newOrderFromList.hidden = !hasPermission("orders.create") || isQuotePage;
   elements.newQuoteFromList.hidden = !hasPermission("orders.create") || !isQuotePage;
-  document.querySelectorAll(".filter-tab").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.filter === activeFilter));
+  document.querySelectorAll(".filter-tab[data-filter]").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.filter === activeFilter));
   elements.search.value = "";
   if (["inicio", "ordens", "orcamentos"].includes(page)) renderOrders();
   if (page === "agenda") renderAgenda();

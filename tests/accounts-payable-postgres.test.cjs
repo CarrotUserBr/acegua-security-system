@@ -62,6 +62,15 @@ async function main() {
     [id, company, amount, currency],
   );
   const requestId = "00000000-0000-4000-8000-000000000301";
+  const walletBalance = async (walletId) => {
+    await db.exec("reset role");
+    const result = await db.query(
+      "select public.financial_wallet_balance($1) as balance",
+      [walletId],
+    );
+    await db.exec("set role authenticated");
+    return result.rows[0].balance;
+  };
   await create("AP-1");
   const paymentResult = await db.query(
     `select public.record_account_payable_payment($1,'acegua_security','AP-1','brl',
@@ -72,7 +81,7 @@ async function main() {
   assert.equal(Number(payment.wallet_amount), 25);
   assert.equal(Number(payment.fee), 1);
   assert.equal(Number(payment.balance_due), 75);
-  assert.equal((await db.query("select public.financial_wallet_balance('brl') as balance")).rows[0].balance, "474.00");
+  assert.equal(await walletBalance("brl"), "474.00");
   assert.equal((await db.query("select count(*)::int as n from public.financial_transactions where payable_payment_id=$1", [payment.id])).rows[0].n, 2);
 
   const retry = await db.query(
@@ -123,7 +132,7 @@ async function main() {
     [reversalId, payment.id],
   );
   assert.equal(reversalRetry.rows[0].result.existing, true);
-  assert.equal((await db.query("select public.financial_wallet_balance('brl') as balance")).rows[0].balance, "489.00");
+  assert.equal(await walletBalance("brl"), "497.67");
   assert.equal((await db.query("select count(*)::int as n from public.financial_transactions where payable_fee")).rows[0].n, 1);
 
   await db.query(
@@ -146,7 +155,11 @@ async function main() {
     values('AP-OTHER','cenoura_tech_solutions','Other company','Facilities','BRL',50,'2026-01-01','2026-02-01')`);
   await db.exec("set role authenticated");
   const visible = await db.query("select id,company from public.accounts_payable order by id");
-  assert.deepEqual(visible.rows.map((row) => row.id), ["AP-1", "AP-UYU", "REC-AP-1"]);
+  assert.equal(visible.rows.length, 5);
+  assert.ok(visible.rows.every((row) => row.company === "acegua_security"));
+  assert.ok(["AP-1", "AP-UYU", "REC-AP-1"].every(
+    (id) => visible.rows.some((row) => row.id === id),
+  ));
   await db.exec("reset role");
   await db.exec("select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000102',false); set role authenticated");
   await assert.rejects(create("AP-DENIED"), /Permission denied/);

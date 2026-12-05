@@ -193,53 +193,53 @@
           </section>
 
           <section class="stats-grid" aria-label="Resumo operacional e cadastros">
-            <article class="stat-card" data-stat-permission="orders.view">
+            <a class="stat-card" href="#ordens/andamento" data-stat-permission="orders.view" data-dashboard-page="ordens" data-dashboard-filter="andamento">
               <div class="stat-top"><span>Em andamento</span><span class="stat-icon red-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5M12 7v5l3 2M16.5 3.8v4h4"/></svg></span></div>
               <strong class="stat-number" id="stat-progress">0</strong>
               <span class="stat-caption"><i class="status-dot dot-progress"></i> Serviços em execução</span>
-            </article>
-            <article class="stat-card" data-stat-permission="orders.view">
+            </a>
+            <a class="stat-card" href="#ordens/agendada" data-stat-permission="orders.view" data-dashboard-page="ordens" data-dashboard-filter="agendada">
               <div class="stat-top"><span>Agendadas</span><span class="stat-icon amber-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16M8 14h2M14 14h2"/></svg></span></div>
               <strong class="stat-number" id="stat-scheduled">0</strong>
               <span class="stat-caption"><i class="status-dot dot-scheduled"></i> Aguardando atendimento</span>
-            </article>
-            <article class="stat-card" data-stat-permission="orders.view">
+            </a>
+            <a class="stat-card" href="#orcamentos/pendentes" data-stat-permission="orders.view" data-dashboard-page="orcamentos" data-dashboard-filter="orcamento_pendente">
               <div class="stat-top"><span>Orçamentos</span><span class="stat-icon blue-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4v13H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"/><path d="M14 3.5v5h5M8.5 13h7M8.5 16.5h5"/></svg></span></div>
               <strong class="stat-number" id="stat-quotes">0</strong>
               <span class="stat-caption"><i class="status-dot dot-quote"></i> Aguardando aprovação</span>
-            </article>
-            <article class="stat-card" data-stat-permission="orders.view">
+            </a>
+            <a class="stat-card" href="#ordens/concluida" data-stat-permission="orders.view" data-dashboard-page="ordens" data-dashboard-filter="concluida">
               <div class="stat-top"><span>Concluídas</span><span class="stat-icon green-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.3 2.3 4.8-5"/></svg></span></div>
               <strong class="stat-number" id="stat-completed">0</strong>
               <span class="stat-caption"><i class="status-dot dot-completed"></i> Serviços finalizados</span>
-            </article>
-            <article class="stat-card" data-stat-permission="clients.view">
+            </a>
+            <a class="stat-card" href="#clientes" data-stat-permission="clients.view" data-dashboard-page="clientes">
               <div class="stat-top"><span>Clientes</span><span class="stat-icon amber-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 20v-1a5.5 5.5 0 0 1 11 0v1M16 11a3 3 0 0 0 0-6m1 9a5 5 0 0 1 3.5 5"/></svg></span></div>
               <strong class="stat-number" id="stat-clients">0</strong>
               <span class="stat-caption">Clientes cadastrados</span>
-            </article>
-            <article class="stat-card" data-stat-permission="catalog.view">
+            </a>
+            <a class="stat-card" href="#catalogo" data-stat-permission="catalog.view" data-dashboard-page="catalogo">
               <div class="stat-top"><span>Catálogo</span><span class="stat-icon green-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></span></div>
               <strong class="stat-number" id="stat-catalog">0</strong>
               <span class="stat-caption">Serviços e produtos</span>
-            </article>
+            </a>
           </section>
           <p class="stats-empty" id="home-stats-empty" role="status" hidden></p>
 
           <section class="dashboard-attention" id="dashboard-attention" aria-label="Prioridades operacionais">
-            <button class="attention-card attention-overdue" type="button" data-dashboard-page="ordens" data-dashboard-permission="orders.view">
+            <button class="attention-card attention-overdue" type="button" data-dashboard-page="ordens" data-dashboard-filter="atrasadas" data-dashboard-permission="orders.view">
               <span class="attention-icon" aria-hidden="true">!</span>
               <span class="attention-copy"><small>Requer atenção</small><strong>Ordens atrasadas</strong></span>
               <strong class="attention-count" id="home-overdue-count">0</strong>
               <span class="attention-link">Ver ordens <span aria-hidden="true">→</span></span>
             </button>
-            <button class="attention-card attention-today" type="button" data-dashboard-page="agenda" data-dashboard-permission="orders.view">
+            <button class="attention-card attention-today" type="button" data-dashboard-page="agenda" data-dashboard-today="true" data-dashboard-permission="orders.view">
               <span class="attention-icon" aria-hidden="true">◷</span>
               <span class="attention-copy"><small>Prioridade do dia</small><strong>Atendimentos hoje</strong></span>
               <strong class="attention-count" id="home-today-count">0</strong>
               <span class="attention-link">Ver agenda <span aria-hidden="true">→</span></span>
             </button>
-            <button class="attention-card attention-pending" type="button" data-dashboard-page="orcamentos" data-dashboard-permission="orders.view">
+            <button class="attention-card attention-pending" type="button" data-dashboard-page="orcamentos" data-dashboard-filter="orcamento_pendente" data-dashboard-permission="orders.view">
               <span class="attention-icon" aria-hidden="true">…</span>
               <span class="attention-copy"><small>Aguardando aprovação</small><strong>Orçamentos pendentes</strong></span>
               <strong class="attention-count" id="home-pending-count">0</strong>
@@ -309,6 +309,10 @@
             <div><p class="date-line">PLANEJAMENTO</p><h1>Agenda de serviços</h1><p class="heading-copy">Visualize os atendimentos por data e abra uma ordem para consultar os detalhes.</p></div>
             <button class="button button-primary" id="agenda-new-order" type="button"><span class="plus-icon" aria-hidden="true">+</span> Nova ordem de serviço</button>
           </div>
+          <div class="agenda-today-view" id="agenda-today-view" hidden>
+            <span>Exibindo somente os atendimentos pendentes de hoje.</span>
+            <button class="button button-secondary" id="agenda-show-all" type="button">Ver agenda completa</button>
+          </div>
           <section class="panel agenda-weather-panel" aria-labelledby="agenda-weather-heading">
             <div class="agenda-weather-heading">
               <div><p class="date-line">ACEGUÁ · RIO GRANDE DO SUL</p><h2 id="agenda-weather-heading">Previsão do tempo</h2></div>
@@ -371,7 +375,10 @@
                 <button class="filter-tab is-selected" type="button" data-filter="todas">Todas <span id="count-all">0</span></button>
                 <button class="filter-tab" type="button" data-filter="andamento">Em andamento</button>
                 <button class="filter-tab" type="button" data-filter="agendada">Agendadas</button>
+                <button class="filter-tab" type="button" data-filter="atrasadas">Atrasadas</button>
+                <button class="filter-tab" type="button" data-filter="concluida">Concluídas</button>
                 <button class="filter-tab" type="button" data-filter="orcamento">Orçamentos</button>
+                <button class="filter-tab" type="button" data-filter="orcamento_pendente">Pendentes</button>
               </div>
               <label class="search-box">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
@@ -499,15 +506,17 @@
             <div><p class="date-line">CONTROLE DE CAIXA</p><h1>Financeiro</h1><p class="heading-copy">Acompanhe o dinheiro recebido e as despesas da empresa.</p></div>
             <button class="button button-primary" id="new-finance-transaction" type="button"><span class="plus-icon" aria-hidden="true">+</span> Nova movimentação</button>
           </div>
-          <section class="finance-company-summaries" aria-label="Resumo mensal separado por empresa">
+          <section class="finance-company-summaries" aria-label="Saldo e resultado por empresa">
             <article class="finance-company-summary" data-company-summary="cenoura_tech_solutions">
-              <div class="finance-company-summary-heading"><span class="finance-company-symbol">CT</span><div><h2>Cenoura Tech Solutions</h2><p>Consolidado do período (BRL)</p></div></div>
-              <strong class="finance-company-balance" id="finance-cenoura-balance">R$ 0,00</strong>
+              <div class="finance-company-summary-heading"><span class="finance-company-symbol">CT</span><div><h2>Cenoura Tech Solutions</h2><p>Saldo total das carteiras (BRL)</p></div></div>
+              <strong class="finance-company-balance" id="finance-cenoura-summary-wallet-total">—</strong>
+              <div class="finance-company-result"><span class="finance-company-period"></span><strong id="finance-cenoura-balance">R$ 0,00</strong></div>
               <div class="finance-company-totals"><span>Receitas <strong id="finance-cenoura-income">R$ 0,00</strong></span><span>Despesas <strong id="finance-cenoura-expenses">R$ 0,00</strong></span></div>
             </article>
             <article class="finance-company-summary" data-company-summary="acegua_security">
-              <div class="finance-company-summary-heading"><span class="finance-company-symbol finance-company-symbol-acegua">AS</span><div><h2>Acegua Security</h2><p>Consolidado do período (BRL)</p></div></div>
-              <strong class="finance-company-balance" id="finance-acegua-balance">R$ 0,00</strong>
+              <div class="finance-company-summary-heading"><span class="finance-company-symbol finance-company-symbol-acegua">AS</span><div><h2>Acegua Security</h2><p>Saldo total das carteiras (BRL)</p></div></div>
+              <strong class="finance-company-balance" id="finance-acegua-summary-wallet-total">—</strong>
+              <div class="finance-company-result"><span class="finance-company-period"></span><strong id="finance-acegua-balance">R$ 0,00</strong></div>
               <div class="finance-company-totals"><span>Receitas <strong id="finance-acegua-income">R$ 0,00</strong></span><span>Despesas <strong id="finance-acegua-expenses">R$ 0,00</strong></span></div>
             </article>
           </section>
