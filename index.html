@@ -520,6 +520,13 @@
               <div class="finance-company-totals"><span>Receitas <strong id="finance-acegua-income">R$ 0,00</strong></span><span>Despesas <strong id="finance-acegua-expenses">R$ 0,00</strong></span></div>
             </article>
           </section>
+          <section class="panel directory-panel finance-receivables-highlight" id="receivables-highlight" aria-labelledby="receivables-highlight-title">
+            <div class="panel-heading">
+              <div><h2 id="receivables-highlight-title">Contas a receber</h2><p>Valores pendentes de recebimento, ainda não contabilizados como receita.</p></div>
+              <button class="button button-secondary" id="show-receivables" type="button">Ver contas a receber</button>
+            </div>
+            <div id="receivables-highlight-summary" class="finance-wallet-consolidated"></div>
+          </section>
           <section class="panel directory-panel finance-workflow-panel" id="finance-wallets-section">
             <div class="panel-heading">
               <div><h2>Carteiras</h2><p>Saldo disponível por carteira, mantendo BRL e UYU separados.</p></div>
@@ -961,6 +968,7 @@
             <label class="form-field form-full">Status
               <select name="status"><option value="agendada">Agendada</option><option value="andamento">Em andamento</option><option value="orcamento">Orçamento pendente</option><option value="concluida">Concluída</option></select>
             </label>
+            <div id="order-payment-status" class="form-full" hidden></div>
             <div class="order-form-section-heading"><h3>Informações adicionais</h3></div>
             <label class="form-field form-full">Condição encontrada na chegada<textarea name="arrivalNotes" rows="3" maxlength="1200" placeholder="Registre o problema relatado, o que foi encontrado e as condições do local."></textarea></label>
             <label class="form-field form-full">O que foi necessário / serviço executado<textarea name="workPerformed" rows="4" maxlength="1600" placeholder="Descreva os ajustes, materiais e serviços realizados. Necessário para concluir a ordem."></textarea></label>

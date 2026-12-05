@@ -140,6 +140,8 @@ O lançamento direto ou a aprovação/rejeição exige as permissões efetivas `
 
 Pagamentos futuros são registrados na conta a receber, sem reabrir a OS. Cada pagamento autorizado cria uma receita realizada vinculada à OS/cliente e atualiza o saldo, com prevenção de repetição e auditoria de responsável, data, valor e forma. A remoção de cliente mantém os registros financeiros e apenas limpa o vínculo anulável.
 
+O financeiro destaca os saldos pendentes por empresa e oferece acesso direto às contas a receber. Para usuários com `finance.view`, as OS concluídas exibem a situação calculada a partir da declaração e do saldo, separada do status operacional. Com as permissões financeiras necessárias, **Registrar pagamento** nos detalhes da OS com saldo pendente abre o mesmo fluxo da conta a receber; pagamentos parciais mantêm o saldo pendente e a quitação atualiza a etiqueta para recebido.
+
 A área de conferência e os recebíveis só aparecem para quem tem `finance.view`; as ações de aprovação e pagamento também verificam `finance.create` e `finance.edit` no banco. Não foi criada uma permissão nova nem concedido acesso financeiro por cargo técnico. Os vínculos são copiados da OS por ID e nenhum cliente é identificado pelo nome.
 
 ## Carteiras e câmbio financeiro

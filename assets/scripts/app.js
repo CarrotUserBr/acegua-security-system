@@ -1694,6 +1694,25 @@ function getVisibleOrders() {
   });
 }
 
+function orderPaymentStatus(order) {
+  if (!hasPermission("finance.view") || isQuoteRecord(order)) return null;
+  const state = window.AceguaFinancialWorkflows.orderPaymentState(order, financialDeclarations, accountsReceivable);
+  return {
+    unreported: { label: "Pagamento não informado", style: "" },
+    review: { label: "Pagamento aguardando conferência", style: "is-pending" },
+    pending: { label: "Pagamento pendente", style: "is-pending" },
+    partial: { label: "Pagamento parcial · saldo pendente", style: "is-pending" },
+    paid: { label: "Pagamento recebido", style: "is-approved" },
+    no_amount: { label: "Sem valor a receber", style: "" },
+    unavailable: { label: "Situação financeira indisponível", style: "is-rejected" },
+  }[state] || null;
+}
+
+function orderPaymentStatusMarkup(order) {
+  const status = orderPaymentStatus(order);
+  return status ? `<span class="finance-review-status order-payment-tag ${status.style}">${escapeHtml(status.label)}</span>` : "";
+}
+
 function renderOrders() {
   const visibleOrders = getVisibleOrders();
   elements.table.innerHTML = visibleOrders.map((order, index) => {
@@ -1719,7 +1738,7 @@ function renderOrders() {
       <td data-label="Cliente e serviço"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(order.client))}</span><span class="client-info"><strong>${clientProfileLinkMarkup(order.clientId, order.client)}</strong><small>${escapeHtml(order.service)}</small><small class="order-company-label">${escapeHtml(companyLabel(order.company))}</small></span></div></td>
       <td class="order-date" data-label="Data">${escapeHtml(formatDate(order.date))}</td>
       <td class="order-value" data-label="Valor">${escapeHtml(formatCurrency(order.value))}</td>
-      <td data-label="Status"><span class="status-pill ${statusClasses[order.status] || ""}">${escapeHtml(statusLabel)}</span></td>
+      <td data-label="Status"><span class="status-pill ${statusClasses[order.status] || ""}">${escapeHtml(statusLabel)}</span>${orderPaymentStatusMarkup(order)}</td>
       <td data-label="Ação"><div class="order-row-actions">${actions}</div></td>
     </tr>`;
   }).join("");
@@ -2299,7 +2318,15 @@ function openOrderDetails(order) {
   document.querySelector("#order-details-kicker").textContent = statusLabels[order.status] || "ATENDIMENTO";
   elements.completeOrderButton.hidden = order.status === "concluida" || !canComplete;
   elements.completeOrderOverrideButton.hidden = order.status === "concluida" || !canComplete || !canCompleteWithException();
-  elements.reportOrderFinanceButton.hidden = order.status !== "concluida" || !canComplete;
+  const paymentState = hasPermission("finance.view")
+    ? window.AceguaFinancialWorkflows.orderPaymentState(order, financialDeclarations, accountsReceivable) : null;
+  const canReceive = ["pending", "partial"].includes(paymentState) && canConfirmFinancialEntries();
+  elements.reportOrderFinanceButton.hidden = order.status !== "concluida"
+    || (!canReceive && (!canComplete || (paymentState && paymentState !== "unreported")));
+  elements.reportOrderFinanceButton.textContent = canReceive ? "Registrar pagamento" : "Informar financeiro";
+  const paymentStatus = document.querySelector("#order-payment-status");
+  paymentStatus.innerHTML = orderPaymentStatusMarkup(order);
+  paymentStatus.hidden = !paymentStatus.innerHTML;
   renderServiceOrderItems(order);
   renderCompletionOverrideHistory(order.id);
   renderOrderPhotoGallery("arrival");
@@ -2873,10 +2900,10 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
     announce(`Alterações da ordem ${id} salvas.`);
     return true;
   }
-  const financeStatusMessage = declarationResult.status === "pending"
-    ? " A declaração financeira aguarda conferência; nenhum recebimento foi contabilizado."
-    : declarationResult.existing
-      ? " A situação financeira desta ordem já havia sido registrada."
+  const financeStatusMessage = declarationResult.existing
+    ? " A declaração já existia; nenhum novo pagamento foi registrado. Consulte Contas a receber ou a conferência financeira."
+    : declarationResult.status === "pending"
+      ? " A declaração financeira aguarda conferência; nenhum recebimento foi contabilizado."
       : " Os valores confirmados foram registrados no financeiro.";
   const refreshMessage = workflowRefreshSucceeded
     ? ""
@@ -3512,6 +3539,14 @@ function renderFinancialWorkflow() {
   const outstanding = visibleReceivables.filter((entry) => Number(entry.balanceDue) > 0);
   const outstandingCents = outstanding.reduce((total, entry) => total + Math.round(Number(entry.balanceDue) * 100), 0);
   elements.receivablesSummary.textContent = `${outstanding.length} ${outstanding.length === 1 ? "saldo pendente" : "saldos pendentes"} · ${formatCurrency(outstandingCents / 100)}`;
+  const highlight = document.querySelector("#receivables-highlight");
+  highlight.hidden = !hasPermission("finance.view");
+  const companies = accessibleCompanies().filter((company) => !isDemoEnvironment() || !demoViewCompany || company === demoViewCompany);
+  document.querySelector("#receivables-highlight-summary").innerHTML = companies.map((company) => {
+    const companyReceivables = outstanding.filter((entry) => entry.company === company);
+    const amount = companyReceivables.reduce((total, entry) => total + Math.round(Number(entry.balanceDue) * 100), 0);
+    return `<span>${escapeHtml(companyLabel(company))} · ${companyReceivables.length} ${companyReceivables.length === 1 ? "conta pendente" : "contas pendentes"} · ${escapeHtml(formatCurrency(amount / 100))}</span>`;
+  }).join("");
 
   const receivablesById = new Map(visibleReceivables.map((entry) => [entry.id, entry]));
   const visiblePayments = receivablePayments.filter((payment) => receivablesById.has(payment.receivableId));
@@ -4529,6 +4564,7 @@ async function saveFinancialClosure(order, financialData) {
 async function refreshFinancialWorkflowData() {
   if (!isCloudEnvironment()) {
     renderFinance();
+    renderOrders();
     return true;
   }
   try {
@@ -8034,7 +8070,34 @@ elements.orderItemsList.addEventListener("click", async (event) => {
   if (saveButton) await updateServiceOrderItem(saveButton);
 });
 elements.reportOrderFinanceButton.addEventListener("click", () => {
-  openFinancialClosureModal(elements.orderDetailsForm.elements.id.value);
+  const order = orders.find((entry) => entry.id === elements.orderDetailsForm.elements.id.value);
+  if (!order) {
+    announce("Esta ordem não está mais disponível. Atualize a página.");
+    return;
+  }
+  const state = hasPermission("finance.view")
+    ? window.AceguaFinancialWorkflows.orderPaymentState(order, financialDeclarations, accountsReceivable) : null;
+  if (["pending", "partial"].includes(state)) {
+    const declaration = financialDeclarations.find((entry) => entry.serviceOrderId === order.id
+      && entry.company === order.company && entry.status === "approved");
+    const receivable = declaration && accountsReceivable.find((entry) => entry.serviceOrderId === order.id
+      && entry.company === order.company && String(entry.declarationId) === String(declaration.id));
+    if (!receivable || !canConfirmFinancialEntries()) {
+      announce("Não é possível registrar este pagamento com as permissões ou os dados disponíveis.");
+      return;
+    }
+    closeOrderDetails();
+    openReceivablePaymentModal(receivable.id);
+    return;
+  }
+  if (state && state !== "unreported") {
+    announce("A situação financeira já foi informada. Consulte o financeiro para mais detalhes.");
+    return;
+  }
+  openFinancialClosureModal(order.id);
+});
+document.querySelector("#show-receivables").addEventListener("click", () => {
+  elements.receivablesSection.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 document.querySelectorAll("[data-close-completion-override]").forEach((button) => {
   button.addEventListener("click", closeCompletionOverrideModal);

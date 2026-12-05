@@ -18,6 +18,28 @@
     if (!condition) throw new Error(message);
   }
 
+  test("situação de pagamento acompanha declarações e saldos reais da OS", () => {
+    const order = { id: "os-1", company: "acegua_security", status: "concluida" };
+    const declaration = {
+      id: "decl-1", serviceOrderId: order.id, company: order.company, status: "approved",
+      confirmedReceivedAmount: 0, confirmedBalanceAmount: 100,
+    };
+    const receivable = {
+      declarationId: declaration.id, serviceOrderId: order.id, company: order.company,
+      initialReceivedAmount: 0, amountPaid: 0, balanceDue: 100,
+    };
+    const state = (declarations, receivables) => workflows.orderPaymentState(order, declarations, receivables);
+    assert(state([], []) === "unreported", "OS sem declaração não deve parecer paga.");
+    assert(state([{ ...declaration, status: "pending" }], []) === "review", "Declaração pendente deve aguardar conferência.");
+    assert(state([declaration], [receivable]) === "pending", "Saldo em aberto deve estar pendente.");
+    assert(state([declaration], [{ ...receivable, amountPaid: 40, balanceDue: 60 }]) === "partial", "Pagamento parcial não quita o saldo.");
+    assert(state([declaration], [{ ...receivable, amountPaid: 100, balanceDue: 0 }]) === "paid", "Saldo quitado deve aparecer como recebido.");
+    assert(state([{ ...declaration, confirmedReceivedAmount: 100, confirmedBalanceAmount: 0 }], []) === "paid", "Pagamento integral inicial deve aparecer como recebido.");
+    assert(state([declaration], []) === "unavailable", "Conta ausente não deve parecer quitada.");
+    assert(state([declaration], [{ ...receivable, company: "cenoura_tech_solutions" }]) === "unavailable", "Contas de outra empresa não devem ser usadas.");
+    assert(workflows.orderPaymentState({ ...order, status: "agendada" }, [declaration], [receivable]) === null, "OS não concluída não deve receber etiqueta.");
+  });
+
   const wallet = {
     id: "wallet-brl",
     company: "acegua_security",

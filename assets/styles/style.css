@@ -178,6 +178,8 @@ td:last-child, th:last-child { padding-right: 14px; text-align: right; }
 .status-pill.status-agendada { background: #fff6e8; color: #a97b28; }
 .status-pill.status-orcamento { background: #eef4ff; color: #4c73b1; }
 .status-pill.status-concluida { background: #eaf7ef; color: #318254; }
+.finance-review-status.order-payment-tag { display: flex; margin-top: 5px; width: fit-content; }
+.finance-receivables-highlight[hidden], #order-payment-status[hidden] { display: none; }
 .row-action { padding: 4px 5px; border: 0; border-radius: 3px; background: transparent; color: #8c8e96; font-size: 14px; cursor: pointer; }
 .row-action:hover { background: #f5f5f7; color: #42444b; }
 .table-footer { min-height: 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 17px; border-top: 1px solid #f0f0f3; color: #9698a0; font-size: 8px; }
@@ -1344,6 +1346,7 @@ html[data-theme="dark"] .quick-access-icon { border-color: #414b56; color: #ff85
 .finance-amount.is-expense { color: #a40a10; }
 .finance-balance-negative { color: #a40a10 !important; }
 .finance-workflow-panel { margin-bottom: 15px; }
+.finance-receivables-highlight { margin-bottom: 15px; }
 .finance-workflow-panel .finance-table { min-width: 760px; }
 .finance-workflow-panel .finance-table td:last-child { white-space: normal; }
 .finance-payment-history { margin-top: 20px; padding-top: 15px; border-top: 1px solid #ececf0; }

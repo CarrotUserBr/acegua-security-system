@@ -13,6 +13,28 @@
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
   }
 
+  function orderPaymentState(order, declarations, receivables) {
+    if (!order || order.status !== "concluida") return null;
+    const declaration = declarations.find((entry) => entry.serviceOrderId === order.id
+      && entry.company === order.company && ["pending", "approved"].includes(entry.status));
+    if (!declaration) return "unreported";
+    if (declaration.status === "pending") return "review";
+    const receivable = receivables.find((entry) => entry.serviceOrderId === order.id
+      && entry.company === order.company && String(entry.declarationId) === String(declaration.id));
+    if (receivable) {
+      const balance = Number(receivable.balanceDue);
+      const received = Number(receivable.initialReceivedAmount) + Number(receivable.amountPaid);
+      if (!Number.isFinite(balance) || balance < 0 || !Number.isFinite(received) || received < 0) return "unavailable";
+      if (balance > 0) return received > 0 ? "partial" : "pending";
+      return received > 0 ? "paid" : "no_amount";
+    }
+    const balance = Number(declaration.confirmedBalanceAmount);
+    const received = Number(declaration.confirmedReceivedAmount);
+    if (declaration.confirmedBalanceAmount === null || declaration.confirmedReceivedAmount === null
+      || !Number.isFinite(balance) || balance !== 0 || !Number.isFinite(received) || received < 0) return "unavailable";
+    return received > 0 ? "paid" : "no_amount";
+  }
+
   function walletMovements(wallet, data, from, to) {
     if (!wallet || !validDate(from) || !validDate(to) || from > to) {
       throw new TypeError("Carteira ou período de conciliação inválido.");
@@ -192,6 +214,7 @@
   global.AceguaFinancialWorkflows = Object.freeze({
     cents,
     validDate,
+    orderPaymentState,
     walletMovements,
     walletBalanceAt,
     reconcile,
