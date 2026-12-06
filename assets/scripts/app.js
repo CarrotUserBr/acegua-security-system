@@ -167,6 +167,11 @@ const elements = {
   accountAvatar: document.querySelector("#account-avatar"),
   accountName: document.querySelector("#account-name"),
   accountEmail: document.querySelector("#account-email"),
+  accountMenuToggle: document.querySelector("#account-menu-toggle"),
+  accountMenu: document.querySelector("#account-menu"),
+  accountPasswordModal: document.querySelector("#account-password-modal"),
+  accountPasswordForm: document.querySelector("#account-password-form"),
+  accountPasswordError: document.querySelector("#account-password-error"),
   mobileMenu: document.querySelector("#mobile-menu"),
   sidebar: document.querySelector("#sidebar"),
   dataModeLabel: document.querySelector("#data-mode-label"),
@@ -485,6 +490,9 @@ function selectDataEnvironment(environment) {
     throw new Error(`O provedor do ambiente "${environment}" ainda não está disponível.`);
   }
   dataEnvironment = environment;
+  document.querySelectorAll("[data-demo-only]").forEach((element) => {
+    element.hidden = environment !== DATA_ENVIRONMENTS.DEMO;
+  });
 }
 
 function currentDataProvider() {
@@ -6379,6 +6387,7 @@ function renderAccountProfile(user = null, profile = null) {
 }
 
 function showStartupScreen(message = "Verificando sua sessão...") {
+  setAccountMenuOpen(false);
   document.querySelectorAll(".modal-backdrop").forEach((modal) => {
     modal.hidden = true;
   });
@@ -7181,6 +7190,7 @@ async function exitDemoEnvironment() {
     demoGeneration += 1;
     elements.appShell.inert = false;
     clearSessionUserState();
+    weatherForecastError = "";
     dataEnvironment = null;
     demoTransitioning = false;
     await initializeApp();
@@ -8329,11 +8339,90 @@ elements.receivablePaymentForm.addEventListener("submit", async (event) => {
 });
 
 function setMobileMenuOpen(isOpen) {
+  if (!isOpen) setAccountMenuOpen(false);
   elements.sidebar.classList.toggle("is-open", isOpen);
   elements.appShell.classList.toggle("is-menu-open", isOpen);
   elements.mobileMenu.setAttribute("aria-expanded", String(isOpen));
   elements.mobileMenu.setAttribute("aria-label", isOpen ? "Fechar menu" : "Abrir menu");
 }
+
+function setAccountMenuOpen(isOpen) {
+  if (isOpen) {
+    const profile = currentProfile;
+    document.querySelector("#account-menu-name").textContent = elements.accountName.textContent;
+    document.querySelector("#account-menu-email").textContent = currentAuthUser && currentAuthUser.email
+      || (isDemoEnvironment() && profile && profile.email) || elements.accountEmail.textContent;
+    document.querySelector("#account-menu-role").textContent = profile && profile.roles && profile.roles.name
+      ? `Perfil: ${profile.roles.name}` : (isCloudEnvironment() ? "Perfil indisponível" : isDemoEnvironment() ? "Perfil fictício" : "Modo local");
+    document.querySelector("#account-menu-version").textContent = document.querySelector("#sidebar-version").textContent;
+    document.querySelector("#account-change-password").hidden = !isCloudEnvironment() || !currentAuthUser;
+  }
+  elements.accountMenu.hidden = !isOpen;
+  elements.accountMenuToggle.setAttribute("aria-expanded", String(isOpen));
+}
+
+function closeAccountPasswordModal() {
+  if (elements.accountPasswordForm.querySelector('button[type="submit"]').disabled) return;
+  elements.accountPasswordModal.hidden = true;
+  elements.accountPasswordForm.reset();
+  elements.accountPasswordError.hidden = true;
+  document.body.style.overflow = "";
+  (elements.accountMenuToggle.getClientRects().length ? elements.accountMenuToggle : elements.mobileMenu).focus();
+}
+
+elements.accountMenuToggle.addEventListener("click", () => {
+  setAccountMenuOpen(elements.accountMenu.hidden);
+});
+
+document.querySelector("#account-change-password").addEventListener("click", () => {
+  if (!isCloudEnvironment() || !supabaseClient || !currentAuthUser) return;
+  setAccountMenuOpen(false);
+  setMobileMenuOpen(false);
+  elements.accountPasswordForm.reset();
+  elements.accountPasswordError.hidden = true;
+  elements.accountPasswordModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  elements.accountPasswordForm.elements.password.focus();
+});
+
+["#account-password-close", "#account-password-cancel"].forEach((selector) => {
+  document.querySelector(selector).addEventListener("click", closeAccountPasswordModal);
+});
+elements.accountPasswordModal.addEventListener("click", (event) => {
+  if (event.target === elements.accountPasswordModal) closeAccountPasswordModal();
+});
+elements.accountPasswordForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!isCloudEnvironment() || !supabaseClient || !currentAuthUser) {
+    elements.accountPasswordError.textContent = "Sua sessão não está disponível. Entre novamente.";
+    elements.accountPasswordError.hidden = false;
+    return;
+  }
+  const password = elements.accountPasswordForm.elements.password.value;
+  const confirmation = elements.accountPasswordForm.elements.passwordConfirmation.value;
+  if (password.length < 8 || password.length > 72 || password !== confirmation) {
+    elements.accountPasswordError.textContent = password !== confirmation
+      ? "As senhas não coincidem." : "A senha deve ter entre 8 e 72 caracteres.";
+    elements.accountPasswordError.hidden = false;
+    return;
+  }
+  const submitButton = elements.accountPasswordForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  elements.accountPasswordError.hidden = true;
+  try {
+    const { error } = await supabaseClient.auth.updateUser({ password });
+    if (error) throw error;
+    submitButton.disabled = false;
+    closeAccountPasswordModal();
+    announce("Senha atualizada.");
+  } catch (error) {
+    console.error("Não foi possível alterar a senha.", error);
+    elements.accountPasswordError.textContent = error.message || "Não foi possível alterar a senha. Tente novamente.";
+    elements.accountPasswordError.hidden = false;
+  } finally {
+    submitButton.disabled = false;
+  }
+});
 
 elements.mobileMenu.addEventListener("click", () => {
   setMobileMenuOpen(!elements.sidebar.classList.contains("is-open"));
@@ -8350,6 +8439,9 @@ document.addEventListener("click", (event) => {
 }, true);
 
 document.addEventListener("click", (event) => {
+  if (!elements.accountMenu.hidden && !elements.accountMenu.contains(event.target) && !elements.accountMenuToggle.contains(event.target)) {
+    setAccountMenuOpen(false);
+  }
   if (!elements.sidebar.classList.contains("is-open") || !(event.target instanceof Node)) return;
   if (!elements.sidebar.contains(event.target) && !elements.mobileMenu.contains(event.target)) {
     setMobileMenuOpen(false);
@@ -8357,7 +8449,15 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") setMobileMenuOpen(false);
+  if (event.key !== "Escape") return;
+  if (!elements.accountPasswordModal.hidden) {
+    closeAccountPasswordModal();
+  } else if (!elements.accountMenu.hidden) {
+    setAccountMenuOpen(false);
+    elements.accountMenuToggle.focus();
+  } else {
+    setMobileMenuOpen(false);
+  }
 });
 
 elements.themeToggle.addEventListener("click", () => {
@@ -8479,11 +8579,17 @@ elements.initializationRetry.addEventListener("click", () => {
   });
 });
 
-elements.enterDemo.addEventListener("click", enterDemoEnvironment);
+elements.enterDemo.addEventListener("click", () => {
+  setAccountMenuOpen(false);
+  void enterDemoEnvironment();
+});
 elements.enterDemoAuth.addEventListener("click", enterDemoEnvironment);
 elements.enterDemoStartup.addEventListener("click", enterDemoEnvironment);
 elements.demoRetry.addEventListener("click", enterDemoEnvironment);
-elements.exitDemo.addEventListener("click", exitDemoEnvironment);
+elements.exitDemo.addEventListener("click", () => {
+  setAccountMenuOpen(false);
+  void exitDemoEnvironment();
+});
 elements.demoProfileSelect.addEventListener("change", (event) => {
   void switchDemoProfile(event.target.value);
 });
@@ -8494,6 +8600,7 @@ elements.demoCompanySelect.addEventListener("change", (event) => {
 elements.cloudSignOut.addEventListener("click", async () => {
   if (!isCloudEnvironment()) return;
   if (!supabaseClient) return;
+  setAccountMenuOpen(false);
   elements.cloudSignOut.disabled = true;
   try {
     const { error } = await supabaseClient.auth.signOut();

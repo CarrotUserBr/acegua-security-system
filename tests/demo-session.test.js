@@ -24,6 +24,14 @@
     try {
       await enterDemoEnvironment();
       assert(isDemoEnvironment() && !elements.appShell.inert && !elements.exitDemo.disabled, "Entrada DEMO inativa.");
+      setAccountMenuOpen(true);
+      assert(!elements.exitDemo.hidden
+        && document.querySelector("#account-change-password").hidden
+        && elements.cloudSignOut.hidden,
+      "O menu da conta apresentou ações incorretas para o DEMO.");
+      assert(document.querySelector("#account-menu-role").textContent.includes(currentProfile.roles.name),
+        "O menu da conta não mostrou o perfil DEMO atual.");
+      setAccountMenuOpen(false);
       openModal();
       elements.form.elements.client.value = "Cliente fictício";
       window.confirm = () => false;
@@ -35,6 +43,9 @@
       await exitDemoEnvironment();
       assert(!isDemoEnvironment() && elements.modal.hidden && !elements.appShell.inert,
         "A saída deixou o modal ou o appShell bloqueados.");
+      setAccountMenuOpen(true);
+      assert(elements.exitDemo.hidden, "A saída do DEMO permaneceu no menu da conta.");
+      setAccountMenuOpen(false);
       assert(!document.querySelector(".modal-backdrop:not([hidden])"), "Um modal permaneceu sobre a tela.");
       assert(elements.form.elements.client.value === "", "O formulário da sessão anterior não foi limpo.");
 

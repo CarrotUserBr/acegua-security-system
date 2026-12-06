@@ -133,8 +133,19 @@
               <strong id="account-name">Acegua Security</strong>
               <small id="account-email">Modo local</small>
             </span>
-            <button class="more-button" type="button" aria-label="Mais opções">···</button>
+            <button class="more-button" id="account-menu-toggle" type="button" aria-label="Opções da conta" aria-controls="account-menu" aria-expanded="false">···</button>
           </div>
+          <div class="account-menu" id="account-menu" aria-label="Conta" hidden>
+            <strong id="account-menu-name"></strong>
+            <span id="account-menu-email"></span>
+            <span id="account-menu-role"></span>
+            <span id="account-menu-version"></span>
+            <button id="account-change-password" type="button" hidden>Alterar senha</button>
+            <button id="enter-demo" type="button" hidden>Entrar no DEMO</button>
+            <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
+            <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
+          </div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.1.1</div>
         </div>
       </aside>
 
@@ -143,16 +154,13 @@
           <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false">☰</button>
           <div class="breadcrumbs"><span class="breadcrumb-brand">ACEGUA SECURITY</span><span class="crumb-divider">/</span><strong id="current-page-label">CENTRAL</strong></div>
           <div class="topbar-right">
-            <button class="cloud-action" id="enter-demo" type="button" hidden>Entrar no DEMO</button>
             <select class="demo-profile-select" id="demo-profile-select" aria-label="Perfil fictício do DEMO" hidden></select>
             <select class="demo-profile-select" id="demo-company-select" aria-label="Empresa fictícia do DEMO" hidden></select>
-            <button class="cloud-action" id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button class="cloud-action" id="export-local-data" type="button" hidden>Baixar cópia</button>
             <button class="cloud-action" id="import-local-data" type="button" hidden>Importar dados</button>
             <button class="cloud-action pwa-install-button" type="button" data-pwa-install>Instalar</button>
             <input id="local-data-file" type="file" accept="application/json,.json" hidden />
             <span class="demo-label"><span></span><span id="data-mode-label">DADOS NESTE DISPOSITIVO</span></span>
-            <button class="cloud-action" id="cloud-sign-out" type="button" hidden>Sair</button>
             <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Ativar tema escuro" aria-pressed="false">
               <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.1A8.4 8.4 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z"/></svg>
               <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
@@ -397,7 +405,7 @@
                 <p>Tente outro termo ou ajuste o filtro.</p>
               </div>
             </div>
-            <div class="table-footer"><span id="table-summary">Mostrando 0 ordens</span><span class="demo-footnote">Exemplos ilustrativos</span></div>
+            <div class="table-footer"><span id="table-summary">Mostrando 0 ordens</span><span class="demo-footnote" data-demo-only hidden>Exemplos ilustrativos</span></div>
           </div>
         </section>
 
@@ -422,7 +430,7 @@
             <div class="module-table-wrap"><table class="module-table clients-table"><thead><tr><th>CLIENTE</th><th>TIPO</th><th>TELEFONE</th><th>E-MAIL</th><th>SITUAÇÃO</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody id="clients-table"></tbody></table>
               <div class="empty-state" id="clients-empty" hidden><span class="empty-icon">⌕</span><strong>Nenhum cliente encontrado</strong><p>Cadastre um novo cliente ou tente outra busca.</p></div>
             </div>
-            <div class="table-footer"><span id="clients-summary">0 clientes</span><span class="demo-footnote">Cadastros demonstrativos</span></div>
+            <div class="table-footer"><span id="clients-summary">0 clientes</span><span class="demo-footnote" data-demo-only hidden>Cadastros demonstrativos</span></div>
           </section>
           </div>
           <section id="client-profile-view" class="client-profile-view" hidden>
@@ -861,6 +869,20 @@
         </section>
         <div class="toast" id="toast" role="status" aria-live="polite"></div>
       </main>
+    </div>
+
+    <div class="modal-backdrop" id="account-password-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="account-password-title">
+        <div class="modal-heading"><div><span class="modal-kicker">MINHA CONTA</span><h2 id="account-password-title">Alterar senha</h2><p>Defina uma nova senha para sua conta.</p></div><button class="modal-close" id="account-password-close" type="button" aria-label="Fechar">×</button></div>
+        <form id="account-password-form">
+          <div class="form-grid">
+            <label class="form-field">Nova senha<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label>
+            <label class="form-field">Confirme a nova senha<input name="passwordConfirmation" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label>
+          </div>
+          <p class="auth-error" id="account-password-error" role="alert" hidden></p>
+          <div class="form-actions"><button class="button button-secondary" id="account-password-cancel" type="button">Cancelar</button><button class="button button-primary" type="submit">Atualizar senha</button></div>
+        </form>
+      </section>
     </div>
 
     <div class="modal-backdrop" id="order-modal" hidden>

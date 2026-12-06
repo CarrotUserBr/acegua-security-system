@@ -1,0 +1,59 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+const handlers = {};
+const cached = new Map([
+  ["http://localhost/assets/scripts/app.js", "cached-app"],
+  ["http://localhost/assets/styles/style.css", "cached-style"],
+  ["http://localhost/assets/scripts/client-import.js", "cached-import"],
+]);
+let offline = false;
+let calls = [];
+const context = {
+  URL,
+  self: {
+    location: { origin: "http://localhost" },
+    registration: { scope: "http://localhost/" },
+    addEventListener: (event, handler) => { handlers[event] = handler; },
+  },
+  caches: { match: async (url) => cached.get(url) },
+  fetch: async (request, options) => {
+    calls.push({ request, options });
+    if (offline) throw new Error("offline");
+    return `network:${request.url}`;
+  },
+};
+vm.runInNewContext(fs.readFileSync("service-worker.js", "utf8"), context);
+
+async function request(path) {
+  let response;
+  handlers.fetch({
+    request: { method: "GET", url: `http://localhost${path}`, mode: "cors" },
+    respondWith: (promise) => { response = promise; },
+  });
+  assert.ok(response, `No response for ${path}`);
+  return response;
+}
+
+(async () => {
+  for (const [path, fallback] of [
+    ["/assets/scripts/app.js", "cached-app"],
+    ["/assets/styles/style.css", "cached-style"],
+  ]) {
+    offline = false;
+    calls = [];
+    assert.equal(await request(path), `network:http://localhost${path}`);
+    assert.equal(calls[0].options.cache, "no-cache");
+    offline = true;
+    assert.equal(await request(path), fallback);
+  }
+  offline = false;
+  calls = [];
+  assert.equal(await request("/assets/scripts/client-import.js"), "cached-import");
+  assert.equal(calls.length, 0);
+  console.log("PASS: online assets use fresh files; offline assets use cache");
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -67,7 +67,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .nav-link.is-disabled { cursor: default; opacity: .56; }
 .nav-count { min-width: 20px; height: 20px; display: grid; place-items: center; margin-left: auto; border-radius: 5px; background: rgba(255,255,255,.13); color: #fff; font-size: 10px; }
 .nav-soon { margin-left: auto; color: #999ba2; font-size: 7px; font-weight: 700; letter-spacing: .06em; }
-.sidebar-bottom { margin-top: auto; }
+.sidebar-bottom { position: relative; margin-top: auto; }
 .sidebar-help { display: flex; align-items: center; gap: 10px; margin: 0 3px 15px; padding: 12px 10px; border: 1px solid #34353a; border-radius: 7px; }
 .help-icon { width: 23px; height: 23px; display: grid; flex: 0 0 auto; place-items: center; border: 1px solid #777980; border-radius: 50%; color: #e8e8eb; font-size: 12px; }
 .sidebar-help strong,.sidebar-help small,.account-name strong,.account-name small { display: block; }
@@ -79,6 +79,13 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .account-name strong { overflow: hidden; color: #e9e9eb; font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .account-name small { max-width: 100%; overflow: hidden; margin-top: 4px; color: #91939a; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .more-button { margin-left: auto; padding: 2px 6px; border: 0; background: transparent; color: #9c9ea5; font-size: 20px; cursor: pointer; }
+.more-button:hover,.more-button:focus-visible { color: #fff; }
+.account-menu { position: absolute; right: 0; bottom: 76px; left: 0; z-index: 1; display: grid; gap: 7px; padding: 14px; border: 1px solid #44464d; border-radius: 6px; background: #25262b; box-shadow: 0 8px 24px rgba(0,0,0,.25); color: #c9cbd0; font-size: 10px; overflow-wrap: anywhere; }
+.account-menu[hidden],.account-menu button[hidden] { display: none; }
+.account-menu strong { color: #fff; font-size: 11px; }
+.account-menu button { padding: 9px; border: 0; border-radius: 4px; background: #34353a; color: #fff; text-align: left; cursor: pointer; }
+.account-menu button:hover,.account-menu button:focus-visible { background: #494b52; }
+.sidebar-version { margin-top: 12px; color: #a4abb4; font-size: 10px; text-align: center; }
 
 .main-content { min-height: 100vh; margin-left: 248px; }
 .topbar { height: 66px; display: flex; align-items: center; justify-content: space-between; padding: 0 36px; border-bottom: 1px solid #e8e9ed; background: var(--surface); }

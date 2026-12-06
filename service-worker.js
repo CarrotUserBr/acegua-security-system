@@ -1,4 +1,4 @@
-const CACHE_NAME = "acegua-shell-v51";
+const CACHE_NAME = "acegua-shell-v55";
 const APP_SHELL_PATHS = [
   "./index.html",
   "./manifest.webmanifest",
@@ -55,6 +55,13 @@ self.addEventListener("fetch", (event) => {
 
   const cachedAsset = APP_SHELL_URLS.find((asset) => new URL(asset).pathname === requestUrl.pathname);
   if (!cachedAsset) return;
+
+  if (requestUrl.pathname.endsWith("/assets/scripts/app.js") || requestUrl.pathname.endsWith("/assets/styles/style.css")) {
+    event.respondWith(
+      fetch(request, { cache: "no-cache" }).catch(() => caches.match(cachedAsset)),
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(cachedAsset).then((response) => response || fetch(request)),

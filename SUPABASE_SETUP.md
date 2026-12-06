@@ -2,6 +2,10 @@
 
 O sistema pode continuar usando dados locais ou conectar-se a um projeto Supabase. O Supabase fornece PostgreSQL e autenticação hospedados; não é necessário instalar um servidor de banco na máquina.
 
+## Versão do aplicativo
+
+A versão exibida na barra lateral é definida em [`index.html`](./index.html). Para cada nova versão, atualize esse número: mudanças incompatíveis incrementam o primeiro número, novas funcionalidades compatíveis o segundo e correções o terceiro. A versão do cache em [`service-worker.js`](./service-worker.js) é independente e deve ser atualizada quando os arquivos estáticos mudarem, para distribuir a interface atualizada.
+
 Contas a pagar estão integradas ao IndexedDB DEMO, ao armazenamento legacy-local e ao Supabase após a aplicação manual da migration de contas a pagar. Pagamentos são associados à carteira, tarifas são lançadas separadamente, e pagamentos/cancelamentos/estornos preservam os registros originais. O Cloud usa RPCs transacionais e políticas RLS; não aplique as migrations automaticamente nem em produção.
 
 Recorrências semanais, mensais ou anuais criam a primeira conta e permitem gerar explicitamente novas ocorrências até uma data, sem pagar automaticamente. Pausar, retomar ou cancelar a série exige justificativa e preserva as contas já geradas. A geração é limitada a 500 por operação e 12.000 por série. Usuários com `finance.edit` podem editar a próxima ocorrência gerada ou todas as ocorrências futuras pendentes; pagamentos e lançamentos históricos não são reescritos. A edição é auditada e sincronizada nos três provedores.
@@ -209,6 +213,8 @@ Para habilitar essas opções em um projeto já conectado, execute novamente o c
 ## Ativar usuários, cargos e permissões
 
 A área **Equipe** usa uma função segura do Supabase para criar usuários com nome de usuário e senha temporária. A senha é trocada pelo usuário no primeiro acesso. O Supabase Auth ainda recebe um endereço interno terminado em `users.acegua.invalid`, derivado do nome de usuário; ele não é um email real e não recebe mensagens. A conta inicial do Developer continua podendo entrar com o email cadastrado no Supabase.
+
+No menu da conta na barra lateral, usuários Cloud autenticados podem alterar a própria senha pelo Supabase Auth ou sair da conta. O menu também permite entrar no DEMO e sair dele, apagando os dados fictícios após confirmação; no modo local, não há conta ou senha.
 
 1. Instale e autentique o [Supabase CLI](https://supabase.com/docs/guides/cli) no seu computador.
 2. Na pasta do projeto, associe a CLI ao projeto Supabase e publique ou atualize a função:
