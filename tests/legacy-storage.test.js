@@ -84,6 +84,43 @@
     invalid.storage.setItem(journalKey, '{"version":1,"before":[["outra-chave","dados"]]}');
     await rejects(() => invalid.provider.read(), "inválido");
     assert(invalid.storage.getItem("contas") === original[0], "Registro inválido alterou dados existentes.");
+
+    const stock = globalThis.AceguaLegacyStock;
+    const catalog = [{ id: "camera", company: "cenoura_tech_solutions", kind: "produto", unit: "un", tracksStock: true }];
+    const stockInput = { id: "stock-1", catalogItemId: "camera", company: "cenoura_tech_solutions", kind: "entrada", quantity: 3, reason: "Contagem" };
+    const first = stock.prepare(stockInput, [], catalog);
+    assert(first.movement.balanceAfter === 3 && first.movements.length === 1, "Entrada de estoque incorreta.");
+    assert(stock.listBalances(first.movements, catalog)[0].quantity === 3, "Saldo local incorreto.");
+    assert(stock.prepare(stockInput, first.movements, catalog).unchanged, "Repetição criou uma movimentação.");
+    let blocked = false;
+    try { stock.prepare({ ...stockInput, id: "stock-2", kind: "saida", quantity: 4 }, first.movements, catalog); } catch (error) {
+      blocked = error.message.includes("insuficiente");
+    }
+    assert(blocked, "Saldo negativo não foi bloqueado.");
+    blocked = false;
+    try { stock.validateCatalog(first.movements, []); } catch (error) { blocked = true; }
+    assert(blocked, "Foi permitido excluir um item com histórico de estoque.");
+    blocked = false;
+    try { stock.validateCatalog(first.movements, [{ ...catalog[0], unit: "m" }]); } catch (error) { blocked = true; }
+    assert(blocked, "Foi permitido alterar a unidade de um item com histórico de estoque.");
+    const stockKeys = ["catalogo", "estoque"];
+    const stockValues = new Map([["catalogo", JSON.stringify(catalog)], ["estoque", JSON.stringify(first.movements)]]);
+    const stockStorage = {
+      getItem: (key) => stockValues.has(key) ? stockValues.get(key) : null,
+      setItem: (key, value) => stockValues.set(key, value),
+      removeItem: (key) => stockValues.delete(key),
+    };
+    const stockStore = globalThis.AceguaLegacyStorage.create({ storage: stockStorage, locks: navigator.locks, keys: stockKeys, journalKey: "stock-journal" });
+    const a = await stockStore.read();
+    const b = await stockStore.read();
+    const inputs = ["stock-2", "stock-3"].map((id) => stock.prepare({ ...stockInput, id, kind: "saida", quantity: 2 },
+      stock.parseList(a.get("estoque"), "Estoque"), catalog).movements);
+    const writes = await Promise.allSettled([
+      stockStore.write({ estoque: inputs[0] }, a),
+      stockStore.write({ estoque: inputs[1] }, b),
+    ]);
+    assert(writes.filter((result) => result.status === "fulfilled").length === 1, "Saídas concorrentes não foram protegidas.");
+    assert(stock.parseList((await stockStore.read()).get("estoque"), "Estoque").length === 2, "Histórico não persistiu.");
     status.dataset.state = "passed";
     status.textContent = "Todos os testes passaram.";
     results.textContent = "PASS: interrupções, recuperação repetida, quota, concorrência e proteção de dados.";

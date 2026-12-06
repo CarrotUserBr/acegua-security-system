@@ -638,6 +638,7 @@ as $$
         'orders.view', 'orders.create', 'orders.edit', 'orders.complete', 'orders.complete_with_exception', 'orders.delete',
         'clients.view', 'clients.create', 'clients.edit', 'clients.delete',
         'catalog.view', 'catalog.create', 'catalog.edit', 'catalog.delete',
+        'stock.view', 'stock.move',
         'finance.view', 'finance.create', 'finance.edit', 'finance.delete',
         'team.view', 'users.manage', 'users.delete', 'roles.manage', 'roles.delete'
       ] = '{}'::jsonb
@@ -672,6 +673,10 @@ as $$
           where permission.key = any (array['catalog.create', 'catalog.edit', 'catalog.delete'])
             and permission.value = 'true'::jsonb
         )
+      )
+      and (
+        candidate -> 'stock.view' is not distinct from 'true'::jsonb
+        or candidate -> 'stock.move' is distinct from 'true'::jsonb
       )
       and (
         candidate -> 'finance.view' = 'true'::jsonb

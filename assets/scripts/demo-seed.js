@@ -2,7 +2,7 @@
   "use strict";
 
   // Seed upgrades remain append-only; the provider tracks seeded IDs to preserve user edits and deletions.
-  const SEED_VERSION = 4;
+  const SEED_VERSION = 5;
   const SEED_ID_VERSION = 1;
   const COMPANY_CENOURA = "cenoura_tech_solutions";
   const COMPANY_ACEGUA = "acegua_security";
@@ -112,6 +112,8 @@
       ["acegua-alarm", COMPANY_ACEGUA, "Central de alarme DEMO", "produto", "Alarme", "un", 890, 610, "Equipamento fictício para composição de orçamento."],
       ["acegua-battery", COMPANY_ACEGUA, "Bateria auxiliar DEMO", "material", "Alarme", "un", 145, 85, "Material demonstrativo; não representa saldo de estoque."],
       ["acegua-cable", COMPANY_ACEGUA, "Cabo de rede externo DEMO", "material", "Cabeamento", "m", 7.2, 4, "Material demonstrativo; não representa saldo de estoque."],
+      ["cts-stock-camera", COMPANY_CENOURA, "Câmera para estoque DEMO", "produto", "CFTV", "un", 620, 410, "Item fictício para movimentações de estoque."],
+      ["acegua-stock-cable", COMPANY_ACEGUA, "Cabo para estoque DEMO", "material", "Cabeamento", "m", 7.2, 4, "Item fictício para movimentações de estoque."],
     ].map(([key, company, name, kind, category, unit, price, costPrice, description]) => ({
       id: makeId("catalog", key),
       name,
@@ -123,7 +125,7 @@
       costPrice,
       reference: `DEMO-${key.toUpperCase()}`,
       isActive: true,
-      tracksStock: false,
+      tracksStock: key.includes("-stock-"),
       description,
       image: "",
     }));
@@ -704,6 +706,16 @@
         createdAt: reportedAt,
         updatedAt: reportedAt,
       },
+      {
+        id: makeId("role", "stock"),
+        name: "Estoque DEMO",
+        description: "Cargo fictício para consultar e movimentar estoque.",
+        permissions: { "stock.view": true, "stock.move": true },
+        hierarchy: 30,
+        isSystem: false,
+        createdAt: reportedAt,
+        updatedAt: reportedAt,
+      },
     ];
 
     const coordinationUserId = makeId("user", "coordination");
@@ -735,6 +747,16 @@
         email: "financeiro.acegua@demo.invalid",
         roleId: makeId("role", "finance"),
         companies: [COMPANY_ACEGUA],
+        can_complete_orders_with_exception: false,
+        createdAt: reportedAt,
+      },
+      {
+        id: makeId("user", "stock"),
+        userId: makeId("user", "stock"),
+        full_name: "Estoque DEMO",
+        email: "estoque@demo.invalid",
+        roleId: makeId("role", "stock"),
+        companies: [COMPANY_CENOURA, COMPANY_ACEGUA],
         can_complete_orders_with_exception: false,
         createdAt: reportedAt,
       },

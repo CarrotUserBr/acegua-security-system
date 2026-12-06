@@ -73,7 +73,7 @@
     const seedApi = globalThis.AceguaDemoSeed;
     const indexedDbApi = globalThis.AceguaDemoIndexedDB;
     assert(seedApi && indexedDbApi, "Os módulos do seed e do provedor devem estar carregados.");
-    assert(seedApi.version === 4, "A versão do seed deve ser explícita.");
+    assert(seedApi.version === 5, "A versão do seed deve ser explícita.");
 
     const databaseName = `acegua-seed-test-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     databaseNames.push(databaseName);
@@ -85,11 +85,11 @@
         provider,
         now: "2026-12-02T12:00:00.000-03:00",
       }));
-    assert(firstRun.initialized && firstRun.version === 4, "A primeira inicialização não gravou a versão atual.");
+    assert(firstRun.initialized && firstRun.version === 5, "A primeira inicialização não gravou a versão atual.");
     assert(localStorageTouches === 0, "O seed acessou localStorage.");
 
     const metadata = await provider.readMetadata("demoSeedVersion");
-    assert(metadata && metadata.value === 4, "A versão do seed não foi registrada em metadata.");
+    assert(metadata && metadata.value === 5, "A versão do seed não foi registrada em metadata.");
     assert(metadata.seededAt === firstRun.seededAt, "O timestamp de seed não corresponde à metadata.");
 
     const clients = await provider.readCollection("clients");
@@ -107,7 +107,7 @@
     const profiles = await provider.readCollection("userProfiles");
 
     assert(clients.length === 8, "O seed deve criar quatro clientes por empresa.");
-    assert(catalog.length === 16, "O seed deve criar oito itens de catálogo por empresa.");
+    assert(catalog.length === 18, "O seed deve criar nove itens de catálogo por empresa.");
     assert(orders.length === 14, "O seed deve conter sete registros entre orçamentos e OS por empresa.");
     assert(transactions.length === 10, "O seed deve incluir as transações financeiras e as tarifas separadas das transferências.");
     assert(wallets.length === 8 && exchangeRates.length === 2, "O seed deve adicionar carteiras e câmbio fictícios para as duas empresas.");
@@ -115,11 +115,11 @@
     assert(declarations.length === 4, "O seed deve criar declarações aprovadas e pendentes.");
     assert(receivables.length === 2 && payments.length === 2, "Recebíveis e pagamentos não têm a quantidade esperada.");
     assert(overrides.length === 2, "As exceções de conclusão compatíveis não foram criadas.");
-    assert(roles.length === 3 && profiles.length === 3, "Os cargos e perfis simulados não foram criados.");
+    assert(roles.length === 4 && profiles.length === 4, "Os cargos e perfis simulados não foram criados.");
 
     [companies.cenoura, companies.acegua].forEach((company) => {
       assert(clients.filter((client) => client.company === company).length === 4, `Clientes da empresa ${company} incorretos.`);
-      assert(catalog.filter((item) => item.company === company).length === 8, `Catálogo da empresa ${company} incorreto.`);
+      assert(catalog.filter((item) => item.company === company).length === 9, `Catálogo da empresa ${company} incorreto.`);
       assert(orders.filter((order) => order.company === company).length === 7, `Ordens da empresa ${company} incorretas.`);
       assert(transactions.filter((entry) => entry.company === company).length === 5, `Finanças da empresa ${company} incorretas.`);
       assert(wallets.filter((entry) => entry.company === company).length === 4, `Carteiras fictícias da empresa ${company} incorretas.`);
@@ -148,7 +148,12 @@
     });
     assert(clients.every((client) => client.email.endsWith("@demo.invalid")), "Há contato que não usa domínio fictício reservado.");
     assert(clients.every((client) => client.phone === "00000-0000"), "Há telefone que não é um dado de demonstração.");
-    assert(catalog.every((item) => item.tracksStock === false), "O seed não deve simular saldo ou movimentos de estoque.");
+    assert(catalog.filter((item) => item.tracksStock).length === 2, "O seed deve incluir um item de estoque por empresa.");
+    const stockRole = roles.find((role) => role.name === "Estoque DEMO");
+    const stockProfile = profiles.find((profile) => profile.roleId === stockRole.id);
+    assert(stockProfile && stockRole.permissions["stock.view"] && stockRole.permissions["stock.move"], "O perfil DEMO de estoque não está disponível.");
+    const initialStock = await provider.listStockBalances({ actorId: stockProfile.userId, companyScope: [companies.cenoura, companies.acegua] });
+    assert(initialStock.length === 2 && initialStock.every((item) => item.quantity === 0), "Os itens fictícios devem iniciar sem saldo.");
     assert(roles.every((role) => role.id.startsWith("demo-") && role.isSystem === false), "Cargo fictício inválido.");
     assert(profiles.every((profile) => !("password" in profile) && !("authUserId" in profile)), "O seed não pode criar credenciais ou vínculos Auth.");
 
@@ -230,7 +235,7 @@
       provider,
       now: "2027-01-15T12:00:00.000-03:00",
     }));
-    assert(!secondRun.initialized && secondRun.version === 4, "A segunda inicialização não foi idempotente.");
+    assert(!secondRun.initialized && secondRun.version === 5, "A segunda inicialização não foi idempotente.");
     assert((await provider.readCollection("clients")).length === 8, "A segunda inicialização duplicou clientes.");
     assert(
       (await provider.readCollection("clients")).some((client) => client.id === editedClient.id && client.name === editedClient.name),
@@ -262,19 +267,35 @@
       isActive: true,
       tracksStock: false,
     };
-    const upgradeResult = await provider.initializeSeed(5, {
+    const upgradeResult = await provider.initializeSeed(6, {
       clients: [...clients, versionFiveClient],
       catalogItems: [...catalog, versionFiveCatalogItem],
     }, {
       seededAt: "2027-01-15T12:00:00.000-03:00",
     });
-    assert(upgradeResult.initialized && upgradeResult.version === 5, "A atualização aditiva do seed falhou.");
+    assert(upgradeResult.initialized && upgradeResult.version === 6, "A atualização aditiva do seed falhou.");
     assert((await provider.readCollection("clients")).length === 9, "A atualização do seed removeu registros existentes.");
     const upgradedCatalog = await provider.readCollection("catalogItems");
     assert(upgradedCatalog.length === catalog.length, "A atualização do seed restaurou um item removido ou duplicou itens.");
     assert(!upgradedCatalog.some((item) => item.id === removableCatalogItem.id), "A atualização do seed restaurou um registro excluído.");
     assert(upgradedCatalog.some((item) => item.id === versionFiveCatalogItem.id), "O novo registro da versão 5 não foi inserido.");
-    assert((await provider.readMetadata("demoSeedVersion")).value === 5, "A metadata não foi atualizada para a versão 5.");
+    assert((await provider.readMetadata("demoSeedVersion")).value === 6, "A metadata não foi atualizada para a versão 6.");
+
+    const versionFourName = `${databaseName}-version-four`;
+    databaseNames.push(versionFourName);
+    const versionFourProvider = indexedDbApi.createProvider({ databaseName: versionFourName });
+    providers.push(versionFourProvider);
+    const coordinator = roles.find((role) => role.name === "Coordenação DEMO");
+    const editedCoordinator = { ...coordinator, description: "Edição preservada" };
+    await versionFourProvider.initializeSeed(4, {
+      roles: [editedCoordinator],
+      catalogItems: catalog.filter((item) => !item.tracksStock),
+    });
+    await seedApi.initialize({ provider: versionFourProvider, now: "2026-12-03T12:00:00.000-03:00" });
+    const upgradedRoles = await versionFourProvider.readCollection("roles");
+    const upgradedStock = (await versionFourProvider.readCollection("catalogItems")).filter((item) => item.tracksStock);
+    assert(upgradedRoles.find((role) => role.id === coordinator.id).description === "Edição preservada", "O seed de estoque alterou cargo existente.");
+    assert(upgradedStock.length === 2 && upgradedRoles.some((role) => role.name === "Estoque DEMO"), "A versão 4 não recebeu os itens e perfil de estoque.");
 
     const previousSeedName = `${databaseName}-previous-version`;
     databaseNames.push(previousSeedName);
@@ -314,7 +335,7 @@
     const upgradedTransferFees = (await previousSeedProvider.readCollection("financialTransactions"))
       .filter((entry) => entry.financialTransferId);
     assert(upgradedTransferFees.length === 2, "A atualização da versão 3 não lançou as tarifas existentes.");
-    assert((await previousSeedProvider.readMetadata("demoSeedVersion")).value === 4, "A atualização não gravou a versão 4.");
+    assert((await previousSeedProvider.readMetadata("demoSeedVersion")).value === 5, "A atualização não gravou a versão 5.");
 
     const failureName = `${databaseName}-failure`;
     databaseNames.push(failureName);
@@ -335,7 +356,7 @@
     assert(typeof globalThis.supabase === "undefined", "A página de teste não deveria carregar o SDK Supabase.");
     assert(localStorageTouches === 0, "O seed acessou localStorage.");
     return [
-      "PASS: primeira inicialização, metadata versão 4 e idempotência",
+      "PASS: primeira inicialização, metadata versão 5 e idempotência",
       "PASS: clientes, catálogo, orçamentos, OS e itens por empresa",
       "PASS: declarações, recebíveis, pagamentos e valores coerentes",
       "PASS: transferências, tarifas, snapshots cambiais, isolamento e atualização da versão anterior",

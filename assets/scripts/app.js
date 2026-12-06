@@ -13,6 +13,7 @@ const PAYABLE_PAYMENTS_STORAGE_KEY = "acegua-payable-payments-v1";
 const PAYABLE_RECURRENCES_STORAGE_KEY = "acegua-payable-recurrences-v1";
 const FINANCIAL_RECONCILIATIONS_STORAGE_KEY = "acegua-financial-reconciliations-v1";
 const FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY = "acegua-financial-period-closures-v1";
+const STOCK_MOVEMENTS_STORAGE_KEY = "acegua-stock-movements-v1";
 const LEGACY_STORAGE_KEYS = [
   STORAGE_KEY, CLIENT_STORAGE_KEY, CATALOG_STORAGE_KEY, FINANCE_STORAGE_KEY,
   FINANCE_WALLETS_STORAGE_KEY, FINANCE_EXCHANGE_RATES_STORAGE_KEY,
@@ -20,6 +21,7 @@ const LEGACY_STORAGE_KEYS = [
   RECEIVABLES_STORAGE_KEY, RECEIVABLE_PAYMENTS_STORAGE_KEY,
   PAYABLES_STORAGE_KEY, PAYABLE_PAYMENTS_STORAGE_KEY, PAYABLE_RECURRENCES_STORAGE_KEY,
   FINANCIAL_RECONCILIATIONS_STORAGE_KEY, FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY,
+  STOCK_MOVEMENTS_STORAGE_KEY,
 ];
 const WEATHER_CACHE_KEY = "acegua-weather-forecast-v1";
 const WEATHER_REQUEST_STATE_KEY = "acegua-weather-request-state-v1";
@@ -82,6 +84,10 @@ const permissionGroups = [
     ["catalog.create", "Cadastrar itens"],
     ["catalog.edit", "Editar itens"],
     ["catalog.delete", "Inativar itens"],
+  ] },
+  { title: "Estoque", permissions: [
+    ["stock.view", "Visualizar estoque"],
+    ["stock.move", "Registrar movimentações de estoque"],
   ] },
   { title: "Financeiro", permissions: [
     ["finance.view", "Visualizar movimentações financeiras"],
@@ -458,6 +464,12 @@ let demoTransitioning = false;
 let demoGeneration = 0;
 let legacyStorage = null;
 let legacySnapshot = null;
+let stockBalances = [];
+let stockMovements = [];
+let stockAttempt = null;
+let stockBusy = false;
+let stockEpoch = 0;
+let stockLoadSequence = 0;
 const demoProviderOperations = new Set();
 let activeTeamTab = "users";
 let toastTimeout;
@@ -479,6 +491,8 @@ const dataProviders = Object.freeze({
     saveOrders: saveLegacyOrders,
     deleteOrder: deleteLegacyOrder,
     saveCollectionsAtomically: saveLegacyCollectionsAtomically,
+    listStockBalances: listLegacyStockBalances,
+    recordStockMovement: recordLegacyStockMovement,
   }),
   [DATA_ENVIRONMENTS.DEMO]: window.AceguaDemoIndexedDB
     ? window.AceguaDemoIndexedDB.createProvider()
@@ -1359,7 +1373,7 @@ async function saveOrders(order, isNew = false) {
     const save = () => currentDataProvider().saveOrders(
       order,
       isNew,
-      orders,
+      isDemoEnvironment() ? undefined : orders,
       demoCompanyScope(),
     );
     return await (isDemoEnvironment() ? runDemoProviderOperation(save) : save());
@@ -1412,7 +1426,7 @@ async function deleteCloudOrder(id) {
 
 async function deleteOrderRecord(id) {
   try {
-    const remove = () => currentDataProvider().deleteOrder(id, orders, demoCompanyScope());
+    const remove = () => currentDataProvider().deleteOrder(id, isDemoEnvironment() ? undefined : orders, demoCompanyScope());
     return await (isDemoEnvironment() ? runDemoProviderOperation(remove) : remove());
   } catch (error) {
     if (isCloudEnvironment()) {
@@ -2554,6 +2568,37 @@ function confirmIncompleteOrderItems(order) {
   return window.confirm(`Esta OS tem ${incompleteItems.length} item(ns) pendente(s) ou em andamento: ${names}${remaining}. Deseja continuar o encerramento da OS mesmo assim?`);
 }
 
+async function changeOrderItemWithStock(order, item, changes) {
+  const expectedQuantity = Number(item.executedQuantity || 0);
+  const expectedStatus = item.status;
+  const expectedNotes = item.notes || "";
+  if (isCloudEnvironment()) {
+    const { error } = await supabaseClient.rpc("change_order_item_with_stock", {
+      p_id: item.id, p_expected_quantity: expectedQuantity, p_expected_status: expectedStatus,
+      p_expected_notes: expectedNotes, p_quantity: changes.quantity === undefined ? null : changes.quantity,
+      p_status: changes.status || null, p_notes: changes.notes || "", p_remove: changes.remove === true,
+    });
+    if (error) throw error;
+    await loadServiceOrderItems();
+  } else {
+    const provider = currentDataProvider();
+    const generation = demoGeneration;
+    const actorId = currentProfileUserId();
+    const scope = demoCompanyScope();
+    const refreshed = await runDemoProviderOperation(async () => {
+      await provider.changeOrderItem({
+        orderId: order.id, itemId: item.id, actorId, expectedQuantity, expectedStatus, expectedNotes, ...changes,
+      }, { companyScope: scope });
+      return provider.readOrders({ company: order.company });
+    });
+    if (!isDemoEnvironment() || generation !== demoGeneration || currentProfileUserId() !== actorId) return false;
+    const updated = refreshed.find((entry) => entry.id === order.id);
+    if (!updated) throw new Error("A ordem atualizada não está mais disponível.");
+    orders = orders.map((entry) => entry.id === order.id ? normalizeServiceOrder(updated) : entry);
+  }
+  return true;
+}
+
 async function addServiceOrderItem() {
   const orderId = elements.orderDetailsForm.elements.id.value;
   const order = orders.find((item) => item.id === orderId);
@@ -2633,6 +2678,8 @@ async function updateServiceOrderItem(button) {
     return;
   }
 
+  if (button.disabled) return;
+  button.disabled = true;
   try {
     let order = displayedOrder;
     if (isDemoEnvironment()) {
@@ -2669,15 +2716,8 @@ async function updateServiceOrderItem(button) {
       announce("Informe uma quantidade executada maior que zero para concluir o item.");
       return;
     }
-    if (isCloudEnvironment()) {
-      const { error } = await supabaseClient.rpc("update_service_order_item", {
-        p_id: currentItem.id,
-        p_executed_quantity: quantity,
-        p_status: status,
-        p_notes: notes,
-      });
-      if (error) throw error;
-      await loadServiceOrderItems();
+    if (isCloudEnvironment() || isDemoEnvironment()) {
+      if (!await changeOrderItemWithStock(order, currentItem, { quantity, status, notes })) return;
     } else {
       const updatedItem = { ...currentItem, executedQuantity: quantity, status, notes };
       const updatedOrder = {
@@ -2695,6 +2735,8 @@ async function updateServiceOrderItem(button) {
   } catch (error) {
     console.error("Não foi possível salvar o andamento do item da OS.", error);
     announce(error.message || "Não foi possível salvar o andamento do item.");
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -2711,13 +2753,13 @@ async function deleteServiceOrderItem(button) {
   if (!card || !item || !canEditItems) return;
 
   const plannedQuantity = Number(item.plannedQuantity) || 0;
-  if (!window.confirm(`Remover "${item.name}" (${plannedQuantity} ${item.unit}) desta OS? A quantidade, o andamento e as observações deste item serão excluídos. O catálogo e o orçamento original não serão alterados.`)) return;
+  if (!window.confirm(`Remover "${item.name}" (${plannedQuantity} ${item.unit}) desta OS? Unidades baixadas pelo estoque serão devolvidas. O catálogo e o orçamento original não serão alterados.`)) return;
 
+  if (button.disabled) return;
+  button.disabled = true;
   try {
-    if (isCloudEnvironment()) {
-      const { error } = await supabaseClient.rpc("delete_service_order_item", { p_id: item.id });
-      if (error) throw error;
-      await loadServiceOrderItems();
+    if (isCloudEnvironment() || isDemoEnvironment()) {
+      if (!await changeOrderItemWithStock(order, item, { remove: true })) return;
     } else {
       const updatedOrder = {
         ...order,
@@ -2736,6 +2778,8 @@ async function deleteServiceOrderItem(button) {
   } catch (error) {
     console.error("Não foi possível remover o item da ordem de serviço.", error);
     announce(error.message || "Não foi possível remover o item da OS.");
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -3030,7 +3074,8 @@ function getDefaultPage() {
     : hasPermission("orders.view") ? "ordens"
       : hasPermission("clients.view") ? "clientes"
         : hasPermission("catalog.view") ? "catalogo"
-          : hasPermission("finance.view") ? "financeiro" : "equipe";
+          : hasPermission("stock.view") ? "estoque"
+            : hasPermission("finance.view") ? "financeiro" : "equipe";
 }
 
 function canAccessPage(page) {
@@ -3041,6 +3086,7 @@ function canAccessPage(page) {
     orcamentos: "orders.view",
     clientes: "clients.view",
     catalogo: "catalog.view",
+    estoque: "stock.view",
     financeiro: "finance.view",
   };
   if (page === "equipe") {
@@ -3052,7 +3098,7 @@ function canAccessPage(page) {
 function navigateToInitialRoute() {
   if (routeClientProfileHash()) return;
 
-  const knownPages = ["inicio", "ordens", "agenda", "orcamentos", "clientes", "catalogo", "equipe", "financeiro"];
+  const knownPages = ["inicio", "ordens", "agenda", "orcamentos", "clientes", "catalogo", "estoque", "equipe", "financeiro"];
   const requestedPage = window.location.hash.slice(1);
   const routes = {
     "ordens/andamento": { page: "ordens", filter: "andamento" },
@@ -4506,10 +4552,263 @@ function getLegacyStorage() {
 
 async function saveLegacyCollectionsAtomically(collections) {
   if (!legacySnapshot) throw new Error("Os dados locais ainda não foram carregados.");
-  ensureNoClosedFinancialPeriodChanges(collections);
-  const written = await getLegacyStorage().write(collections, new Map(legacySnapshot));
+  if (Object.prototype.hasOwnProperty.call(collections, STOCK_MOVEMENTS_STORAGE_KEY)) {
+    throw new Error("O histórico de estoque só pode ser alterado pela operação de estoque.");
+  }
+  const pending = { ...collections };
+  if (Object.prototype.hasOwnProperty.call(collections, STORAGE_KEY)) {
+    const previousOrders = window.AceguaLegacyStock.parseList(legacySnapshot.get(STORAGE_KEY), "Ordens")
+      .map(normalizeServiceOrder);
+    const currentOrders = collections[STORAGE_KEY].map(normalizeServiceOrder);
+    const movements = window.AceguaLegacyStock.parseList(legacySnapshot.get(STOCK_MOVEMENTS_STORAGE_KEY), "Histórico de estoque");
+    const catalog = window.AceguaLegacyStock.parseList(legacySnapshot.get(CATALOG_STORAGE_KEY), "Catálogo").map(normalizeCatalogItem);
+    window.AceguaLegacyStock.validateCatalog(movements, catalog);
+    window.AceguaStockRules.protectOrderHistory(previousOrders, currentOrders, movements);
+    const updatedMovements = window.AceguaStockRules.applyOrderChanges({
+      previousItems: window.AceguaStockRules.flattenOrderItems(previousOrders),
+      currentItems: window.AceguaStockRules.flattenOrderItems(currentOrders),
+      catalog, movements,
+      createMovement: (movement) => ({
+        ...movement, id: createRequestUuid(), actorName: "Usuário local", createdAt: new Date().toISOString(),
+      }),
+    });
+    if (updatedMovements.length !== movements.length) {
+      window.AceguaLegacyStock.validateCatalog(updatedMovements, catalog);
+      pending[STOCK_MOVEMENTS_STORAGE_KEY] = updatedMovements;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(collections, CATALOG_STORAGE_KEY)) {
+    const movements = pending[STOCK_MOVEMENTS_STORAGE_KEY]
+      || window.AceguaLegacyStock.parseList(legacySnapshot.get(STOCK_MOVEMENTS_STORAGE_KEY), "Histórico de estoque");
+    window.AceguaLegacyStock.validateCatalog(movements, collections[CATALOG_STORAGE_KEY]);
+  }
+  ensureNoClosedFinancialPeriodChanges(pending);
+  const written = await getLegacyStorage().write(pending, new Map(legacySnapshot));
   written.forEach((value, key) => legacySnapshot.set(key, value));
 }
+
+async function recordLegacyStockMovement(input) {
+  if (!legacySnapshot) throw new Error("Os dados locais ainda não foram carregados.");
+  const movements = window.AceguaLegacyStock.parseList(legacySnapshot.get(STOCK_MOVEMENTS_STORAGE_KEY), "Histórico de estoque");
+  const catalog = window.AceguaLegacyStock.parseList(legacySnapshot.get(CATALOG_STORAGE_KEY), "Catálogo");
+  const result = window.AceguaLegacyStock.prepare(input, movements, catalog);
+  if (!result.unchanged) {
+    const written = await getLegacyStorage().write({ [STOCK_MOVEMENTS_STORAGE_KEY]: result.movements }, new Map(legacySnapshot));
+    written.forEach((value, key) => legacySnapshot.set(key, value));
+  }
+  return result.movement;
+}
+
+function listLegacyStockBalances() {
+  if (!legacySnapshot) throw new Error("Os dados locais ainda não foram carregados.");
+  const movements = window.AceguaLegacyStock.parseList(legacySnapshot.get(STOCK_MOVEMENTS_STORAGE_KEY), "Histórico de estoque");
+  const catalog = window.AceguaLegacyStock.parseList(legacySnapshot.get(CATALOG_STORAGE_KEY), "Catálogo");
+  return window.AceguaLegacyStock.listBalances(movements, catalog);
+}
+
+function clearStockWorkspace() {
+  stockEpoch += 1;
+  stockLoadSequence += 1;
+  stockBalances = [];
+  stockMovements = [];
+  stockAttempt = null;
+  stockBusy = false;
+  const form = document.querySelector("#stock-movement-form");
+  form.reset();
+  document.querySelector("#stock-movement-fields").disabled = false;
+  form.querySelector('button[type="submit"]').disabled = false;
+  form.querySelector('button[type="submit"]').textContent = "Registrar movimentação";
+  document.querySelector("#stock-discard-attempt").hidden = true;
+  document.querySelector("#stock-attempt-message").textContent = "";
+  document.querySelector("#stock-message").textContent = "";
+  document.querySelector("#stock-balances").textContent = "";
+  document.querySelector("#stock-history").textContent = "";
+  document.querySelector("#stock-balance-summary").textContent = "";
+  document.querySelector("#stock-history-summary").textContent = "";
+  document.querySelector("#stock-company-filter").innerHTML = '<option value="">Todas autorizadas</option>';
+}
+
+function stockScope() {
+  return isDemoEnvironment() ? demoCompanyScope() : accessibleCompanies();
+}
+
+async function loadStockWorkspace() {
+  if (!hasPermission("stock.view")) return;
+  const epoch = stockEpoch;
+  const sequence = ++stockLoadSequence;
+  const scope = stockScope();
+  const message = document.querySelector("#stock-message");
+  message.textContent = "Carregando estoque...";
+  try {
+    let balances;
+    let movements;
+    if (isCloudEnvironment()) {
+      const result = await supabaseClient.rpc("list_stock_balances");
+      if (result.error) throw result.error;
+      balances = result.data.map((item) => ({
+        catalogItemId: item.catalog_item_id, company: item.company, name: item.name,
+        unit: item.unit, isActive: item.is_active, quantity: Number(item.quantity),
+      }));
+      movements = [];
+      for (let offset = 0; ; offset += 500) {
+        const page = await supabaseClient.from("stock_movements").select("*")
+          .order("created_at", { ascending: false }).order("id", { ascending: false })
+          .range(offset, offset + 499);
+        if (page.error) throw page.error;
+        movements.push(...page.data.map((entry) => ({
+          id: entry.id, catalogItemId: entry.catalog_item_id, company: entry.company,
+          kind: entry.kind, quantity: Number(entry.quantity), balanceAfter: Number(entry.balance_after),
+          reason: entry.reason, actorName: entry.actor_name, createdAt: entry.created_at,
+          serviceOrderId: entry.service_order_id, serviceOrderItemId: entry.service_order_item_id,
+        })));
+        if (page.data.length < 500) break;
+      }
+    } else if (isDemoEnvironment()) {
+      const provider = currentDataProvider();
+      balances = await runDemoProviderOperation(() => provider.listStockBalances({
+        actorId: currentProfileUserId(), companyScope: scope,
+      }));
+      movements = await runDemoProviderOperation(() => provider.readCollection("stockMovements", [], { company: scope }));
+    } else {
+      balances = await currentDataProvider().listStockBalances();
+      movements = window.AceguaLegacyStock.parseList(legacySnapshot.get(STOCK_MOVEMENTS_STORAGE_KEY), "Histórico de estoque");
+    }
+    if (epoch !== stockEpoch || sequence !== stockLoadSequence || !hasPermission("stock.view")) return;
+    stockBalances = balances.filter((item) => scope.includes(item.company));
+    stockMovements = movements.filter((item) => scope.includes(item.company))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    const companyFilter = document.querySelector("#stock-company-filter");
+    const selected = companyFilter.value;
+    companyFilter.innerHTML = '<option value="">Todas autorizadas</option>' + scope.map((company) =>
+      `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`).join("");
+    companyFilter.value = scope.includes(selected) ? selected : "";
+    message.textContent = "";
+    renderStockWorkspace();
+  } catch (error) {
+    if (epoch !== stockEpoch || sequence !== stockLoadSequence) return;
+    console.error("Não foi possível carregar o estoque.", error);
+    stockBalances = [];
+    stockMovements = [];
+    renderStockWorkspace();
+    message.textContent = `Não foi possível carregar o estoque: ${error.message || "erro desconhecido"}. No Cloud, confira se a migration de estoque foi aplicada.`;
+  }
+}
+
+function stockQuantity(value) {
+  return Number(value).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+}
+
+function renderStockWorkspace() {
+  const company = document.querySelector("#stock-company-filter").value;
+  const search = document.querySelector("#stock-search").value.trim().toLocaleLowerCase("pt-BR");
+  const items = stockBalances.filter((item) => (!company || item.company === company)
+    && item.name.toLocaleLowerCase("pt-BR").includes(search));
+  const itemById = new Map(stockBalances.map((item) => [item.catalogItemId, item]));
+  document.querySelector("#stock-balances").innerHTML = items.map((item) =>
+    `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(companyLabels[item.company])}</td><td>${item.isActive ? "Ativo" : "Inativo"}</td><td>${escapeHtml(stockQuantity(item.quantity))} ${escapeHtml(item.unit)}</td></tr>`).join("");
+  document.querySelector("#stock-balance-summary").textContent = `${items.length} item(ns) encontrado(s).`;
+
+  const panel = document.querySelector("#stock-movement-panel");
+  panel.hidden = !hasPermission("stock.move");
+  const select = document.querySelector('#stock-movement-form [name="item"]');
+  if (!stockAttempt) {
+    const selected = select.value;
+    const options = stockBalances.filter((item) => item.isActive && (!company || item.company === company));
+    select.innerHTML = '<option value="">Selecione um item</option>' + options.map((item) =>
+      `<option value="${escapeHtml(item.catalogItemId)}">${escapeHtml(item.name)} · ${escapeHtml(companyLabels[item.company])} · ${escapeHtml(stockQuantity(item.quantity))} ${escapeHtml(item.unit)}</option>`).join("");
+    select.value = options.some((item) => item.catalogItemId === selected) ? selected : "";
+  }
+  const kind = document.querySelector("#stock-kind-filter").value;
+  const from = document.querySelector("#stock-from-filter").value;
+  const to = document.querySelector("#stock-to-filter").value;
+  const entries = stockMovements.filter((entry) => {
+    const item = itemById.get(entry.catalogItemId);
+    const date = new Date(entry.createdAt);
+    const day = Number.isFinite(date.getTime()) ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` : "";
+    return (!company || entry.company === company) && (!kind || entry.kind === kind)
+      && (!from || day >= from) && (!to || day <= to)
+      && (!search || item && item.name.toLocaleLowerCase("pt-BR").includes(search));
+  });
+  document.querySelector("#stock-history").innerHTML = entries.map((entry) => {
+    const item = itemById.get(entry.catalogItemId);
+    const date = new Date(entry.createdAt);
+    return `<tr><td>${escapeHtml(Number.isFinite(date.getTime()) ? date.toLocaleString("pt-BR") : "—")}</td><td>${escapeHtml(item ? item.name : entry.catalogItemId)} · ${escapeHtml(companyLabels[entry.company])}</td><td>${entry.kind === "entrada" ? "Entrada" : "Saída"}</td><td>${escapeHtml(stockQuantity(entry.quantity))} ${escapeHtml(item ? item.unit : entry.unit || "")}</td><td>${escapeHtml(stockQuantity(entry.balanceAfter))}</td><td>${escapeHtml(entry.reason)}${entry.serviceOrderId ? ` · OS ${escapeHtml(entry.serviceOrderId)}` : ""}</td><td>${escapeHtml(entry.actorName)}</td></tr>`;
+  }).join("");
+  document.querySelector("#stock-history-summary").textContent = `${entries.length} movimentação(ões) encontrada(s).`;
+}
+
+document.querySelector("#stock-refresh").addEventListener("click", loadStockWorkspace);
+["#stock-company-filter", "#stock-search", "#stock-kind-filter", "#stock-from-filter", "#stock-to-filter"]
+  .forEach((selector) => document.querySelector(selector).addEventListener("input", renderStockWorkspace));
+document.querySelector("#stock-discard-attempt").addEventListener("click", () => {
+  if (stockBusy || !stockAttempt) return;
+  if (!window.confirm("A operação pode ter sido registrada mesmo sem resposta. Confira o histórico antes de repetir. Descartar esta tentativa?")) return;
+  stockAttempt = null;
+  document.querySelector("#stock-movement-fields").disabled = false;
+  document.querySelector("#stock-discard-attempt").hidden = true;
+  document.querySelector("#stock-attempt-message").textContent = "";
+  document.querySelector('#stock-movement-form button[type="submit"]').textContent = "Registrar movimentação";
+  loadStockWorkspace();
+});
+document.querySelector("#stock-movement-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (stockBusy || !hasPermission("stock.view") || !hasPermission("stock.move")) return;
+  const form = event.currentTarget;
+  if (!stockAttempt) {
+    const item = stockBalances.find((entry) => entry.catalogItemId === form.elements.namedItem("item").value && entry.isActive);
+    const quantity = Number(form.elements.quantity.value);
+    const reason = form.elements.reason.value.trim();
+    if (!item || !stockScope().includes(item.company) || !isValidItemQuantity(quantity) || !reason || reason.length > 500) {
+      announce("Confira item, quantidade e justificativa da movimentação.");
+      return;
+    }
+    stockAttempt = {
+      id: isDemoEnvironment() ? `demo-stock-${createRequestUuid()}` : createRequestUuid(),
+      catalogItemId: item.catalogItemId, company: item.company, kind: form.elements.kind.value,
+      quantity, reason, actorId: currentProfileUserId(),
+    };
+  }
+  const attempt = stockAttempt;
+  const epoch = stockEpoch;
+  stockBusy = true;
+  document.querySelector("#stock-movement-fields").disabled = true;
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  document.querySelector("#stock-discard-attempt").hidden = true;
+  document.querySelector("#stock-attempt-message").textContent = "Registrando movimentação...";
+  try {
+    if (isCloudEnvironment()) {
+      const result = await supabaseClient.rpc("record_stock_movement", {
+        p_request_id: attempt.id, p_catalog_item_id: attempt.catalogItemId, p_company: attempt.company,
+        p_kind: attempt.kind, p_quantity: attempt.quantity, p_reason: attempt.reason,
+      });
+      if (result.error) throw result.error;
+    } else if (isDemoEnvironment()) {
+      await runDemoProviderOperation(() => currentDataProvider().recordStockMovement(attempt, { companyScope: stockScope() }));
+    } else {
+      await currentDataProvider().recordStockMovement(attempt);
+    }
+    if (epoch !== stockEpoch) return;
+    stockAttempt = null;
+    form.reset();
+    document.querySelector("#stock-movement-fields").disabled = false;
+    document.querySelector("#stock-attempt-message").textContent = "";
+    button.textContent = "Registrar movimentação";
+    announce("Movimentação de estoque registrada.");
+    await loadStockWorkspace();
+  } catch (error) {
+    if (epoch !== stockEpoch) return;
+    console.error("Não foi possível confirmar a movimentação de estoque.", error);
+    document.querySelector("#stock-attempt-message").textContent = `Não foi possível confirmar: ${error.message || "erro desconhecido"}. A operação pode ter sido registrada. Tente novamente com os mesmos dados ou confira o histórico antes de descartar.`;
+    document.querySelector("#stock-discard-attempt").hidden = false;
+    button.textContent = "Tentar novamente";
+  } finally {
+    if (epoch === stockEpoch) {
+      stockBusy = false;
+      button.disabled = false;
+    }
+  }
+});
 
 function postFinancialDeclarationLocally(declaration, nextTransactions, nextReceivables, walletId = null) {
   const receivedAmount = Number(declaration.confirmedReceivedAmount) || 0;
@@ -6387,6 +6686,7 @@ function renderAccountProfile(user = null, profile = null) {
 }
 
 function showStartupScreen(message = "Verificando sua sessão...") {
+  clearStockWorkspace();
   setAccountMenuOpen(false);
   document.querySelectorAll(".modal-backdrop").forEach((modal) => {
     modal.hidden = true;
@@ -6431,6 +6731,7 @@ function showApplication() {
 }
 
 function clearSessionUserState() {
+  clearStockWorkspace();
   currentAuthUser = null;
   currentProfile = null;
   currentPermissions = new Set();
@@ -6597,6 +6898,7 @@ function hasImportableLocalData(snapshot) {
       FINANCIAL_DECLARATIONS_STORAGE_KEY,
       RECEIVABLES_STORAGE_KEY,
       RECEIVABLE_PAYMENTS_STORAGE_KEY,
+      STOCK_MOVEMENTS_STORAGE_KEY,
     ]
     .some((key) => readLocalRecords(key, snapshot).length > 0);
 }
@@ -6682,6 +6984,7 @@ function applyPermissionsToInterface() {
     orcamentos: "orders.view",
     clientes: "clients.view",
     catalogo: "catalog.view",
+    estoque: "stock.view",
     equipe: "team.view",
     financeiro: "finance.view",
   };
@@ -6830,7 +7133,7 @@ async function loadCloudData(user) {
   ];
   if (hasPermission("clients.view")) receivableColumns.splice(4, 0, "client_id");
   syncCompanySelectors();
-  if (!["dashboard.view", "orders.view", "clients.view", "catalog.view", "finance.view", "team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission)) {
+  if (!["dashboard.view", "orders.view", "clients.view", "catalog.view", "stock.view", "finance.view", "team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission)) {
     throw new Error("Seu cargo ainda não tem acesso a nenhuma área do sistema.");
   }
 
@@ -7015,6 +7318,7 @@ async function loadDemoWorkspace(profileId, generation, selectedCompany = null) 
 }
 
 function showDemoWorkspace(workspace) {
+  clearStockWorkspace();
   document.querySelector("#demo-payable-form").hidden = true;
   document.querySelector("#demo-payable-payment-form").hidden = true;
   document.querySelector("#demo-payable-reversal-form").hidden = true;
@@ -7088,6 +7392,10 @@ function renderDemoCompanySelector() {
 }
 
 async function enterDemoEnvironment() {
+  if (stockBusy || stockAttempt) {
+    announce("Conclua ou descarte a tentativa de estoque antes de entrar no DEMO.");
+    return;
+  }
   if (isDemoEnvironment() || demoTransitioning) return;
   demoTransitioning = true;
   showStartupScreen("Preparando o ambiente DEMO local...");
@@ -7121,6 +7429,11 @@ async function enterDemoEnvironment() {
 
 async function switchDemoProfile(profileId) {
   if (!isDemoEnvironment() || demoTransitioning || !demoProfiles.some((profile) => profile.user_id === profileId)) return;
+  if (stockBusy || stockAttempt) {
+    elements.demoProfileSelect.value = currentProfileUserId();
+    announce("Conclua ou descarte a tentativa de estoque antes de trocar de perfil.");
+    return;
+  }
   const previousProfileId = currentProfile.user_id;
   demoTransitioning = true;
   elements.demoProfileSelect.disabled = true;
@@ -7146,6 +7459,11 @@ async function switchDemoProfile(profileId) {
 
 async function switchDemoCompany(companyValue) {
   if (!isDemoEnvironment() || demoTransitioning) return;
+  if (stockBusy || stockAttempt) {
+    elements.demoCompanySelect.value = demoViewCompany || "all";
+    announce("Conclua ou descarte a tentativa de estoque antes de trocar de empresa.");
+    return;
+  }
   const previousValue = demoViewCompany || "all";
   const selectedCompany = companyValue === "all" ? null : companyValue;
   if (selectedCompany && !currentCompanies.has(selectedCompany)) return;
@@ -7173,6 +7491,10 @@ async function switchDemoCompany(companyValue) {
 
 async function exitDemoEnvironment() {
   if (!isDemoEnvironment() || demoTransitioning) return;
+  if (stockBusy || stockAttempt) {
+    announce("Conclua ou descarte a tentativa de estoque antes de sair do DEMO.");
+    return;
+  }
   if (!window.confirm("Sair do DEMO e excluir permanentemente os dados fictícios deste navegador? Esta ação não pode ser desfeita.")) return;
   demoTransitioning = true;
   elements.exitDemo.disabled = true;
@@ -7305,8 +7627,10 @@ async function initializeApp() {
     elements.demoProfileSelect.hidden = true;
     elements.enterDemoAuth.hidden = true;
     elements.exportLocalData.hidden = false;
-    elements.importLocalData.hidden = true;
     syncCompanySelectors();
+    applyPermissionsToInterface();
+    document.querySelector('.nav-link[data-page="equipe"]').hidden = true;
+    elements.importLocalData.hidden = true;
     renderOrders();
     renderClients();
     renderCatalog();
@@ -8600,6 +8924,10 @@ elements.demoCompanySelect.addEventListener("change", (event) => {
 elements.cloudSignOut.addEventListener("click", async () => {
   if (!isCloudEnvironment()) return;
   if (!supabaseClient) return;
+  if (stockBusy || stockAttempt) {
+    announce("Conclua ou descarte a tentativa de estoque antes de sair da conta.");
+    return;
+  }
   setAccountMenuOpen(false);
   elements.cloudSignOut.disabled = true;
   try {
@@ -8636,6 +8964,9 @@ elements.exportLocalData.addEventListener("click", () => {
     accountsPayable: demoAccountsPayable,
     payablePayments: demoPayablePayments,
     payableRecurrences: demoPayableRecurrences,
+    stockMovements: isLegacyLocalEnvironment()
+      ? window.AceguaLegacyStock.parseList(legacySnapshot.get(STOCK_MOVEMENTS_STORAGE_KEY), "Histórico de estoque")
+      : [],
   };
   const file = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
   const url = window.URL.createObjectURL(file);
@@ -8650,6 +8981,10 @@ elements.exportLocalData.addEventListener("click", () => {
 async function importRecordsToCloud(importedData) {
   if (!isCloudEnvironment()) {
     throw new Error("A importação para o banco da equipe está bloqueada fora do ambiente cloud.");
+  }
+  if (!Array.isArray(importedData.stockMovements || [])) throw new Error("O histórico de estoque da cópia é inválido.");
+  if (importedData.stockMovements && importedData.stockMovements.length) {
+    throw new Error("A importação de movimentações de estoque ainda não é suportada. Preserve o arquivo de cópia.");
   }
   if ([importedData.accountsPayable, importedData.payablePayments, importedData.payableRecurrences]
     .some((records) => Array.isArray(records) && records.length > 0)) {
@@ -8836,6 +9171,7 @@ elements.importLocalData.addEventListener("click", async () => {
         financialDeclarations: readLocalRecords(FINANCIAL_DECLARATIONS_STORAGE_KEY, snapshot),
         accountsReceivable: readLocalRecords(RECEIVABLES_STORAGE_KEY, snapshot),
         receivablePayments: readLocalRecords(RECEIVABLE_PAYMENTS_STORAGE_KEY, snapshot),
+        stockMovements: readLocalRecords(STOCK_MOVEMENTS_STORAGE_KEY, snapshot),
       });
     } else {
       elements.localDataFile.click();
@@ -8927,6 +9263,7 @@ function navigateToPage(page, activeLink, clientId = null, options = {}) {
   if (page === "agenda") renderAgenda();
   if (["inicio", "agenda"].includes(page)) loadWeatherForecast();
   if (page === "financeiro") renderFinance();
+  if (page === "estoque") loadStockWorkspace();
 
   document.querySelectorAll(".nav-link[data-page]").forEach((link) => {
     const isActive = link === activeLink;
@@ -8935,7 +9272,7 @@ function navigateToPage(page, activeLink, clientId = null, options = {}) {
     else link.removeAttribute("aria-current");
   });
 
-  const labels = { inicio: "Visão geral", ordens: "Ordens de serviço", agenda: "Agenda", orcamentos: "Orçamentos", clientes: "Clientes", catalogo: "Catálogo", equipe: "Equipe", financeiro: "Financeiro" };
+  const labels = { inicio: "Visão geral", ordens: "Ordens de serviço", agenda: "Agenda", orcamentos: "Orçamentos", clientes: "Clientes", catalogo: "Catálogo", estoque: "Estoque", equipe: "Equipe", financeiro: "Financeiro" };
   document.querySelector("#current-page-label").textContent = labels[page] || labels.inicio;
   setMobileMenuOpen(false);
 
@@ -9032,6 +9369,7 @@ function syncRolePermissionDependencies() {
     "orders.view": ["orders.create", "orders.edit", "orders.complete", "orders.complete_with_exception", "orders.delete"],
     "clients.view": ["clients.create", "clients.edit", "clients.delete"],
     "catalog.view": ["catalog.create", "catalog.edit", "catalog.delete"],
+    "stock.view": ["stock.move"],
     "finance.view": ["finance.create", "finance.edit", "finance.delete"],
   };
   Object.entries(dependencies).forEach(([viewPermission, actionPermissions]) => {
@@ -9414,6 +9752,7 @@ elements.roleForm.addEventListener("submit", async (event) => {
   const roleId = String(formData.get("roleId") || "");
   const permissions = Object.fromEntries(
     Array.from(elements.rolePermissions.querySelectorAll("[data-permission]"))
+      .filter((input) => !input.dataset.permission.startsWith("stock.") || input.checked)
       .map((input) => [input.dataset.permission, input.checked]),
   );
   const roleData = {
@@ -9438,6 +9777,7 @@ elements.roleForm.addEventListener("submit", async (event) => {
     "orders.view": ["orders.create", "orders.edit", "orders.complete", "orders.complete_with_exception", "orders.delete"],
     "clients.view": ["clients.create", "clients.edit", "clients.delete"],
     "catalog.view": ["catalog.create", "catalog.edit", "catalog.delete"],
+    "stock.view": ["stock.move"],
     "finance.view": ["finance.create", "finance.edit", "finance.delete"],
   };
   if (Object.entries(permissionDependencies).some(([viewPermission, actions]) =>

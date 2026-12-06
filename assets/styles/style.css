@@ -189,6 +189,14 @@ td:last-child, th:last-child { padding-right: 14px; text-align: right; }
 .client-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 18px; }
 .client-filters label { font-size: 10px; }
 .client-filters label[hidden], .client-recovery-field[hidden] { display: none; }
+.stock-form { padding: 12px 18px 18px; }
+.stock-form fieldset { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; padding: 0; border: 0; }
+.stock-form label { display: grid; gap: 5px; font-size: 10px; }
+.stock-form input, .stock-form select { min-width: 130px; }
+.stock-form .form-actions { margin-top: 12px; }
+#stock-movement-panel[hidden] { display: none; }
+#stock-message, #stock-attempt-message { color: #a71920; font-size: 11px; }
+#stock-history td { white-space: normal; }
 #client-import-modal .modal { width: min(100%, 850px); }
 #client-import-preview td { white-space: normal; }
 .finance-receivables-highlight[hidden], #order-payment-status[hidden] { display: none; }

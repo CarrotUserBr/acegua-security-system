@@ -49,7 +49,7 @@
   async function run() {
     const api = globalThis.AceguaDemoIndexedDB;
     assert(api, "O módulo IndexedDB DEMO não foi carregado.");
-    assert(api.schemaVersion === 7, "A versão atual do schema deve ser explícita.");
+    assert(api.schemaVersion === 8, "A versão atual do schema deve ser explícita.");
 
     const name = `acegua-demo-test-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     databaseNames.push(name);
@@ -60,6 +60,7 @@
       "metadata",
       "clients",
       "catalogItems",
+      "stockMovements",
       "orders",
       "orderItems",
       "financialTransactions",
@@ -80,6 +81,74 @@
     ];
     assert(requiredStores.every((store) => database.objectStoreNames.contains(store)), "Há stores obrigatórios ausentes.");
     assert(database.objectStoreNames.length === requiredStores.length, "O banco contém stores inesperados.");
+
+    const stockName = `${name}-stock`;
+    databaseNames.push(stockName);
+    const stockProvider = api.createProvider({ databaseName: stockName });
+    providers.push(stockProvider);
+    const stockRole = { id: stockProvider.generateId("role"), name: "Estoque", permissions: { "stock.view": true, "stock.move": true } };
+    const stockViewerRole = { id: stockProvider.generateId("role"), name: "Consulta", permissions: { "stock.view": true } };
+    const orderRole = { id: stockProvider.generateId("role"), name: "Ordens", permissions: { "orders.view": true, "orders.edit": true } };
+    const stockUser = { id: stockProvider.generateId("profile"), userId: stockProvider.generateId("user"), roleId: stockRole.id, companies: [companies.cenoura], fullName: "Operador DEMO" };
+    const stockViewer = { id: stockProvider.generateId("profile"), userId: stockProvider.generateId("user"), roleId: stockViewerRole.id, companies: [companies.cenoura], fullName: "Consulta DEMO" };
+    const orderUser = { id: stockProvider.generateId("profile"), userId: stockProvider.generateId("user"), roleId: orderRole.id, companies: [companies.cenoura], fullName: "Técnico DEMO" };
+    const stockItem = { id: stockProvider.generateId("catalog"), company: companies.cenoura, name: "Câmera", kind: "produto", unit: "un", isActive: true, tracksStock: true };
+    await stockProvider.saveCollectionsAtomically({ roles: [stockRole, stockViewerRole, orderRole], userProfiles: [stockUser, stockViewer, orderUser], catalogItems: [stockItem] });
+    const stockInput = { id: stockProvider.generateId("stock"), company: companies.cenoura, catalogItemId: stockItem.id, kind: "entrada", quantity: 3, reason: "Contagem", actorId: stockUser.userId };
+    const stockOptions = { companyScope: [companies.cenoura] };
+    await stockProvider.recordStockMovement(stockInput, stockOptions);
+    await stockProvider.recordStockMovement(stockInput, stockOptions);
+    const stockView = { ...stockOptions, actorId: stockViewer.userId };
+    assert((await stockProvider.listStockBalances(stockView))[0].quantity === 3, "Saldo DEMO incorreto.");
+    await expectReject(() => stockProvider.listStockBalances({ companyScope: [companies.acegua], actorId: stockUser.userId }), "permissão");
+    await expectReject(() => stockProvider.recordStockMovement({ ...stockInput, quantity: 4 }, stockOptions), "já utilizado");
+    await expectReject(() => stockProvider.recordStockMovement({ ...stockInput, id: stockProvider.generateId("stock"), actorId: stockViewer.userId }, stockOptions), "permissão");
+    await expectReject(() => stockProvider.recordStockMovement({ ...stockInput, id: stockProvider.generateId("stock"), company: companies.acegua }, { companyScope: [companies.acegua] }), "permissão");
+    const simultaneous = await Promise.allSettled([1, 2].map(() => stockProvider.recordStockMovement({
+      ...stockInput, id: stockProvider.generateId("stock"), kind: "saida", quantity: 2,
+    }, stockOptions)));
+    assert(simultaneous.filter((result) => result.status === "fulfilled").length === 1, "Saídas concorrentes devem bloquear saldo negativo.");
+    assert((await stockProvider.readCollection("stockMovements", [], { company: companies.cenoura })).length === 2, "Movimentações duplicadas ou ausentes.");
+    await expectReject(() => stockProvider.saveCollection("stockMovements", []), "não pode ser alterado ou removido");
+    await expectReject(() => stockProvider.saveCollection("catalogItems", [{ ...stockItem, tracksStock: false }]), "referencia item");
+    await expectReject(() => stockProvider.saveCollection("catalogItems", [{ ...stockItem, unit: "m" }]), "referencia item");
+    await stockProvider.recordStockMovement({ ...stockInput, id: stockProvider.generateId("stock"), quantity: 4 }, stockOptions);
+    const orderItem = { id: stockProvider.generateId("order-item"), catalogItemId: stockItem.id, name: "Câmera", kind: "produto", unit: "un", plannedQuantity: 10, executedQuantity: 10, status: "in_progress", notes: "" };
+    const stockOrder = { id: stockProvider.generateId("order"), company: companies.cenoura, status: "andamento", serviceOrderItems: [orderItem] };
+    await stockProvider.saveOrders(stockOrder, true);
+    const change = { orderId: stockOrder.id, itemId: orderItem.id, actorId: orderUser.userId,
+      expectedQuantity: 10, expectedStatus: "in_progress", expectedNotes: "", quantity: 12, status: "in_progress", notes: "" };
+    await expectReject(() => stockProvider.changeOrderItem({ ...change, actorId: stockViewer.userId }, stockOptions), "permissão");
+    await stockProvider.changeOrderItem(change, stockOptions);
+    assert((await stockProvider.listStockBalances(stockView))[0].quantity === 3, "A OS não baixou somente o aumento.");
+    await expectReject(() => stockProvider.changeOrderItem(change, stockOptions), "outra aba");
+    await expectReject(() => stockProvider.changeOrderItem({ ...change, expectedQuantity: 12, quantity: 16 }, stockOptions), "insuficiente");
+    assert((await stockProvider.readOrders({ company: companies.cenoura }))[0].serviceOrderItems[0].executedQuantity === 12, "Falha alterou o item da OS.");
+    await expectReject(() => stockProvider.saveOrders({ ...stockOrder, serviceOrderItems: [{ ...orderItem, executedQuantity: 11 }] }, false), "outra aba");
+    const concurrentChanges = await Promise.allSettled([
+      stockProvider.changeOrderItem({ ...change, expectedQuantity: 12, quantity: 13 }, stockOptions),
+      stockProvider.changeOrderItem({ ...change, expectedQuantity: 12, quantity: 14 }, stockOptions),
+    ]);
+    assert(concurrentChanges.filter((result) => result.status === "fulfilled").length === 1,
+      "Alterações concorrentes do item devem aceitar apenas um estado anterior.");
+    const concurrentQuantity = (await stockProvider.readOrders({ company: companies.cenoura }))[0].serviceOrderItems[0].executedQuantity;
+    await stockProvider.changeOrderItem({ ...change, expectedQuantity: concurrentQuantity, quantity: 12 }, stockOptions);
+    await stockProvider.changeOrderItem({ ...change, expectedQuantity: 12, quantity: 5 }, stockOptions);
+    assert((await stockProvider.listStockBalances(stockView))[0].quantity === 5, "A OS devolveu mais que o total baixado.");
+    await stockProvider.changeOrderItem({ ...change, expectedQuantity: 5, quantity: 8 }, stockOptions);
+    await stockProvider.changeOrderItem({ ...change, expectedQuantity: 8, remove: true }, stockOptions);
+    assert((await stockProvider.listStockBalances(stockView))[0].quantity === 5, "A remoção não devolveu a quantidade baixada.");
+    const anotherOrder = { id: stockProvider.generateId("order"), company: companies.cenoura, status: "agendada", serviceOrderItems: [] };
+    await stockProvider.saveOrders(anotherOrder, true, undefined, stockOptions.companyScope);
+    await stockProvider.saveOrders({ ...anotherOrder, status: "andamento" }, false, undefined, stockOptions.companyScope);
+    const updatedStockOrder = (await stockProvider.readOrders({ company: companies.cenoura })).find((entry) => entry.id === stockOrder.id);
+    await stockProvider.saveOrders({ ...updatedStockOrder, status: "agendada" }, false, undefined, stockOptions.companyScope);
+    assert((await stockProvider.readOrders({ company: companies.cenoura })).find((entry) => entry.id === anotherOrder.id).status === "andamento",
+      "Salvar uma ordem substituiu alterações concorrentes em outra ordem.");
+    await expectReject(() => stockProvider.deleteOrder(stockOrder.id), "histórico de estoque");
+    stockProvider.close();
+    assert((await stockProvider.readCollection("stockMovements", [], { company: companies.acegua })).length === 0, "Estoque vazou entre empresas.");
+    assert((await stockProvider.readCollection("stockMovements", [], { company: companies.cenoura })).length === 9, "Estoque não persistiu.");
 
     const schema = api.stores;
     schema.forEach((definition) => {
@@ -1213,6 +1282,7 @@
       "PASS: importação de clientes atômica e duplicidades",
       "PASS: contas a pagar DEMO, pagamentos, tarifa, câmbio, concorrência e persistência",
       "PASS: recorrências DEMO, geração concorrente, pausa, cancelamento e persistência",
+      "PASS: estoque integrado às OS, devoluções limitadas, concorrência, permissões e persistência",
       "PASS: conciliações e fechamentos mensais persistem e isolam empresas",
       "PASS: relacionamentos, exclusões restritas e integridade multi-store",
       "PASS: declaração pendente preserva finanças restritas, evita duplicação e reverte falhas",

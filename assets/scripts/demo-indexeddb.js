@@ -2,7 +2,7 @@
   "use strict";
 
   const DATABASE_NAME = "acegua-demo";
-  const SCHEMA_VERSION = 7;
+  const SCHEMA_VERSION = 8;
   const NO_WRITE = Symbol("no-write");
   const COMPANIES = new Set(["acegua_security", "cenoura_tech_solutions"]);
   const STORE_DEFINITIONS = [
@@ -17,6 +17,11 @@
         ["isActive", "isActive"],
         ["company_isActive", ["company", "isActive"]],
       ],
+    },
+    {
+      name: "stockMovements",
+      keyPath: "id",
+      indexes: [["company", "company"], ["catalogItemId", "catalogItemId"], ["company_item", ["company", "catalogItemId"]]],
     },
     {
       name: "orders",
@@ -164,6 +169,7 @@
   const STORE_NAMES = STORE_DEFINITIONS.map(({ name }) => name);
   const COMPANY_SCOPED_STORES = new Set([
     "catalogItems",
+    "stockMovements",
     "orders",
     "orderItems",
     "financialTransactions",
@@ -185,6 +191,8 @@
     clients: "clients",
     "acegua-catalog-v1": "catalogItems",
     catalogItems: "catalogItems",
+    "acegua-stock-movements-v1": "stockMovements",
+    stockMovements: "stockMovements",
     "acegua-service-orders-v1": "orders",
     orders: "orders",
     "acegua-financial-transactions-v1": "financialTransactions",
@@ -410,6 +418,7 @@
         const results = await Promise.all(reads);
         const snapshot = Object.fromEntries(STORE_NAMES.map((name, index) => [name, results[index]]));
         const previousSnapshot = JSON.parse(JSON.stringify(snapshot));
+        const previousStockMovements = new Map(snapshot.stockMovements.map((entry) => [entry.id, JSON.stringify(entry)]));
         const previousPayments = new Map(snapshot.payablePayments.map((entry) => [entry.id, JSON.stringify(entry)]));
         const previousPostings = new Map(snapshot.financialTransactions
           .filter((entry) => entry.payablePaymentId || entry.payableReversalOf)
@@ -425,6 +434,22 @@
         };
         unchanged(snapshot.payablePayments, previousPayments, "Pagamento");
         unchanged(snapshot.financialTransactions, previousPostings, "Movimentação de pagamento");
+        unchanged(snapshot.stockMovements, previousStockMovements, "Movimentação de estoque");
+        if (operation !== "movimentação de estoque" && operation !== "andamento de item da OS"
+          && snapshot.stockMovements.some((entry) => !previousStockMovements.has(entry.id))) {
+          throw new TypeError("Movimentações de estoque devem ser registradas pela operação de estoque.");
+        }
+        if (JSON.stringify(previousSnapshot.orders) !== JSON.stringify(snapshot.orders)
+          || JSON.stringify(previousSnapshot.orderItems) !== JSON.stringify(snapshot.orderItems)) {
+          if (!global.AceguaStockRules) throw new Error("As regras de estoque não foram carregadas.");
+          global.AceguaStockRules.protectOrderHistory(previousSnapshot.orders, snapshot.orders, previousSnapshot.stockMovements);
+          if (operation !== "andamento de item da OS") {
+            global.AceguaStockRules.applyOrderChanges({
+              previousItems: previousSnapshot.orderItems, currentItems: snapshot.orderItems,
+              catalog: previousSnapshot.catalogItems, movements: previousSnapshot.stockMovements,
+            });
+          }
+        }
         if (operation !== "edição de conta a pagar" && operation !== "cancelamento de conta a pagar"
           && operation !== "edição de ocorrências futuras") {
           unchanged(snapshot.accountsPayable, previousAccounts, "Conta com pagamentos ou histórico");
@@ -678,6 +703,21 @@
       const payablePayments = byId("payablePayments");
       const reversedPayments = new Set();
       const roles = byId("roles");
+      (snapshot.stockMovements || []).forEach((movement) => {
+        const item = catalog.get(movement.catalogItemId);
+        if (!item || item.company !== movement.company || !item.tracksStock || item.kind === "servico"
+          || item.kind !== movement.itemKind || item.unit !== movement.unit) {
+          throw new TypeError("Movimentação de estoque referencia item indisponível ou de outra empresa.");
+        }
+        if (!["entrada", "saida"].includes(movement.kind)
+          || !Number.isFinite(movement.quantity) || movement.quantity <= 0
+          || Math.abs(movement.quantity * 1000 - Math.round(movement.quantity * 1000)) > 0.000001
+          || !Number.isFinite(movement.balanceAfter) || movement.balanceAfter < 0
+          || typeof movement.reason !== "string" || !movement.reason.trim()
+          || movement.reason.length > 500 || !movement.actorId || !movement.actorName) {
+          throw new TypeError("Movimentação de estoque inválida.");
+        }
+      });
       const assertClient = (clientId, company, parentLabel) => {
         if (!clientId) return;
         const client = clients.get(clientId);
@@ -1174,6 +1214,16 @@
         const exists = snapshot.orders.some((record) => record.id === order.id);
         if (isNew && exists) throw new TypeError(`A ordem "${order.id}" já existe.`);
         if (!isNew && !exists) throw new TypeError(`A ordem "${order.id}" não existe para atualização.`);
+        if (!isNew) {
+          const submittedItems = new Map(prepared.orderItems.map((item) => [item.id, item]));
+          for (const previous of snapshot.orderItems.filter((item) => item.serviceOrderId === order.id)) {
+            const submitted = submittedItems.get(previous.id);
+            if (!submitted || Number(submitted.executedQuantity || 0) !== Number(previous.executedQuantity || 0)
+              || submitted.status !== previous.status || (submitted.notes || "") !== (previous.notes || "")) {
+              throw new TypeError("Os itens da OS foram alterados em outra aba. Recarregue antes de salvar.");
+            }
+          }
+        }
         snapshot.orders = isNew
           ? [...snapshot.orders, prepared.storedOrder]
           : snapshot.orders.map((record) => record.id === order.id ? prepared.storedOrder : record);
@@ -1246,6 +1296,127 @@
             );
           }
         });
+        return true;
+      });
+    }
+
+    function stockProfile(snapshot, actorId, scope, permission) {
+      assertDemoId(actorId, "stock.actorId");
+      const profile = snapshot.userProfiles.find((entry) => (entry.userId || entry.user_id) === actorId);
+      const role = profile && snapshot.roles.find((entry) => entry.id === (profile.roleId || profile.role_id));
+      if (!profile || !Array.isArray(profile.companies) || !scope
+        || Array.from(scope).some((company) => !profile.companies.includes(company))
+        || !role || !role.permissions || role.permissions["stock.view"] !== true
+        || permission === "stock.move" && role.permissions["stock.move"] !== true) {
+        throw new TypeError("Perfil sem permissão para acessar o estoque desta empresa.");
+      }
+      return profile;
+    }
+
+    async function listStockBalances(options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      const snapshot = await readSnapshot("leitura de saldos de estoque");
+      stockProfile(snapshot, options.actorId, scope, "stock.view");
+      return snapshot.catalogItems.filter((item) => item.tracksStock && scope.has(item.company))
+        .map((item) => ({
+          catalogItemId: item.id, company: item.company, name: item.name, unit: item.unit,
+          isActive: item.isActive !== false,
+          quantity: snapshot.stockMovements.filter((entry) => entry.catalogItemId === item.id)
+            .reduce((sum, entry) => sum + (entry.kind === "entrada" ? 1 : -1) * Math.round(entry.quantity * 1000), 0) / 1000,
+        }));
+    }
+
+    async function recordStockMovement(input, options = {}) {
+      if (!input || typeof input !== "object") throw new TypeError("Informe a movimentação de estoque.");
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!scope || !scope.has(input.company)) throw new TypeError("Movimentação fora do escopo de empresa atual.");
+      assertDemoId(input.id, "stockMovements.id");
+      assertDemoId(input.actorId, "stockMovements.actorId");
+      const quantity = input.quantity;
+      const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+      if (!["entrada", "saida"].includes(input.kind) || typeof quantity !== "number"
+        || !Number.isFinite(quantity) || quantity <= 0 || quantity > 999999999.999
+        || Math.abs(quantity * 1000 - Math.round(quantity * 1000)) > 0.000001
+        || !reason || reason.length > 500) {
+        throw new TypeError("Movimentação de estoque inválida.");
+      }
+      return writeSnapshot("movimentação de estoque", ["stockMovements"], (snapshot) => {
+        const profile = stockProfile(snapshot, input.actorId, scope, "stock.move");
+        const item = snapshot.catalogItems.find((entry) => entry.id === input.catalogItemId && entry.company === input.company);
+        if (!item) throw new TypeError("Item de catálogo não encontrado nesta empresa.");
+        const existing = snapshot.stockMovements.find((entry) => entry.id === input.id);
+        if (existing) {
+          if (existing.catalogItemId !== input.catalogItemId || existing.company !== input.company
+            || existing.kind !== input.kind || existing.quantity !== quantity
+            || existing.reason !== reason || existing.actorId !== input.actorId) {
+            throw new TypeError("Identificador de movimentação já utilizado.");
+          }
+          return { [NO_WRITE]: true, value: existing };
+        }
+        if (!item.tracksStock || item.isActive === false || item.kind === "servico") {
+          throw new TypeError("O item deve estar ativo e controlar estoque.");
+        }
+        const current = snapshot.stockMovements.filter((entry) => entry.catalogItemId === item.id)
+          .reduce((sum, entry) => sum + (entry.kind === "entrada" ? 1 : -1) * Math.round(entry.quantity * 1000), 0);
+        const next = current + (input.kind === "entrada" ? 1 : -1) * Math.round(quantity * 1000);
+        if (next < 0) throw new TypeError("Saldo de estoque insuficiente.");
+        if (next > 999999999999) throw new TypeError("Saldo de estoque excede o limite.");
+        const movement = {
+          id: input.id, company: item.company, catalogItemId: item.id, kind: input.kind,
+          quantity, balanceAfter: next / 1000, reason, actorId: input.actorId, itemKind: item.kind, unit: item.unit,
+          actorName: String(profile.full_name || profile.fullName || profile.email || input.actorId),
+          createdAt: new Date().toISOString(),
+        };
+        snapshot.stockMovements.push(movement);
+        return movement;
+      });
+    }
+
+    async function changeOrderItem(input, options = {}) {
+      if (!input || typeof input !== "object") throw new TypeError("Informe o item da OS.");
+      const scope = normalizeCompanyScope(options.companyScope);
+      assertDemoId(input.actorId, "orderItem.actorId");
+      return writeSnapshot("andamento de item da OS", ["orderItems", "stockMovements"], (snapshot) => {
+        const order = snapshot.orders.find((entry) => entry.id === input.orderId);
+        const item = snapshot.orderItems.find((entry) => entry.id === input.itemId && entry.serviceOrderId === input.orderId);
+        const profile = snapshot.userProfiles.find((entry) => (entry.userId || entry.user_id) === input.actorId);
+        const role = profile && snapshot.roles.find((entry) => entry.id === (profile.roleId || profile.role_id));
+        if (!order || !item || !scope || !scope.has(order.company) || !profile
+          || !Array.isArray(profile.companies) || !profile.companies.includes(order.company)
+          || !role || !role.permissions || role.permissions["orders.view"] !== true || role.permissions["orders.edit"] !== true) {
+          throw new TypeError("Perfil sem permissão para alterar esta ordem.");
+        }
+        if (order.status === "concluida" || order.status === "orcamento"
+          || !order.sourceQuoteId && Array.isArray(order.quoteItems) && order.quoteItems.length) {
+          throw new TypeError("Esta ordem não permite alterar itens.");
+        }
+        if (Number(item.executedQuantity || 0) !== input.expectedQuantity
+          || item.status !== input.expectedStatus || (item.notes || "") !== input.expectedNotes) {
+          throw new TypeError("O item foi alterado em outra aba. Recarregue antes de salvar.");
+        }
+        if (!input.remove && (!["pending", "in_progress", "completed", "not_executed"].includes(input.status)
+          || typeof input.quantity !== "number" || !Number.isFinite(input.quantity)
+          || input.quantity < 0 || input.quantity > 999999999.999
+          || Math.abs(input.quantity * 1000 - Math.round(input.quantity * 1000)) > 0.000001
+          || input.status === "completed" && input.quantity <= 0
+          || ["pending", "not_executed"].includes(input.status) && input.quantity !== 0
+          || typeof input.notes !== "string" || input.notes.length > 1000)) {
+          throw new TypeError("Andamento de item inválido.");
+        }
+        const previousItems = snapshot.orderItems;
+        const currentItems = input.remove
+          ? previousItems.filter((entry) => entry.id !== item.id)
+          : previousItems.map((entry) => entry.id === item.id
+            ? { ...entry, executedQuantity: input.quantity, status: input.status, notes: input.notes } : entry);
+        snapshot.stockMovements = global.AceguaStockRules.applyOrderChanges({
+          previousItems, currentItems, catalog: snapshot.catalogItems, movements: snapshot.stockMovements,
+          createMovement: (movement) => ({
+            ...movement, id: generateId("stock"), actorId: input.actorId,
+            actorName: String(profile.full_name || profile.fullName || profile.email || input.actorId),
+            createdAt: new Date().toISOString(),
+          }),
+        });
+        snapshot.orderItems = currentItems;
         return true;
       });
     }
@@ -1871,6 +2042,9 @@
       saveOrders,
       deleteOrder,
       saveCollectionsAtomically,
+      listStockBalances,
+      recordStockMovement,
+      changeOrderItem,
       recordPayablePayment,
       createPayableRecurrence,
       generatePayableOccurrences,
