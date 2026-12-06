@@ -8,6 +8,12 @@ Recorrências semanais, mensais ou anuais criam a primeira conta e permitem gera
 
 Conciliação por carteira, fechamento mensal, relatórios com separação BRL/UYU e exportação CSV estão integrados aos provedores local, DEMO e Cloud. Conciliações e fechamentos guardam histórico e justificativas; diferenças de extrato não criam movimentações financeiras. No Cloud, a gravação e reabertura usam RPCs e triggers para bloquear alterações em competências fechadas. O teste PostgreSQL local é simulado e não substitui a validação em um projeto Supabase de desenvolvimento.
 
+## Clientes e recuperação
+
+Aplique manualmente [`20261206100000_add_client_recovery_and_company.sql`](./supabase/migrations/20261206100000_add_client_recovery_and_company.sql) após as migrations anteriores, incluindo `20261205100000_add_financial_reconciliation_and_closures.sql`. Ela adiciona situação, empresa e histórico de recuperação ao cadastro existente, restringe o acesso por empresa e cria a RPC transacional de importação. O `schema.sql` também precisa dessa migration para instalar a auditoria e a RPC; não a execute automaticamente em produção.
+
+Por decisão do responsável, cadastros existentes sem empresa são atribuídos à Cenoura Tech Solutions. Vínculos históricos com ordens de outra empresa não são apagados, mas usuários sem acesso à Cenoura não poderão consultar esses cadastros. Antes de aplicar, faça backup e revise os impactos. Novos cadastros exigem empresa; a empresa de um cadastro existente não pode ser alterada. A importação aceita CSV UTF-8; salve planilhas Excel como CSV antes de importar.
+
 ## Criar o projeto
 
 1. Crie um projeto no [Supabase](https://supabase.com/).

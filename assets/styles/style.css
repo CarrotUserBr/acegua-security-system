@@ -179,6 +179,11 @@ td:last-child, th:last-child { padding-right: 14px; text-align: right; }
 .status-pill.status-orcamento { background: #eef4ff; color: #4c73b1; }
 .status-pill.status-concluida { background: #eaf7ef; color: #318254; }
 .finance-review-status.order-payment-tag { display: flex; margin-top: 5px; width: fit-content; }
+.client-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 18px; }
+.client-filters label { font-size: 10px; }
+.client-filters label[hidden], .client-recovery-field[hidden] { display: none; }
+#client-import-modal .modal { width: min(100%, 850px); }
+#client-import-preview td { white-space: normal; }
 .finance-receivables-highlight[hidden], #order-payment-status[hidden] { display: none; }
 .row-action { padding: 4px 5px; border: 0; border-radius: 3px; background: transparent; color: #8c8e96; font-size: 14px; cursor: pointer; }
 .row-action:hover { background: #f5f5f7; color: #42444b; }

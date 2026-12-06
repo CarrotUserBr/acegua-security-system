@@ -38,6 +38,28 @@ const companyLabels = {
   [COMPANY_ACEGUA_SECURITY]: "Acegua Security",
 };
 const ALL_COMPANIES = Object.keys(companyLabels);
+const recoveryLabels = {
+  nao_contatado: "Não contatado",
+  contatado: "Contatado",
+  aguardando_resposta: "Aguardando resposta",
+  interessado: "Interessado",
+  recusou: "Recusou",
+  sem_resposta: "Sem resposta",
+  numero_invalido: "Número inválido",
+};
+let activeClientStatus = "active";
+let clientImportData = null;
+let clientImportBusy = false;
+
+function normalizeClient(client) {
+  const company = client.company || (Array.isArray(client.companies) && client.companies.length === 1
+    ? client.companies[0] : COMPANY_CENOURA_TECH);
+  return { ...client, company, isActive: client.isActive !== false,
+    documentNumber: client.documentNumber || "", city: client.city || "",
+    recoveryStatus: client.recoveryStatus || "nao_contatado",
+    recoveryNotes: client.recoveryNotes || "", recoveryUpdatedAt: client.recoveryUpdatedAt || null,
+    recoveryHistory: Array.isArray(client.recoveryHistory) ? client.recoveryHistory : [] };
+}
 
 const permissionGroups = [
   { title: "Visão geral", permissions: [["dashboard.view", "Acessar a visão geral"]] },
@@ -707,6 +729,7 @@ function cloudCollectionName(key) {
 
 function collectionToCloud(key, record) {
   if (key === CLIENT_STORAGE_KEY) {
+    record = normalizeClient(record);
     return {
       id: record.id,
       name: record.name,
@@ -714,6 +737,12 @@ function collectionToCloud(key, record) {
       phone: record.phone,
       email: record.email,
       address: record.address,
+      company: record.company,
+      is_active: record.isActive,
+      document_number: record.documentNumber,
+      city: record.city,
+      recovery_status: record.recoveryStatus,
+      recovery_notes: record.recoveryNotes,
     };
   }
   if (key === FINANCE_STORAGE_KEY) {
@@ -1128,6 +1157,14 @@ function collectionFromCloud(key, record) {
       phone: record.phone || "",
       email: record.email || "",
       address: record.address || "",
+      company: record.company,
+      isActive: record.is_active,
+      documentNumber: record.document_number || "",
+      city: record.city || "",
+      recoveryStatus: record.recovery_status || "nao_contatado",
+      recoveryNotes: record.recovery_notes || "",
+      recoveryUpdatedAt: record.recovery_updated_at,
+      recoveryHistory: record.recovery_history || [],
     };
   }
   if (key === FINANCE_STORAGE_KEY) {
@@ -1219,8 +1256,11 @@ async function saveCloudCollection(key, records, change) {
     : change.isUpdate
       ? supabaseClient.from(cloudCollectionName(key)).update(collectionToCloud(key, change.record)).eq("id", change.record.id)
       : supabaseClient.from(cloudCollectionName(key)).insert(collectionToCloud(key, change.record));
-  const { data, error } = await request;
+  const { data, error } = await (key === CLIENT_STORAGE_KEY && change && !change.deletedId ? request.select("id") : request);
   if (error) throw error;
+  if (key === CLIENT_STORAGE_KEY && change && !change.deletedId && (!data || !data.length)) {
+    throw new Error("Nenhum cliente foi salvo; confira as permissões e a empresa.");
+  }
   if (change && change.verifyDeleted && (!data || data.length === 0)) {
     throw new Error("Nenhum item foi excluído no banco. Verifique se a migração de exclusão do Developer foi aplicada e se você está acessando a empresa correta.");
   }
@@ -2919,8 +2959,9 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
 
 function renderClientSelectors() {
   const canViewClients = hasPermission("clients.view");
+  const selectable = clients.filter((client) => client.isActive && hasCompanyAccess(client.company));
   const nameCounts = new Map();
-  clients.forEach((client) => {
+  selectable.forEach((client) => {
     const key = client.name.toLocaleLowerCase("pt-BR");
     nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
   });
@@ -2930,20 +2971,50 @@ function renderClientSelectors() {
   });
   document.querySelectorAll("[data-client-selector]").forEach((select) => {
     const selectedId = select.value;
+    const form = select.form;
+    const company = form && form.elements.company ? form.elements.company.value : "";
+    const options = selectable.filter((client) => !company || client.company === company);
+    const historical = clients.find((client) => client.id === selectedId);
+    if (historical && !options.some((client) => client.id === selectedId) && hasCompanyAccess(historical.company)) options.push(historical);
     select.replaceChildren(new Option("Não vincular um cadastro", ""));
     if (canViewClients) {
-      clients.forEach((client) => {
+      options.forEach((client) => {
         const option = new Option(
           nameCounts.get(client.name.toLocaleLowerCase("pt-BR")) > 1
             ? `${client.name} — ${client.id}`
             : client.name,
           client.id,
         );
+        if (!client.isActive) option.textContent += " (inativo, vínculo existente)";
         select.add(option);
       });
     }
-    select.value = canViewClients && clients.some((client) => client.id === selectedId) ? selectedId : "";
+    select.value = canViewClients && options.some((client) => client.id === selectedId) ? selectedId : "";
   });
+}
+
+function syncClientRecoveryFields() {
+  const inactive = elements.clientForm.elements.isActive.value === "false";
+  elements.clientForm.querySelectorAll(".client-recovery-field").forEach((field) => { field.hidden = !inactive; });
+}
+
+function clientWithAudit(client, previous) {
+  const event = !previous ? (!client.isActive ? "inativado" : "")
+    : previous.isActive !== client.isActive ? (client.isActive ? "reativado" : "inativado")
+      : previous.recoveryStatus !== client.recoveryStatus || previous.recoveryNotes !== client.recoveryNotes ? "recuperacao" : "";
+  if (!event || isCloudEnvironment()) return client;
+  const at = new Date().toISOString();
+  return { ...client, recoveryUpdatedAt: at, recoveryHistory: [...client.recoveryHistory, {
+    event, status: client.recoveryStatus, notes: client.recoveryNotes, at,
+    actor: currentProfile && (currentProfile.full_name || currentProfile.email) || "Usuário local",
+    actorId: currentProfileUserId(),
+  }] };
+}
+
+async function refreshCloudClients() {
+  const { data, error } = await supabaseClient.from("clients").select("*").order("name", { ascending: true });
+  if (error) throw error;
+  clients = data.map((record) => normalizeClient(collectionFromCloud(CLIENT_STORAGE_KEY, record)));
 }
 
 function getDefaultPage() {
@@ -3172,6 +3243,9 @@ function prepareClientFields(form, order = null) {
   form.elements.client.value = clientName;
   form.elements.clientId.value = clientId;
   form.elements.client.dataset.linkedClientName = clientId ? clientName : "";
+  if (linkedClient && !Array.from(form.elements.clientSelector.options).some((option) => option.value === clientId)) {
+    form.elements.clientSelector.add(new Option(`${linkedClient.name} (vínculo existente)`, clientId));
+  }
   form.elements.clientSelector.value = clientId;
 }
 
@@ -3181,16 +3255,29 @@ function clientIdFromForm(form, existingClientId = null) {
     return submittedClientId === (existingClientId || null) ? submittedClientId : null;
   }
   const selectedId = form.elements.clientSelector.value;
-  return clients.some((client) => client.id === selectedId) ? selectedId : null;
+  return clients.some((client) => client.id === selectedId
+    && (client.id === existingClientId || client.isActive && client.company === form.elements.company.value)) ? selectedId : null;
 }
 
 function renderClients() {
   const query = elements.clientSearch.value.trim().toLocaleLowerCase("pt-BR");
-  const visibleClients = clients.filter((client) => `${client.name} ${client.phone} ${client.email} ${client.address}`.toLocaleLowerCase("pt-BR").includes(query));
+  const companyFilter = document.querySelector("#client-company-filter");
+  const allowed = isDemoEnvironment() && demoViewCompany ? [demoViewCompany] : accessibleCompanies();
+  const selectedCompany = companyFilter.value;
+  companyFilter.innerHTML = (allowed.length > 1 ? '<option value="all">Todas as empresas</option>' : "")
+    + allowed.map((company) => `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`).join("");
+  companyFilter.value = allowed.includes(selectedCompany) || selectedCompany === "all" && allowed.length > 1 ? selectedCompany : allowed[0] || "";
+  const recoveryFilter = document.querySelector("#client-recovery-filter");
+  document.querySelector("#client-recovery-filter-label").hidden = activeClientStatus !== "inactive";
+  const scopedClients = clients.filter((client) => allowed.includes(client.company) && (companyFilter.value === "all" || client.company === companyFilter.value)
+    && client.isActive === (activeClientStatus === "active"));
+  const visibleClients = scopedClients.filter((client) => (!recoveryFilter.value || activeClientStatus === "active" || client.recoveryStatus === recoveryFilter.value)
+    && `${client.name} ${client.phone} ${client.email} ${client.address} ${client.documentNumber} ${client.city}`.toLocaleLowerCase("pt-BR").includes(query));
 
   elements.clientTable.innerHTML = visibleClients.map((client, index) => {
     const actions = [
       hasPermission("clients.edit") ? `<button class="row-action-text" type="button" data-edit-client="${escapeHtml(client.id)}">Editar</button>` : "",
+      hasPermission("clients.edit") && !client.isActive ? `<button class="row-action-text" type="button" data-reactivate-client="${escapeHtml(client.id)}">Reativar cliente</button>` : "",
       hasPermission("clients.delete") ? `<button class="row-action-text" type="button" data-delete-client="${escapeHtml(client.id)}">Excluir</button>` : "",
     ].filter(Boolean).join("");
     return `<tr>
@@ -3198,6 +3285,7 @@ function renderClients() {
     <td data-label="Tipo"><span class="client-type ${client.kind === "pj" ? "type-pj" : "type-pf"}">${client.kind === "pj" ? "Pessoa jurídica" : "Pessoa física"}</span></td>
     <td data-label="Telefone">${client.phone ? escapeHtml(client.phone) : '<span class="module-muted">Não informado</span>'}</td>
     <td data-label="E-mail">${client.email ? escapeHtml(client.email) : '<span class="module-muted">Não informado</span>'}</td>
+    <td data-label="Situação">${client.isActive ? "Ativo" : escapeHtml(recoveryLabels[client.recoveryStatus] || client.recoveryStatus)}<br><small>${escapeHtml(companyLabels[client.company] || client.company)}</small></td>
     <td data-label="Ações">${actions ? `<div class="module-row-actions">${actions}</div>` : '<span class="module-muted">Sem ações</span>'}</td>
   </tr>`;
   }).join("");
@@ -3205,11 +3293,11 @@ function renderClients() {
   elements.clientsEmpty.hidden = visibleClients.length > 0;
   elements.clientTable.closest("table").hidden = visibleClients.length === 0;
   document.querySelector("#clients-summary").textContent = `Mostrando ${visibleClients.length} ${visibleClients.length === 1 ? "cliente" : "clientes"}`;
-  document.querySelector("#client-total").textContent = clients.length;
-  document.querySelector("#client-individual-total").textContent = clients.filter((client) => client.kind === "pf").length;
-  document.querySelector("#client-business-total").textContent = clients.filter((client) => client.kind === "pj").length;
-  elements.homeClientsCount.textContent = clients.length;
-  document.querySelector("#client-options").innerHTML = clients.map((client) => `<option value="${escapeHtml(client.name)}"></option>`).join("");
+  document.querySelector("#client-total").textContent = scopedClients.length;
+  document.querySelector("#client-individual-total").textContent = scopedClients.filter((client) => client.kind === "pf").length;
+  document.querySelector("#client-business-total").textContent = scopedClients.filter((client) => client.kind === "pj").length;
+  elements.homeClientsCount.textContent = clients.filter((client) => client.isActive).length;
+  document.querySelector("#client-options").innerHTML = clients.filter((client) => client.isActive && allowed.includes(client.company)).map((client) => `<option value="${escapeHtml(client.name)}"></option>`).join("");
   renderClientSelectors();
   renderStats();
   if (activeClientProfileId) renderClientProfile(activeClientProfileId);
@@ -3236,8 +3324,13 @@ function renderClientProfile(clientId) {
   elements.clientProfileEmail.textContent = client.email || "Não informado";
   elements.clientProfileAddress.textContent = client.address || "Não informado";
   elements.clientProfileEdit.hidden = !hasPermission("clients.edit");
-  elements.clientProfileNewQuote.hidden = !hasPermission("orders.create");
-  elements.clientProfileNewOrder.hidden = !hasPermission("orders.create");
+  elements.clientProfileNewQuote.hidden = !hasPermission("orders.create") || !client.isActive;
+  elements.clientProfileNewOrder.hidden = !hasPermission("orders.create") || !client.isActive;
+  const history = client.recoveryHistory || [];
+  document.querySelector("#client-recovery-history-section").hidden = false;
+  document.querySelector("#client-recovery-history-empty").hidden = history.length > 0;
+  document.querySelector("#client-recovery-history").innerHTML = history.slice().reverse().map((entry) =>
+    `<li class="client-profile-record"><span>${escapeHtml(formatDateTime(entry.at))} · ${escapeHtml(entry.actor || "Sistema")} · ${escapeHtml(entry.event)} · ${escapeHtml(recoveryLabels[entry.status] || entry.status || "")}${entry.notes ? ` · ${escapeHtml(entry.notes)}` : ""}</span></li>`).join("");
 
   const canViewOrders = hasPermission("orders.view");
   const linkedOrders = canViewOrders
@@ -5865,10 +5958,15 @@ function updateFinanceCompanyFromOrder() {
   if (selectedOrder) {
     elements.financeCompanySelect.value = normalizeCompany(selectedOrder.company);
     elements.financeCompanySelect.disabled = true;
+    renderClientSelectors();
     const shouldUseOrderClient = selectedOrder.clientId
       && (!transaction || transaction.serviceOrderId !== selectedOrder.id);
     if (shouldUseOrderClient) {
       if (hasPermission("clients.view") && clients.some((client) => client.id === selectedOrder.clientId)) {
+        const linked = clients.find((client) => client.id === selectedOrder.clientId);
+        if (!Array.from(elements.financeClientSelect.options).some((option) => option.value === linked.id)) {
+          elements.financeClientSelect.add(new Option(`${linked.name} (vínculo existente)`, linked.id));
+        }
         elements.financeClientSelect.value = selectedOrder.clientId;
       }
       elements.financeClientSelect.disabled = true;
@@ -5902,11 +6000,16 @@ function openFinanceModal(transaction = null, readOnly = false) {
   form.elements.amount.value = transaction ? Number(transaction.amount).toFixed(2) : "";
   form.elements.walletId.value = transaction ? transaction.walletId || "" : "";
   elements.financeCompanySelect.value = transaction ? financeTransactionCompany(transaction) : defaultCompany();
+  renderClientSelectors();
   renderFinanceWalletOptions(transaction ? transaction.walletId || "" : "");
   const linkedOrder = transaction
     ? orders.find((order) => order.id === transaction.serviceOrderId)
     : null;
   const selectedClientId = transaction ? transaction.clientId || "" : "";
+  const historicalClient = clients.find((client) => client.id === selectedClientId);
+  if (historicalClient && !Array.from(elements.financeClientSelect.options).some((option) => option.value === selectedClientId)) {
+    elements.financeClientSelect.add(new Option(`${historicalClient.name} (vínculo existente)`, selectedClientId));
+  }
   const linkedClientId = linkedOrder && linkedOrder.clientId || "";
   const profileClientId = selectedClientId && linkedClientId && selectedClientId !== linkedClientId
     ? ""
@@ -6159,6 +6262,13 @@ function openEntityModal(modal, form, title, record, kind) {
     form.elements.costPrice.disabled = !canViewCatalogCost;
     form.elements.costPrice.closest(".form-field").hidden = !canViewCatalogCost;
     renderCatalogOptions(form.elements.company.value);
+  }
+  if (modal === elements.clientModal) {
+    form.elements.company.value = record ? record.company : defaultCompany();
+    form.elements.company.disabled = Boolean(record);
+    form.elements.isActive.value = String(record ? record.isActive : true);
+    form.elements.recoveryStatus.value = record ? record.recoveryStatus : "nao_contatado";
+    syncClientRecoveryFields();
   }
   modal.querySelector(".modal-heading h2").textContent = record ? `Editar ${kind}` : `Novo ${kind}`;
   form.querySelector('button[type="submit"]').textContent = record ? `Salvar alterações` : `Salvar ${kind}`;
@@ -6634,6 +6744,7 @@ function applyPermissionsToInterface() {
   document.querySelector("#home-shortcuts-panel").hidden = !dashboardShortcuts.some((shortcut) => !shortcut.hidden);
   document.querySelector("#dashboard-attention").hidden = !hasPermission("orders.view");
   document.querySelector("#new-client-button").hidden = !hasPermission("clients.create");
+  document.querySelector("#import-clients-button").hidden = !hasPermission("clients.create") || !hasPermission("clients.view");
   document.querySelector("#new-catalog-item-button").hidden = !hasPermission("catalog.create");
   elements.newFinanceButton.hidden = !hasPermission("finance.create");
   elements.newFinanceWallet.hidden = !hasPermission("finance.create");
@@ -6910,7 +7021,7 @@ function showDemoWorkspace(workspace) {
   teamRoles = workspace.roles;
   teamUsers = workspace.teamUsers;
   orders = workspace.orders;
-  clients = workspace.clients;
+  clients = workspace.clients.map(normalizeClient);
   catalogItems = workspace.catalogItems;
   financialTransactions = workspace.financialTransactions;
   financialWallets = workspace.financialWallets;
@@ -7155,7 +7266,7 @@ async function initializeApp() {
     try {
       legacySnapshot = await getLegacyStorage().read();
       orders = await loadOrders();
-      clients = await loadCollection(CLIENT_STORAGE_KEY, demoClients);
+      clients = (await loadCollection(CLIENT_STORAGE_KEY, demoClients)).map(normalizeClient);
       catalogItems = (await loadCollection(CATALOG_STORAGE_KEY, demoCatalog)).map(normalizeCatalogItem);
       attachLocalQuoteItems();
       financialTransactions = (await loadCollection(FINANCE_STORAGE_KEY, [])).map(normalizeFinanceTransaction);
@@ -7335,6 +7446,8 @@ function openModal(client = null, quote = null) {
   const form = elements.form;
   form.reset();
   form.querySelectorAll("input, select, textarea").forEach((control) => { control.disabled = false; });
+  form.elements.company.value = quote ? normalizeCompany(quote.company) : client ? client.company : defaultCompany();
+  renderClientSelectors();
   prepareClientFields(form, quote);
   if (client && clients.some((record) => record.id === client.id)) {
     form.elements.clientSelector.value = client.id;
@@ -7366,7 +7479,6 @@ function openModal(client = null, quote = null) {
     form.elements.sourceQuoteId.value = "";
     document.querySelector("#order-source-quote-note").hidden = true;
   }
-  if (!quote) form.elements.company.value = defaultCompany();
   renderCatalogOptions(form.elements.company.value);
   form.querySelector('button[type="submit"]').textContent = quote ? "Gerar ordem de serviço" : "Salvar ordem de serviço";
   elements.modal.hidden = false;
@@ -7394,13 +7506,14 @@ function openQuoteModal(order = null, client = null, readOnly = false) {
     .forEach((control) => { control.disabled = false; });
   form.reset();
   form.elements.quoteId.value = order ? order.id : "";
+  form.elements.company.value = order ? normalizeCompany(order.company) : client ? client.company : defaultCompany();
+  renderClientSelectors();
   prepareClientFields(form, order);
   if (client && clients.some((record) => record.id === client.id)) {
     form.elements.clientSelector.value = client.id;
     form.elements.clientSelector.dispatchEvent(new Event("change"));
   }
   form.elements.date.value = order ? order.date : daysFromToday(0);
-  form.elements.company.value = order ? normalizeCompany(order.company) : defaultCompany();
   renderCatalogOptions(form.elements.company.value);
   form.elements.validityDays.value = order ? Number(order.quoteValidityDays) || 15 : 15;
   form.elements.discount.value = order ? Number(order.quoteDiscount) || 0 : 0;
@@ -7733,6 +7846,12 @@ document.addEventListener("keydown", (event) => {
     form.elements.clientId.value = "";
     clientSelector.value = "";
     clientInput.dataset.linkedClientName = "";
+  });
+  clientInput.addEventListener("focus", () => {
+    const company = form.elements.company.value;
+    document.querySelector("#client-options").innerHTML = clients
+      .filter((client) => client.isActive && client.company === company && hasCompanyAccess(company))
+      .map((client) => `<option value="${escapeHtml(client.name)}"></option>`).join("");
   });
 });
 
@@ -9305,8 +9424,7 @@ function renderDemoPayableHistory(account) {
 }
 function updateDemoPayableSuppliers() {
   const company = demoPayableForm.elements.company.value;
-  const suppliers = clients.filter((client) => (!client.company || client.company === company)
-    && (!Array.isArray(client.companies) || !client.companies.length || client.companies.includes(company)));
+  const suppliers = clients.filter((client) => client.isActive && client.company === company);
   const existingSupplier = demoPayableEditSnapshot && demoPayableEditSnapshot.company === company
     ? demoPayableEditSnapshot.supplierId : null;
   demoPayableForm.elements.supplierId.innerHTML = '<option value="">Sem fornecedor</option>' + suppliers.map((client) =>
@@ -9526,7 +9644,7 @@ document.querySelector("#demo-recurrences-list").addEventListener("click", (even
     demoRecurrenceEditForm.elements.amount.value = seed.amount;
     demoRecurrenceEditForm.elements.documentNumber.value = seed.documentNumber || "";
     demoRecurrenceEditForm.elements.notes.value = seed.notes || "";
-    demoRecurrenceEditForm.elements.supplierId.innerHTML = '<option value="">Sem fornecedor</option>' + clients
+    demoRecurrenceEditForm.elements.supplierId.innerHTML = '<option value="">Sem fornecedor</option>' + clients.filter((client) => client.company === seed.company && (client.isActive || client.id === seed.supplierId))
       .map((client) => `<option value="${escapeHtml(client.id)}">${escapeHtml(client.name)}</option>`).join("");
     demoRecurrenceEditForm.elements.supplierId.value = seed.supplierId || "";
     document.querySelector("#demo-recurrence-edit-title").textContent = editButton.dataset.recurrenceEditScope === "next"
@@ -10066,7 +10184,11 @@ document.querySelector("#export-financial-report").addEventListener("click", exp
   document.querySelector(selector).addEventListener("change", renderDemoPayables);
 });
 elements.financeExchangeRateForm.elements.company.addEventListener("change", renderFinanceWallets);
-elements.financeCompanySelect.addEventListener("change", () => renderFinanceWalletOptions());
+elements.financeCompanySelect.addEventListener("change", () => {
+  elements.financeClientSelect.value = "";
+  renderClientSelectors();
+  renderFinanceWalletOptions();
+});
 elements.financeWalletSelect.addEventListener("change", () => {
   const wallet = financialWallets.find((entry) => entry.id === elements.financeWalletSelect.value);
   elements.financeTransactionCurrency.value = wallet ? wallet.currency : "";
@@ -10135,6 +10257,167 @@ document.querySelectorAll("[data-close-modal]").forEach((button) => {
 });
 
 elements.clientSearch.addEventListener("input", renderClients);
+const recoveryOptions = Object.entries(recoveryLabels).map(([value, label]) =>
+  `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join("");
+elements.clientForm.elements.recoveryStatus.innerHTML = recoveryOptions;
+document.querySelector("#client-recovery-filter").insertAdjacentHTML("beforeend", recoveryOptions);
+elements.clientForm.elements.isActive.addEventListener("change", syncClientRecoveryFields);
+document.querySelectorAll("[data-client-status]").forEach((button) => button.addEventListener("click", () => {
+  activeClientStatus = button.dataset.clientStatus;
+  document.querySelectorAll("[data-client-status]").forEach((tab) => tab.classList.toggle("is-selected", tab === button));
+  renderClients();
+}));
+document.querySelector("#client-company-filter").addEventListener("change", renderClients);
+document.querySelector("#client-recovery-filter").addEventListener("change", renderClients);
+
+const clientImportModal = document.querySelector("#client-import-modal");
+const clientImportForm = document.querySelector("#client-import-form");
+const clientImportMapping = document.querySelector("#client-import-mapping");
+const clientImportPreview = document.querySelector("#client-import-preview");
+const clientImportSummary = document.querySelector("#client-import-summary");
+const clientImportConfirm = document.querySelector("#client-import-confirm");
+const clientImportFields = {
+  name: "Nome", phone: "Telefone", documentNumber: "CPF/CNPJ", email: "E-mail",
+  address: "Endereço", city: "Cidade",
+};
+
+function closeClientImport() {
+  if (clientImportBusy) return;
+  clientImportModal.hidden = true;
+  document.body.style.overflow = "";
+  clientImportForm.reset();
+  clientImportData = null;
+  clientImportMapping.replaceChildren();
+  clientImportPreview.replaceChildren();
+  clientImportSummary.textContent = "Selecione um arquivo para revisar os dados.";
+  clientImportConfirm.disabled = true;
+}
+
+function renderClientImportPreview() {
+  if (!clientImportData) return;
+  const company = clientImportForm.elements.company.value;
+  const fields = Object.keys(clientImportFields);
+  const indexes = Object.fromEntries(fields.map((field) => [field, Number(clientImportMapping.querySelector(`[name="${field}"]`).value)]));
+  const used = Object.values(indexes).filter((index) => index >= 0);
+  if (new Set(used).size !== used.length || indexes.name < 0) {
+    clientImportPreview.replaceChildren();
+    clientImportSummary.textContent = "Mapeie o nome e use cada coluna em apenas um campo.";
+    clientImportConfirm.disabled = true;
+    clientImportData.preview = [];
+    return;
+  }
+  const seen = clients.filter((client) => client.company === company);
+  clientImportData.preview = clientImportData.rows.map((row, index) => {
+    const record = Object.fromEntries(fields.map((field) => [field, indexes[field] < 0 ? "" : String(row[indexes[field]] || "").trim()]));
+    const errors = window.AceguaClientImport.validate(record);
+    if (row.length > clientImportData.headers.length) errors.push("Linha contém colunas além do cabeçalho");
+    const match = seen.find((item) => window.AceguaClientImport.duplicate(record, item));
+    if (!errors.length && !match) seen.push(record);
+    return { record, errors, match, line: index + 2 };
+  });
+  clientImportPreview.innerHTML = clientImportData.preview.map((item, index) => {
+    const result = item.errors.length ? item.errors.join("; ") : item.match ? `Possível duplicado: ${item.match.name}${item.match.isActive === true ? " (ativo)" : ""}` : "Pronto para importar";
+    return `<tr><td><input type="checkbox" data-import-row="${index}" ${item.errors.length || item.match ? "disabled" : "checked"} aria-label="Importar linha ${item.line}"></td><td>${item.line} · ${escapeHtml(item.record.name || "(sem nome)")}</td><td>${escapeHtml(result)}</td></tr>`;
+  }).join("");
+  const ready = clientImportData.preview.filter((item) => !item.errors.length && !item.match).length;
+  clientImportSummary.textContent = `${ready} prontos; ${clientImportData.preview.filter((item) => item.match).length} possíveis duplicados; ${clientImportData.preview.filter((item) => item.errors.length).length} com erros. Desmarque os registros que não deseja importar.`;
+  clientImportConfirm.disabled = ready === 0;
+}
+
+document.querySelector("#import-clients-button").addEventListener("click", () => {
+  if (!hasPermission("clients.create") || !hasPermission("clients.view")) return;
+  clientImportForm.elements.company.value = defaultCompany();
+  clientImportModal.hidden = false;
+  document.body.style.overflow = "hidden";
+});
+document.querySelector("#client-import-close").addEventListener("click", closeClientImport);
+document.querySelector("#client-import-cancel").addEventListener("click", closeClientImport);
+clientImportForm.elements.company.addEventListener("change", renderClientImportPreview);
+clientImportMapping.addEventListener("change", renderClientImportPreview);
+clientImportForm.elements.file.addEventListener("change", async () => {
+  clientImportData = null;
+  clientImportMapping.replaceChildren();
+  clientImportPreview.replaceChildren();
+  clientImportConfirm.disabled = true;
+  const file = clientImportForm.elements.file.files[0];
+  if (!file) return;
+  try {
+    if (!/\.csv$/i.test(file.name)) throw new Error("Selecione um arquivo CSV.");
+    const text = await file.text();
+    if (clientImportForm.elements.file.files[0] !== file || clientImportModal.hidden) return;
+    clientImportData = window.AceguaClientImport.parseCsv(text);
+    const aliases = { name: ["nome", "cliente", "name"], phone: ["telefone", "celular", "phone"], documentNumber: ["cpf", "cnpj", "cpfcnpj", "documento"], email: ["email", "e-mail"], address: ["endereco", "endereço", "address"], city: ["cidade", "city"] };
+    clientImportMapping.innerHTML = Object.entries(clientImportFields).map(([field, label]) => {
+      const match = clientImportData.headers.findIndex((header) => aliases[field].includes(header.trim().toLowerCase()));
+      return `<label class="form-field">${escapeHtml(label)}<select name="${field}"><option value="-1">Não importar</option>${clientImportData.headers.map((header, index) => `<option value="${index}"${index === match ? " selected" : ""}>${escapeHtml(header || `Coluna ${index + 1}`)}</option>`).join("")}</select></label>`;
+    }).join("");
+    renderClientImportPreview();
+  } catch (error) {
+    console.error("Não foi possível ler o CSV de clientes.", error);
+    clientImportSummary.textContent = error.message || "Não foi possível ler o arquivo.";
+  }
+});
+clientImportForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (clientImportBusy || !clientImportData || !hasPermission("clients.create") || !hasPermission("clients.view")) return;
+  const company = clientImportForm.elements.company.value;
+  if (!hasCompanyAccess(company) || (isDemoEnvironment() && demoViewCompany && company !== demoViewCompany)) {
+    announce("Empresa fora do escopo permitido."); return;
+  }
+  const selected = Array.from(clientImportPreview.querySelectorAll("[data-import-row]:checked")).map((input) => clientImportData.preview[Number(input.dataset.importRow)]);
+  if (!selected.length) { announce("Selecione ao menos um cliente válido."); return; }
+  const available = [...clients];
+  const records = [];
+  for (const item of selected) {
+    if (item.errors.length || item.match || available.some((client) => client.company === company && window.AceguaClientImport.duplicate(item.record, client))) {
+      announce("A lista mudou ou contém duplicidades. Revise a prévia."); renderClientImportPreview(); return;
+    }
+    const record = clientWithAudit(normalizeClient({ ...item.record, id: nextRecordId(available, "CL-"), company, isActive: false,
+      kind: window.AceguaClientImport.digits(item.record.documentNumber).length === 14 ? "pj" : "pf" }), null);
+    available.push(record); records.push(record);
+  }
+  clientImportBusy = true;
+  clientImportConfirm.disabled = true;
+  try {
+    if (isCloudEnvironment()) {
+      const { error } = await supabaseClient.rpc("import_inactive_clients", { p_company: company, p_rows: records });
+      if (error) throw error;
+      try { await refreshCloudClients(); } catch (error) {
+        console.error("Importação concluída, mas a atualização falhou.", error);
+        clientImportBusy = false; closeClientImport();
+        announce(`${records.length} clientes importados. Recarregue para atualizar a lista; não repita a importação.`);
+        return;
+      }
+    } else {
+      if (!await saveCollection(CLIENT_STORAGE_KEY, available, "a importação de clientes",
+        isDemoEnvironment() ? { importRecords: records } : undefined)) return;
+      if (isDemoEnvironment()) {
+        try {
+          clients = (await runDemoProviderOperation(() => currentDataProvider().readCollection(
+            CLIENT_STORAGE_KEY, [], { company: demoCompanyScope() }))).map(normalizeClient);
+        } catch (error) {
+          console.error("Importação concluída, mas a atualização falhou.", error);
+          clientImportBusy = false; closeClientImport();
+          announce(`${records.length} clientes importados. Recarregue para atualizar a lista; não repita a importação.`);
+          return;
+        }
+      } else clients = available;
+    }
+    const ignored = clientImportData.preview.length - records.length;
+    clientImportBusy = false;
+    closeClientImport();
+    activeClientStatus = "inactive";
+    document.querySelectorAll("[data-client-status]").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.clientStatus === "inactive"));
+    renderClients();
+    announce(`${records.length} clientes inativos importados; ${ignored} linhas não importadas.`);
+  } catch (error) {
+    console.error("Falha na importação de clientes.", error);
+    announce(`Importação não realizada: ${error.message || "erro desconhecido"}`);
+  } finally {
+    clientImportBusy = false;
+    if (!clientImportModal.hidden) clientImportConfirm.disabled = false;
+  }
+});
 elements.catalogSearch.addEventListener("input", renderCatalog);
 
 elements.catalogImageInput.addEventListener("change", async () => {
@@ -10186,7 +10469,11 @@ elements.catalogCompanyFilter.addEventListener("change", () => {
 elements.catalogForm.elements.kind.addEventListener("change", () => syncCatalogStockField(elements.catalogForm));
 
 [elements.form, elements.orderDetailsForm, elements.quoteForm].forEach((form) => {
-  form.elements.company.addEventListener("change", () => renderCatalogOptions(form.elements.company.value));
+  form.elements.company.addEventListener("change", () => {
+    renderCatalogOptions(form.elements.company.value);
+    if (form.elements.clientSelector) form.elements.clientSelector.value = "";
+    renderClientSelectors();
+  });
 });
 
 elements.clientForm.addEventListener("submit", async (event) => {
@@ -10197,22 +10484,31 @@ elements.clientForm.addEventListener("submit", async (event) => {
     announce("Seu cargo não permite esta ação nos clientes.");
     return;
   }
-  const client = {
+  const existing = existingId ? clients.find((record) => record.id === existingId) : null;
+  if (existingId && !existing) { announce("Cliente não encontrado."); return; }
+  let client = normalizeClient({
+    ...existing,
     id: existingId || nextRecordId(clients, "CL-"),
     name: String(formData.get("name")).trim(),
     kind: String(formData.get("kind")),
     phone: String(formData.get("phone")).trim(),
     email: String(formData.get("email")).trim(),
     address: String(formData.get("address")).trim(),
-    ...(isDemoEnvironment()
-      ? { company: existingId ? clients.find((record) => record.id === existingId)?.company || defaultCompany() : defaultCompany() }
-      : {}),
-  };
-  if (!client.name) {
-    announce("Informe o nome do cliente antes de salvar.");
+    company: existing ? existing.company : String(formData.get("company") || ""),
+    isActive: String(formData.get("isActive")) === "true",
+    documentNumber: String(formData.get("documentNumber") || "").trim(),
+    city: String(formData.get("city") || "").trim(),
+    recoveryStatus: String(formData.get("recoveryStatus") || "nao_contatado"),
+    recoveryNotes: String(formData.get("recoveryNotes") || "").trim(),
+  });
+  const errors = window.AceguaClientImport.validate(client);
+  if (errors.length || !hasCompanyAccess(client.company) || !isCompany(client.company)
+    || !Object.prototype.hasOwnProperty.call(recoveryLabels, client.recoveryStatus)) {
+    announce(errors.join("; ") || "Confira a empresa e o status de recuperação.");
     return;
   }
 
+  client = clientWithAudit(client, existing);
   const previousClients = clients;
   clients = existingId
     ? clients.map((record) => record.id === existingId ? client : record)
@@ -10222,6 +10518,14 @@ elements.clientForm.addEventListener("submit", async (event) => {
     return;
   }
 
+  if (isCloudEnvironment()) {
+    try { await refreshCloudClients(); } catch (error) {
+      console.error("Cliente salvo, mas a atualização do histórico falhou.", error);
+      announce("Cliente salvo, mas não foi possível atualizar o histórico. Recarregue a página.");
+      closeEntityModal(elements.clientModal, elements.clientForm);
+      return;
+    }
+  }
   closeEntityModal(elements.clientModal, elements.clientForm);
   renderClients();
   announce(existingId ? "Cadastro do cliente atualizado." : "Cliente cadastrado com sucesso.");
@@ -10428,7 +10732,22 @@ elements.financeTable.addEventListener("click", async (event) => {
 
 elements.clientTable.addEventListener("click", async (event) => {
   const editButton = event.target.closest("[data-edit-client]");
+  const reactivateButton = event.target.closest("[data-reactivate-client]");
   const deleteButton = event.target.closest("[data-delete-client]");
+  if (reactivateButton) {
+    const previous = clients.find((record) => record.id === reactivateButton.dataset.reactivateClient);
+    if (!hasPermission("clients.edit") || !previous || previous.isActive || !hasCompanyAccess(previous.company)) return;
+    const updated = clientWithAudit({ ...previous, isActive: true }, previous);
+    const oldClients = clients;
+    clients = clients.map((record) => record.id === updated.id ? updated : record);
+    if (!await saveCollection(CLIENT_STORAGE_KEY, clients, "o cliente", { record: updated, isUpdate: true })) { clients = oldClients; return; }
+    if (isCloudEnvironment()) {
+      try { await refreshCloudClients(); } catch (error) { console.error(error); announce("Cliente reativado; recarregue para atualizar o histórico."); renderClients(); return; }
+    }
+    renderClients();
+    announce("Cliente reativado.");
+    return;
+  }
   if (editButton) {
     if (!hasPermission("clients.edit")) return;
     const client = clients.find((record) => record.id === editButton.dataset.editClient);

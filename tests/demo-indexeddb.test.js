@@ -117,6 +117,21 @@
     assert((await upgradedProvider.readCollection("accountsPayable")).length === 0, "A atualização do schema não criou o store de contas.");
     upgradedProvider.close();
 
+    const importName = `${name}-client-import`;
+    databaseNames.push(importName);
+    const importProvider = api.createProvider({ databaseName: importName });
+    providers.push(importProvider);
+    const activeClient = { id: importProvider.generateId("client"), name: "Existente", company: companies.cenoura, isActive: true };
+    await importProvider.saveCollection("clients", [activeClient], { record: activeClient }, { companyScope: [companies.cenoura] });
+    const imported = { id: importProvider.generateId("client"), name: "Importado", company: companies.cenoura, isActive: false };
+    const duplicateClient = { id: importProvider.generateId("client"), name: "Existente", company: companies.cenoura, isActive: false };
+    await expectReject(() => importProvider.saveCollection("clients", [], { importRecords: [imported, duplicateClient] }, { companyScope: [companies.cenoura] }), "duplicado");
+    assert((await importProvider.readCollection("clients")).length === 1, "Importação inválida deixou registros parciais.");
+    await importProvider.saveCollection("clients", [], { importRecords: [imported] }, { companyScope: [companies.cenoura] });
+    assert((await importProvider.readCollection("clients")).length === 2, "Importação apagou registros existentes.");
+    await expectReject(() => importProvider.saveCollection("clients", [], { importRecords: [{ ...imported, id: importProvider.generateId("client") }] }, { companyScope: [companies.cenoura] }), "duplicado");
+    importProvider.close();
+
     const recurrenceName = `${name}-recurrences`;
     databaseNames.push(recurrenceName);
     let recurrenceProvider = api.createProvider({ databaseName: recurrenceName });
@@ -1195,6 +1210,7 @@
     return [
       "PASS: abertura, versão, stores, índices e metadata",
       "PASS: CRUD, persistência após reabertura e IDs DEMO",
+      "PASS: importação de clientes atômica e duplicidades",
       "PASS: contas a pagar DEMO, pagamentos, tarifa, câmbio, concorrência e persistência",
       "PASS: recorrências DEMO, geração concorrente, pausa, cancelamento e persistência",
       "PASS: conciliações e fechamentos mensais persistem e isolam empresas",

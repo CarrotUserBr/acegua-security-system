@@ -490,8 +490,8 @@
       if (storeName === "roles" || storeName === "metadata") return true;
       if (storeName === "clients") {
         if (record.company) return record.company === company;
-        if (Array.isArray(record.companies) && record.companies.length) return record.companies.includes(company);
-        return true;
+        if (Array.isArray(record.companies) && record.companies.length === 1) return record.companies[0] === company;
+        return company === "cenoura_tech_solutions";
       }
       if (storeName === "userProfiles") {
         return Array.isArray(record.companies) && record.companies.includes(company);
@@ -1086,7 +1086,23 @@
       }
       return writeSnapshot(`gravação de ${storeName}`, [storeName], (snapshot) => {
         const existingRecords = snapshot[storeName];
-        if (change && change.deletedId) {
+        if (storeName === "clients" && change && Array.isArray(change.importRecords)) {
+          if (!global.AceguaClientImport || !change.importRecords.length) throw new TypeError("Importação de clientes inválida.");
+          const scope = normalizeCompanyScope(options.companyScope || change.companyScope);
+          const merged = [...existingRecords];
+          change.importRecords.forEach((record) => {
+            assertDemoId(record.id, storeName);
+            assertCompany(record.company, storeName);
+            if (!scope || !scope.has(record.company) || record.isActive !== false
+              || global.AceguaClientImport.validate(record).length
+              || merged.some((existing) => existing.id === record.id
+                || companyMatches(storeName, existing, record.company) && global.AceguaClientImport.duplicate(record, existing))) {
+              throw new TypeError("Importação inválida ou cliente possivelmente duplicado; atualize e revise a prévia.");
+            }
+            merged.push(record);
+          });
+          snapshot[storeName] = merged;
+        } else if (change && change.deletedId) {
           const existing = existingRecords.find((record) => record.id === change.deletedId);
           if (!existing) {
             throw new TypeError(`Não existe registro "${change.deletedId}" em "${storeName}" para excluir.`);

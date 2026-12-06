@@ -20,6 +20,7 @@
     <script src="assets/scripts/supabase-config.js" defer></script>
     <script src="assets/scripts/accounts-payable-rules.js" defer></script>
     <script src="assets/scripts/financial-workflows.js" defer></script>
+    <script src="assets/scripts/client-import.js" defer></script>
     <script src="assets/scripts/legacy-storage.js" defer></script>
     <script src="assets/scripts/demo-indexeddb.js" defer></script>
     <script src="assets/scripts/demo-seed.js" defer></script>
@@ -404,7 +405,7 @@
           <div id="clients-directory-view">
           <div class="page-heading">
             <div><p class="date-line">RELACIONAMENTO</p><h1>Clientes</h1><p class="heading-copy">Mantenha os contatos e dados dos seus clientes organizados.</p></div>
-            <button class="button button-primary" id="new-client-button" type="button"><span class="plus-icon" aria-hidden="true">+</span> Novo cliente</button>
+            <div class="form-actions"><button class="button button-secondary" id="import-clients-button" type="button">Importar inativos (CSV)</button><button class="button button-primary" id="new-client-button" type="button"><span class="plus-icon" aria-hidden="true">+</span> Novo cliente</button></div>
           </div>
           <section class="module-stats" aria-label="Resumo de clientes">
             <article class="module-stat"><span class="module-stat-icon red-icon">♙</span><span><small>Clientes cadastrados</small><strong id="client-total">0</strong></span></article>
@@ -413,7 +414,12 @@
           </section>
           <section class="panel directory-panel">
             <div class="panel-heading"><div><h2>Cadastro de clientes</h2><p>Consulte e atualize os contatos cadastrados.</p></div><label class="search-box module-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="client-search" type="search" placeholder="Buscar cliente..." aria-label="Buscar cliente" /></label></div>
-            <div class="module-table-wrap"><table class="module-table clients-table"><thead><tr><th>CLIENTE</th><th>TIPO</th><th>TELEFONE</th><th>E-MAIL</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody id="clients-table"></tbody></table>
+            <div class="client-filters">
+              <div class="filter-tabs" role="group" aria-label="Situação dos clientes"><button class="filter-tab is-selected" type="button" data-client-status="active">Clientes ativos</button><button class="filter-tab" type="button" data-client-status="inactive">Clientes inativos</button></div>
+              <label>Empresa <select id="client-company-filter" aria-label="Filtrar clientes por empresa"></select></label>
+              <label id="client-recovery-filter-label" hidden>Recuperação <select id="client-recovery-filter"><option value="">Todos os status</option></select></label>
+            </div>
+            <div class="module-table-wrap"><table class="module-table clients-table"><thead><tr><th>CLIENTE</th><th>TIPO</th><th>TELEFONE</th><th>E-MAIL</th><th>SITUAÇÃO</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody id="clients-table"></tbody></table>
               <div class="empty-state" id="clients-empty" hidden><span class="empty-icon">⌕</span><strong>Nenhum cliente encontrado</strong><p>Cadastre um novo cliente ou tente outra busca.</p></div>
             </div>
             <div class="table-footer"><span id="clients-summary">0 clientes</span><span class="demo-footnote">Cadastros demonstrativos</span></div>
@@ -438,6 +444,7 @@
                 <div><dt>Endereço</dt><dd id="client-profile-address"></dd></div>
               </dl>
             </section>
+            <section class="panel client-profile-contact-panel" id="client-recovery-history-section" hidden><div class="panel-heading"><div><h2>Histórico de recuperação</h2><p>Alterações, observações e reativações.</p></div></div><ul id="client-recovery-history" class="client-profile-record-list"></ul><p id="client-recovery-history-empty" class="module-muted">Nenhuma alteração registrada.</p></section>
             <section class="module-stats client-profile-order-summary" id="client-profile-order-summary" aria-label="Resumo de ordens e orçamentos" hidden>
               <article class="module-stat"><span class="module-stat-icon blue-icon">▤</span><span><small>Orçamentos vinculados</small><strong id="client-profile-quote-count">0</strong></span></article>
               <article class="module-stat"><span class="module-stat-icon red-icon">▣</span><span><small>Ordens de serviço vinculadas</small><strong id="client-profile-order-count">0</strong></span></article>
@@ -1051,11 +1058,30 @@
           <div class="form-grid">
             <label class="form-field form-full">Nome completo ou razão social<input name="name" type="text" placeholder="Ex.: Maria Silva" required maxlength="90" /></label>
             <label class="form-field">Tipo de cliente<select name="kind"><option value="pf">Pessoa física</option><option value="pj">Pessoa jurídica</option></select></label>
+            <label class="form-field">Empresa<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label>
+            <label class="form-field">Situação<select name="isActive"><option value="true">Ativo</option><option value="false">Inativo</option></select></label>
+            <label class="form-field">CPF/CNPJ<input name="documentNumber" type="text" maxlength="24" /></label>
             <label class="form-field">Telefone<input name="phone" type="tel" placeholder="(00) 00000-0000" maxlength="24" /></label>
             <label class="form-field form-full">E-mail<input name="email" type="email" placeholder="cliente@exemplo.com" maxlength="120" /></label>
             <label class="form-field form-full">Endereço de atendimento<input name="address" type="text" placeholder="Rua, número, bairro e cidade" maxlength="150" /></label>
+            <label class="form-field">Cidade<input name="city" type="text" maxlength="100" /></label>
+            <label class="form-field client-recovery-field" hidden>Status de recuperação<select name="recoveryStatus"></select></label>
+            <label class="form-field form-full client-recovery-field" hidden>Observações de contato<textarea name="recoveryNotes" rows="3" maxlength="2000"></textarea></label>
           </div>
           <div class="form-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">Salvar cliente</button></div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="client-import-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="client-import-title">
+        <div class="modal-heading"><div><span class="modal-kicker">CLIENTES INATIVOS</span><h2 id="client-import-title">Importar clientes por CSV</h2><p>Arquivos CSV UTF-8, com cabeçalho; até 1000 linhas. Excel deve ser salvo como CSV.</p></div><button class="modal-close" id="client-import-close" type="button" aria-label="Fechar">×</button></div>
+        <form id="client-import-form">
+          <div class="form-grid"><label class="form-field">Empresa<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label><label class="form-field">Arquivo CSV<input name="file" type="file" accept=".csv,text/csv" required /></label></div>
+          <div id="client-import-mapping" class="form-grid"></div>
+          <p id="client-import-summary" role="status">Selecione um arquivo para revisar os dados.</p>
+          <div class="module-table-wrap"><table class="module-table"><thead><tr><th>IMPORTAR</th><th>LINHA / NOME</th><th>RESULTADO</th></tr></thead><tbody id="client-import-preview"></tbody></table></div>
+          <div class="form-actions"><button class="button button-secondary" id="client-import-cancel" type="button">Cancelar</button><button class="button button-primary" type="submit" id="client-import-confirm" disabled>Importar selecionados</button></div>
         </form>
       </section>
     </div>

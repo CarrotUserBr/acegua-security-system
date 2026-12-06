@@ -5,9 +5,29 @@ create table if not exists public.clients (
   phone text not null default '',
   email text not null default '',
   address text not null default '',
+  company text not null check (company in ('cenoura_tech_solutions', 'acegua_security')),
+  is_active boolean not null default true,
+  document_number text not null default '',
+  city text not null default '',
+  recovery_status text not null default 'nao_contatado',
+  recovery_notes text not null default '',
+  recovery_updated_at timestamptz,
+  recovery_history jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.clients
+  add column if not exists company text,
+  add column if not exists is_active boolean not null default true,
+  add column if not exists document_number text not null default '',
+  add column if not exists city text not null default '',
+  add column if not exists recovery_status text not null default 'nao_contatado',
+  add column if not exists recovery_notes text not null default '',
+  add column if not exists recovery_updated_at timestamptz,
+  add column if not exists recovery_history jsonb not null default '[]'::jsonb;
+update public.clients set company = 'cenoura_tech_solutions' where company is null;
+alter table public.clients alter column company set not null;
 
 create table if not exists public.catalog_items (
   id text primary key,
@@ -1630,17 +1650,17 @@ alter table public.user_profiles enable row level security;
 drop policy if exists "Team members can manage clients" on public.clients;
 drop policy if exists "Clients are viewable by permitted team members" on public.clients;
 create policy "Clients are viewable by permitted team members" on public.clients
-for select to authenticated using (public.has_permission('clients.view'));
+for select to authenticated using (public.has_permission('clients.view') and public.has_company_access(company));
 drop policy if exists "Permitted team members can create clients" on public.clients;
 create policy "Permitted team members can create clients" on public.clients
-for insert to authenticated with check (public.has_permission('clients.create'));
+for insert to authenticated with check (public.has_permission('clients.create') and public.has_company_access(company));
 drop policy if exists "Permitted team members can edit clients" on public.clients;
 create policy "Permitted team members can edit clients" on public.clients
-for update to authenticated using (public.has_permission('clients.edit'))
-with check (public.has_permission('clients.edit'));
+for update to authenticated using (public.has_permission('clients.edit') and public.has_company_access(company))
+with check (public.has_permission('clients.edit') and public.has_company_access(company));
 drop policy if exists "Permitted team members can delete clients" on public.clients;
 create policy "Permitted team members can delete clients" on public.clients
-for delete to authenticated using (public.has_permission('clients.delete'));
+for delete to authenticated using (public.has_permission('clients.delete') and public.has_company_access(company));
 
 drop policy if exists "Team members can manage catalog" on public.catalog_items;
 drop policy if exists "Catalog is viewable by permitted team members" on public.catalog_items;
