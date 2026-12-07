@@ -621,6 +621,12 @@ td:last-child, th:last-child { padding-right: 14px; text-align: right; }
 .team-tabs { display: flex; gap: 5px; margin: 0 0 14px; padding: 4px; border: 1px solid #e8e9ec; border-radius: 5px; background: #fff; }
 .team-tab { min-height: 35px; padding: 0 13px; border: 0; border-radius: 4px; background: transparent; color: #777a82; font-size: 10px; font-weight: 600; cursor: pointer; }
 .team-tab.is-selected { background: #fbe9ea; color: #a40a10; }
+.finance-tabs { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 5px; margin: 0 0 14px; padding: 4px; border: 1px solid #e8e9ec; border-radius: 5px; background: #fff; }
+.finance-tab { min-width: 0; min-height: 38px; padding: 0 9px; border: 0; border-radius: 4px; background: transparent; color: #777a82; font-size: 10px; font-weight: 600; cursor: pointer; }
+.finance-tab.is-selected { background: #fbe9ea; color: #a40a10; }
+.finance-tab:focus-visible { outline: 2px solid #a40a10; outline-offset: 2px; }
+.finance-tab-content { min-width: 0; }
+.finance-tab-section-hidden { display: none !important; }
 .team-panel { min-width: 0; }
 .team-count { color: #858791; font-size: 9px; }
 .team-table-wrap { min-height: 120px; overflow-x: auto; }
@@ -931,11 +937,14 @@ html[data-theme="dark"] .theme-toggle { border-color: #343e49; background: #1c24
 html[data-theme="dark"] .topbar { border-bottom-color: #303943; }
 html[data-theme="dark"] .brand { border-color: #39434e; background: #202832; }
 html[data-theme="dark"] .team-tabs,
+html[data-theme="dark"] .finance-tabs,
 html[data-theme="dark"] .role-card,
 html[data-theme="dark"] .permission-group,
 html[data-theme="dark"] .team-roles-empty { border-color: #343e49; background: #1c242d; }
 html[data-theme="dark"] .team-tab { color: #a6adb6; }
 html[data-theme="dark"] .team-tab.is-selected { background: #3a2529; color: #ff7277; }
+html[data-theme="dark"] .finance-tab { color: #a6adb6; }
+html[data-theme="dark"] .finance-tab.is-selected { background: #3a2529; color: #ff7277; }
 html[data-theme="dark"] .team-user-info strong,
 html[data-theme="dark"] .role-card h3,
 html[data-theme="dark"] .permission-group legend { color: #f0f2f4; }
@@ -1307,6 +1316,7 @@ html[data-theme="dark"] .quick-access-icon { border-color: #414b56; color: #ff85
 }
 
 .finance-note { margin: 0 0 15px; padding: 11px 13px; border: 1px solid #f0d7d8; border-left: 3px solid #c80008; border-radius: 4px; background: #fffafa; color: #6d5556; font-size: 9px; line-height: 1.5; }
+html[data-theme="dark"] .finance-note { border-color: #674346; background: #33272a; color: #e2c4c6; }
 .finance-company-summaries { display: grid; grid-template-columns: repeat(auto-fit,minmax(260px,1fr)); gap: 13px; margin-bottom: 16px; }
 .finance-company-summary { min-width: 0; padding: 16px; border: 1px solid #ececf0; border-radius: 6px; background: #fff; }
 .finance-wallet-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(240px,1fr)); gap: 12px; }
@@ -1449,6 +1459,8 @@ html[data-theme="dark"] .finance-transfer-status { background: #20372a; color: #
 html[data-theme="dark"] .finance-transfer-status.is-reversed { background: #3a2529; color: #ff858a; }
 
 @media (max-width: 580px) {
+  .finance-tabs { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .finance-tab { padding: 0 5px; font-size: 9px; }
   .finance-company-summaries { grid-template-columns: 1fr; gap: 9px; }
   .finance-company-summary { padding: 13px; }
   .finance-company-balance { margin-top: 11px; font-size: 20px; }

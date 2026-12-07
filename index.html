@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.4.1</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.4.2</div>
         </div>
       </aside>
 
@@ -566,7 +566,15 @@
             <div><p class="date-line">CONTROLE DE CAIXA</p><h1>Financeiro</h1><p class="heading-copy">Acompanhe o dinheiro recebido e as despesas da empresa.</p></div>
             <button class="button button-primary" id="new-finance-transaction" type="button"><span class="plus-icon" aria-hidden="true">+</span> Nova movimentação</button>
           </div>
-          <section class="finance-company-summaries" aria-label="Saldo e resultado por empresa">
+          <div class="finance-tabs" role="group" aria-label="Seções do financeiro">
+            <button class="finance-tab is-selected" id="finance-tab-overview" type="button" data-finance-tab-button="overview" aria-pressed="true" aria-controls="finance-tab-panel">Visão geral</button>
+            <button class="finance-tab" id="finance-tab-movements" type="button" data-finance-tab-button="movements" aria-pressed="false" aria-controls="finance-tab-panel">Movimentações</button>
+            <button class="finance-tab" id="finance-tab-accounts" type="button" data-finance-tab-button="accounts" aria-pressed="false" aria-controls="finance-tab-panel">Contas</button>
+            <button class="finance-tab" id="finance-tab-wallets" type="button" data-finance-tab-button="wallets" aria-pressed="false" aria-controls="finance-tab-panel">Carteiras</button>
+            <button class="finance-tab" id="finance-tab-analysis" type="button" data-finance-tab-button="analysis" aria-pressed="false" aria-controls="finance-tab-panel">Análises</button>
+          </div>
+          <div class="finance-tab-content" id="finance-tab-panel" role="region" aria-labelledby="finance-tab-overview">
+          <section class="finance-company-summaries" data-finance-tab-section="overview" aria-label="Saldo e resultado por empresa">
             <article class="finance-company-summary" data-company-summary="cenoura_tech_solutions">
               <div class="finance-company-summary-heading"><span class="finance-company-symbol">CT</span><div><h2>Cenoura Tech Solutions</h2><p>Saldo total das carteiras (BRL)</p></div></div>
               <strong class="finance-company-balance" id="finance-cenoura-summary-wallet-total">—</strong>
@@ -580,14 +588,14 @@
               <div class="finance-company-totals"><span>Receitas <strong id="finance-acegua-income">R$ 0,00</strong></span><span>Despesas <strong id="finance-acegua-expenses">R$ 0,00</strong></span></div>
             </article>
           </section>
-          <section class="panel directory-panel finance-receivables-highlight" id="receivables-highlight" aria-labelledby="receivables-highlight-title">
+          <section class="panel directory-panel finance-receivables-highlight" id="receivables-highlight" data-finance-tab-section="overview" aria-labelledby="receivables-highlight-title">
             <div class="panel-heading">
               <div><h2 id="receivables-highlight-title">Contas a receber</h2><p>Valores pendentes de recebimento, ainda não contabilizados como receita.</p></div>
               <button class="button button-secondary" id="show-receivables" type="button">Ver contas a receber</button>
             </div>
             <div id="receivables-highlight-summary" class="finance-wallet-consolidated"></div>
           </section>
-          <section class="panel directory-panel finance-workflow-panel" id="finance-wallets-section">
+          <section class="panel directory-panel finance-workflow-panel" id="finance-wallets-section" data-finance-tab-section="wallets">
             <div class="panel-heading">
               <div><h2>Carteiras</h2><p>Saldo disponível por carteira, mantendo BRL e UYU separados.</p></div>
               <button class="button button-secondary" id="new-finance-wallet" type="button">Nova carteira</button>
@@ -614,7 +622,7 @@
               </div>
             </section>
           </section>
-          <section class="panel directory-panel finance-workflow-panel" id="financial-reconciliation-section" hidden>
+          <section class="panel directory-panel finance-workflow-panel" id="financial-reconciliation-section" data-finance-tab-section="analysis" hidden>
             <div class="panel-heading"><div><h2>Conciliação por carteira</h2><p>Compare o extrato com as movimentações registradas. Diferenças e ajustes ficam auditados; nenhum lançamento artificial é criado.</p></div></div>
             <div class="form-grid finance-filter-grid">
               <label class="form-field">Empresa<select id="reconciliation-company"></select></label>
@@ -644,7 +652,7 @@
             <h3>Histórico de conciliações</h3>
             <div id="reconciliation-history"></div>
           </section>
-          <section class="panel directory-panel finance-workflow-panel" id="financial-period-closing-section" hidden>
+          <section class="panel directory-panel finance-workflow-panel" id="financial-period-closing-section" data-finance-tab-section="analysis" hidden>
             <div class="panel-heading"><div><h2>Fechamento mensal</h2><p>Salva um snapshot por empresa, preservando moedas originais, saldos por carteira e cotações usadas.</p></div></div>
             <div class="form-grid finance-filter-grid">
               <label class="form-field">Empresa<select id="period-close-company"></select></label>
@@ -658,7 +666,7 @@
             <h3>Histórico de fechamentos e reaberturas</h3>
             <div id="period-closures-history"></div>
           </section>
-          <section class="panel directory-panel finance-workflow-panel" id="financial-reports-section" hidden>
+          <section class="panel directory-panel finance-workflow-panel" id="financial-reports-section" data-finance-tab-section="analysis" hidden>
             <div class="panel-heading"><div><h2>Relatórios financeiros</h2><p>Valores são agrupados por moeda; conversões para BRL usam o snapshot de cada lançamento.</p></div><button class="button button-secondary" type="button" id="export-financial-report">Exportar CSV</button></div>
             <div class="form-grid finance-filter-grid">
               <label class="form-field">De<input id="report-from" type="date" /></label>
@@ -679,7 +687,7 @@
             <h3>Transferências e estornos internos (fora do resultado operacional)</h3><div id="financial-report-transfers"></div>
             <h3>Comparativo de períodos</h3><div id="financial-report-comparison"></div>
           </section>
-          <section class="panel directory-panel finance-workflow-panel" id="cash-flow-section" hidden>
+          <section class="panel directory-panel finance-workflow-panel" id="cash-flow-section" data-finance-tab-section="analysis" hidden>
             <div class="panel-heading"><div><h2>Fluxo de caixa</h2><p>Realizado e previsto por empresa e moeda. Transferências internas aparecem separadamente.</p></div></div>
             <div class="finance-filters financial-transfer-filters">
               <label class="form-field">De<input id="cash-flow-from" type="date" /></label>
@@ -706,7 +714,7 @@
               <p class="module-muted" id="cash-flow-transfers-empty" hidden>Nenhuma transferência no período.</p>
             </div>
           </section>
-          <section class="panel directory-panel finance-workflow-panel" id="finance-exchange-section">
+          <section class="panel directory-panel finance-workflow-panel" id="finance-exchange-section" data-finance-tab-section="wallets">
             <div class="panel-heading">
               <div><h2>Câmbio manual</h2><p>A cotação sempre indica quantos pesos uruguaios equivalem a 1 real.</p></div>
               <strong class="finance-current-rate" id="finance-current-rate">Cotação não configurada</strong>
@@ -721,7 +729,7 @@
             </form>
             <div class="finance-rate-history" id="finance-rate-history"></div>
           </section>
-          <section class="panel directory-panel finance-workflow-panel" id="financial-transfers-section">
+          <section class="panel directory-panel finance-workflow-panel" id="financial-transfers-section" data-finance-tab-section="wallets">
             <div class="panel-heading">
               <div><h2>Transferências entre carteiras</h2><p>Movimente valores entre carteiras da mesma empresa sem contabilizar o principal como receita ou despesa.</p></div>
               <button class="button button-primary" id="new-financial-transfer" type="button">Nova transferência</button>
@@ -741,7 +749,7 @@
               <div class="empty-state" id="financial-transfers-empty" hidden><strong>Nenhuma transferência encontrada</strong><p>As transferências da empresa aparecerão neste histórico.</p></div>
             </div>
           </section>
-          <section class="panel directory-panel finance-workflow-panel" id="demo-payables-section" hidden>
+          <section class="panel directory-panel finance-workflow-panel" id="demo-payables-section" data-finance-tab-section="accounts" hidden>
             <div class="panel-heading"><div><h2>Contas a pagar</h2><p>Contas previstas, pagamentos, tarifas e histórico por empresa e carteira.</p></div><button class="button button-secondary" type="button" id="demo-payable-new">Nova conta</button></div>
             <form id="demo-payable-form" hidden>
               <h3 id="demo-payable-form-title">Nova conta</h3>
@@ -837,8 +845,8 @@
               <div class="form-actions"><button class="button button-secondary" type="button" id="demo-payable-reversal-cancel">Cancelar</button><button class="button button-primary" type="submit">Confirmar estorno</button></div>
             </form>
           </section>
-          <section class="finance-note" role="note">Declarações aguardando conferência não entram no caixa. Receitas são contabilizadas somente após confirmação financeira.</section>
-          <section class="panel directory-panel finance-workflow-panel" id="financial-declarations-section">
+          <section class="finance-note" data-finance-tab-section="accounts" role="note">Declarações aguardando conferência não entram no caixa. Receitas são contabilizadas somente após confirmação financeira.</section>
+          <section class="panel directory-panel finance-workflow-panel" id="financial-declarations-section" data-finance-tab-section="accounts">
             <div class="panel-heading"><div><h2>Conferência financeira das ordens</h2><p id="financial-declarations-summary">Declarações de recebimento e trilha de aprovação.</p></div></div>
             <div class="module-table-wrap finance-table-wrap">
               <table class="module-table finance-table" id="financial-declarations-table">
@@ -848,7 +856,7 @@
               <div class="empty-state" id="financial-declarations-empty" hidden><strong>Nenhuma declaração financeira</strong><p>As declarações das ordens concluídas aparecerão aqui.</p></div>
             </div>
           </section>
-          <section class="panel directory-panel finance-workflow-panel" id="receivables-section">
+          <section class="panel directory-panel finance-workflow-panel" id="receivables-section" data-finance-tab-section="accounts">
             <div class="panel-heading"><div><h2>Contas a receber</h2><p id="receivables-summary">Saldos pendentes vinculados às ordens de serviço.</p></div></div>
             <div class="module-table-wrap finance-table-wrap">
               <table class="module-table finance-table" id="receivables-table">
@@ -868,7 +876,7 @@
               </div>
             </div>
           </section>
-          <section class="panel directory-panel">
+          <section class="panel directory-panel" data-finance-tab-section="movements">
             <div class="panel-heading finance-panel-heading">
               <div><h2>Movimentações</h2><p id="finance-transaction-count">0 lançamentos no período</p></div>
               <div class="finance-filters">
@@ -886,6 +894,7 @@
             </div>
             <div class="table-footer"><span>Movimentações financeiras</span><span class="demo-footnote">Fluxo de caixa · receitas confirmadas e despesas registradas</span></div>
           </section>
+          </div>
         </section>
         <section class="page-content app-page module-page team-page" data-page="equipe" hidden>
           <div class="page-heading">

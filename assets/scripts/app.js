@@ -472,6 +472,7 @@ let stockEpoch = 0;
 let stockLoadSequence = 0;
 const demoProviderOperations = new Set();
 let activeTeamTab = "users";
+let activeFinanceTab = "overview";
 let toastTimeout;
 let deferredInstallPrompt = null;
 
@@ -3158,6 +3159,7 @@ function captureClientProfileReturnState() {
     agendaSelectedDate,
     agendaTodayOnly,
     activeTeamTab,
+    activeFinanceTab,
     openModalIds: Array.from(document.querySelectorAll(".modal-backdrop:not([hidden])"))
       .map((modal) => modal.id)
       .filter(Boolean),
@@ -3192,6 +3194,7 @@ function restoreClientProfileReturnState() {
   agendaMonth = new Date(state.agendaMonth);
   agendaSelectedDate = state.agendaSelectedDate;
   activeTeamTab = state.activeTeamTab;
+  activeFinanceTab = state.activeFinanceTab;
 
   if (["inicio", "ordens", "orcamentos"].includes(page)) renderOrders();
   if (page === "agenda") renderAgenda();
@@ -6166,6 +6169,7 @@ async function reverseFinancialTransfer() {
 }
 
 function renderFinance() {
+  updateFinanceTabs();
   renderFinanceWallets();
   renderWalletHistory();
   renderDemoPayables();
@@ -6762,6 +6766,7 @@ function clearSessionUserState() {
   activeCatalogStatus = "ativos";
   activeCatalogCompany = defaultCompany();
   activeTeamTab = "users";
+  activeFinanceTab = "overview";
   agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   agendaSelectedDate = daysFromToday(0);
   catalogSaveInProgress = false;
@@ -8550,6 +8555,8 @@ elements.reportOrderFinanceButton.addEventListener("click", () => {
   openFinancialClosureModal(order.id);
 });
 document.querySelector("#show-receivables").addEventListener("click", () => {
+  activeFinanceTab = "accounts";
+  updateFinanceTabs();
   elements.receivablesSection.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 document.querySelectorAll("[data-close-completion-override]").forEach((button) => {
@@ -9310,6 +9317,21 @@ function updateTeamTabs() {
   document.querySelector("#new-role-button").hidden = isUsersTab || !hasPermission("roles.manage");
 }
 
+function updateFinanceTabs() {
+  const activeButton = document.querySelector(`[data-finance-tab-button="${activeFinanceTab}"]`);
+  if (!activeButton) throw new Error(`A aba financeira "${activeFinanceTab}" não existe.`);
+
+  document.querySelectorAll("[data-finance-tab-button]").forEach((button) => {
+    const isSelected = button === activeButton;
+    button.classList.toggle("is-selected", isSelected);
+    button.setAttribute("aria-pressed", String(isSelected));
+  });
+  document.querySelectorAll("[data-finance-tab-section]").forEach((section) => {
+    section.classList.toggle("finance-tab-section-hidden", section.dataset.financeTabSection !== activeFinanceTab);
+  });
+  document.querySelector("#finance-tab-panel").setAttribute("aria-labelledby", activeButton.id);
+}
+
 function canAssignRole(role) {
   if (role.id === DEVELOPER_ROLE_ID) {
     return Boolean(currentProfile && currentProfile.role_id === DEVELOPER_ROLE_ID);
@@ -9563,6 +9585,13 @@ document.querySelectorAll("[data-team-tab]").forEach((button) => {
   button.addEventListener("click", () => {
     activeTeamTab = button.dataset.teamTab;
     updateTeamTabs();
+  });
+});
+
+document.querySelectorAll("[data-finance-tab-button]").forEach((button) => {
+  button.addEventListener("click", () => {
+    activeFinanceTab = button.dataset.financeTabButton;
+    updateFinanceTabs();
   });
 });
 
