@@ -16,9 +16,12 @@ async function main() {
   `);
   const schema = fs.readFileSync("supabase/schema.sql", "utf8");
   const migration = fs.readFileSync("supabase/migrations/20261206110000_add_stock_foundation.sql", "utf8");
+  const purchaseMigration = fs.readFileSync("supabase/migrations/20261207210000_add_purchase_list.sql", "utf8");
   await db.exec(schema);
   await db.exec(migration);
   await db.exec(migration);
+  await db.exec(purchaseMigration);
+  await db.exec(purchaseMigration);
   await db.exec(schema);
   await db.exec(`
     insert into auth.users(id) values ('00000000-0000-4000-8000-000000000101'), ('00000000-0000-4000-8000-000000000102'), ('00000000-0000-4000-8000-000000000103');
@@ -35,6 +38,8 @@ async function main() {
       ('off','Sem controle','produto','CFTV','cenoura_tech_solutions','un',false);
     select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000103',false);
     select public.record_stock_movement('10000000-0000-4000-8000-000000000005', 'as', 'acegua_security', 'entrada', 9, 'Contagem AS');
+    insert into public.purchase_list_items(id, company, name, quantity, unit)
+      values ('20000000-0000-4000-8000-000000000099','acegua_security','Item AS',1,'un');
     select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000101',false);
     set role authenticated;
   `);
@@ -43,6 +48,17 @@ async function main() {
       [id, item, company, kind, quantity, reason]);
   const first = "10000000-0000-4000-8000-000000000001";
   const second = "10000000-0000-4000-8000-000000000002";
+  await db.exec(`insert into public.purchase_list_items(id, company, name, quantity, unit)
+    values ('20000000-0000-4000-8000-000000000001','cenoura_tech_solutions','Cabo',2,'un')`);
+  await assert.rejects(db.exec(`insert into public.purchase_list_items(id, company, name, quantity, unit)
+    values ('20000000-0000-4000-8000-000000000002','acegua_security','Cabo',2,'un')`), /row-level security/i);
+  await assert.rejects(db.exec(`insert into public.purchase_list_items(id, company, name, quantity, unit)
+    values ('20000000-0000-4000-8000-000000000002','cenoura_tech_solutions','Cabo','NaN','un')`), /check constraint/i);
+  await assert.rejects(db.exec("update public.purchase_list_items set company='acegua_security'"), /permission denied/i);
+  await assert.rejects(db.exec("delete from public.purchase_list_items"), /permission denied/i);
+  await db.exec("update public.purchase_list_items set status='purchased'");
+  assert.equal((await db.query("select count(*)::int as n from public.purchase_list_items")).rows[0].n, 1);
+  assert.equal((await db.query("select status from public.purchase_list_items")).rows[0].status, "purchased");
   assert.deepEqual((await db.query("select catalog_item_id,quantity from public.list_stock_balances()")).rows
     .map((row) => [row.catalog_item_id, Number(row.quantity)]), [["cts", 0]]);
   await move(first, "cts", "cenoura_tech_solutions", "entrada", 3);
@@ -64,6 +80,10 @@ async function main() {
   assert.equal(simultaneous.filter((result) => result.status === "fulfilled").length, 1);
   assert.equal(Number((await db.query("select quantity from public.stock_balances where catalog_item_id='cts'")).rows[0].quantity), 0.875);
   await db.exec("select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000102',false)");
+  assert.equal((await db.query("select count(*)::int as n from public.purchase_list_items")).rows[0].n, 1);
+  await assert.rejects(db.exec(`insert into public.purchase_list_items(id, company, name, quantity, unit)
+    values ('20000000-0000-4000-8000-000000000003','cenoura_tech_solutions','Cabo',2,'un')`), /row-level security/i);
+  assert.equal((await db.query("update public.purchase_list_items set status='pending' returning id")).rows.length, 0);
   await assert.rejects(move("10000000-0000-4000-8000-000000000004", "cts", "cenoura_tech_solutions", "entrada", 1), /Permission denied/);
   await db.exec("reset role");
   await assert.rejects(db.exec(`insert into public.roles(id,name,permissions) values

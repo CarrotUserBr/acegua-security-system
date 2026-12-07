@@ -14,6 +14,7 @@ const PAYABLE_RECURRENCES_STORAGE_KEY = "acegua-payable-recurrences-v1";
 const FINANCIAL_RECONCILIATIONS_STORAGE_KEY = "acegua-financial-reconciliations-v1";
 const FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY = "acegua-financial-period-closures-v1";
 const STOCK_MOVEMENTS_STORAGE_KEY = "acegua-stock-movements-v1";
+const PURCHASE_LIST_STORAGE_KEY = "acegua-purchase-list-v1";
 const LEGACY_STORAGE_KEYS = [
   STORAGE_KEY, CLIENT_STORAGE_KEY, CATALOG_STORAGE_KEY, FINANCE_STORAGE_KEY,
   FINANCE_WALLETS_STORAGE_KEY, FINANCE_EXCHANGE_RATES_STORAGE_KEY,
@@ -21,7 +22,7 @@ const LEGACY_STORAGE_KEYS = [
   RECEIVABLES_STORAGE_KEY, RECEIVABLE_PAYMENTS_STORAGE_KEY,
   PAYABLES_STORAGE_KEY, PAYABLE_PAYMENTS_STORAGE_KEY, PAYABLE_RECURRENCES_STORAGE_KEY,
   FINANCIAL_RECONCILIATIONS_STORAGE_KEY, FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY,
-  STOCK_MOVEMENTS_STORAGE_KEY,
+  STOCK_MOVEMENTS_STORAGE_KEY, PURCHASE_LIST_STORAGE_KEY,
 ];
 const WEATHER_CACHE_KEY = "acegua-weather-forecast-v1";
 const WEATHER_REQUEST_STATE_KEY = "acegua-weather-request-state-v1";
@@ -466,6 +467,10 @@ let legacyStorage = null;
 let legacySnapshot = null;
 let stockBalances = [];
 let stockMovements = [];
+let purchaseListItems = [];
+let purchaseListSnapshot = null;
+let purchaseListSequence = 0;
+let purchaseListBusy = false;
 let stockAttempt = null;
 let stockBusy = false;
 let stockEpoch = 0;
@@ -4616,6 +4621,17 @@ function clearStockWorkspace() {
   stockMovements = [];
   stockAttempt = null;
   stockBusy = false;
+  purchaseListSequence += 1;
+  purchaseListItems = [];
+  purchaseListSnapshot = null;
+  purchaseListBusy = false;
+  document.querySelector("#purchase-list-form").reset();
+  document.querySelector("#purchase-list-form").hidden = true;
+  document.querySelector('#purchase-list-form button[type="submit"]').disabled = false;
+  document.querySelector("#purchase-list-message").textContent = "";
+  document.querySelector("#purchase-list-items").textContent = "";
+  document.querySelector("#purchase-list-summary").textContent = "";
+  document.querySelector("#purchase-status-filter").value = "pending";
   const form = document.querySelector("#stock-movement-form");
   form.reset();
   document.querySelector("#stock-movement-fields").disabled = false;
@@ -4634,6 +4650,174 @@ function clearStockWorkspace() {
 function stockScope() {
   return isDemoEnvironment() ? demoCompanyScope() : accessibleCompanies();
 }
+
+async function loadPurchaseList() {
+  if (!hasPermission("stock.view")) return;
+  const epoch = stockEpoch;
+  const sequence = ++purchaseListSequence;
+  const scope = stockScope();
+  const message = document.querySelector("#purchase-list-message");
+  message.textContent = "Carregando lista de compras...";
+  try {
+    let items;
+    let snapshot = null;
+    if (isCloudEnvironment()) {
+      items = [];
+      for (let offset = 0; ; offset += 500) {
+        const result = await supabaseClient.from("purchase_list_items").select("*")
+          .order("created_at", { ascending: false }).order("id", { ascending: false }).range(offset, offset + 499);
+        if (result.error) throw result.error;
+        items.push(...result.data.map((item) => ({
+          id: item.id, company: item.company, name: item.name, quantity: Number(item.quantity),
+          unit: item.unit, notes: item.notes, status: item.status, createdAt: item.created_at,
+        })));
+        if (result.data.length < 500) break;
+      }
+    } else if (isDemoEnvironment()) {
+      items = await runDemoProviderOperation(() => currentDataProvider().listPurchaseItems({
+        actorId: currentProfileUserId(), companyScope: scope,
+      }));
+    } else {
+      snapshot = await getLegacyStorage().read();
+      items = readLocalRecords(PURCHASE_LIST_STORAGE_KEY, snapshot);
+    }
+    if (epoch !== stockEpoch || sequence !== purchaseListSequence || !hasPermission("stock.view")) return;
+    purchaseListSnapshot = snapshot;
+    purchaseListItems = items.filter((item) => scope.includes(item.company))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    const form = document.querySelector("#purchase-list-form");
+    form.hidden = !hasPermission("stock.move");
+    const companySelect = form.elements.company;
+    const previousCompany = companySelect.value;
+    companySelect.innerHTML = scope.map((company) =>
+      `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`).join("");
+    companySelect.value = scope.includes(previousCompany) ? previousCompany : scope[0] || "";
+    message.textContent = "";
+    renderPurchaseList();
+  } catch (error) {
+    if (epoch !== stockEpoch || sequence !== purchaseListSequence) return;
+    console.error("Não foi possível carregar a lista de compras.", error);
+    purchaseListItems = [];
+    purchaseListSnapshot = null;
+    document.querySelector("#purchase-list-form").hidden = true;
+    renderPurchaseList();
+    message.textContent = `Não foi possível carregar a lista de compras: ${error.message || "erro desconhecido"}. No Cloud, confira a migration da lista de compras.`;
+  }
+}
+
+function renderPurchaseList() {
+  const company = document.querySelector("#stock-company-filter").value;
+  const search = document.querySelector("#stock-search").value.trim().toLocaleLowerCase("pt-BR");
+  const status = document.querySelector("#purchase-status-filter").value;
+  const items = purchaseListItems.filter((item) => (!company || item.company === company)
+    && (!status || item.status === status) && item.name.toLocaleLowerCase("pt-BR").includes(search));
+  document.querySelector("#purchase-list-items").innerHTML = items.map((item) =>
+    `<tr><td><strong>${escapeHtml(item.name)}</strong>${item.notes ? `<br><small>${escapeHtml(item.notes)}</small>` : ""}</td><td>${escapeHtml(companyLabels[item.company])}</td><td>${escapeHtml(stockQuantity(item.quantity))} ${escapeHtml(item.unit)}</td><td>${item.status === "pending" ? "Pendente" : "Comprado"}</td><td>${hasPermission("stock.move") ? `<button class="button button-secondary" type="button" data-purchase-status-id="${escapeHtml(item.id)}" ${purchaseListBusy ? "disabled" : ""}>${item.status === "pending" ? "Marcar comprado" : "Reabrir"}</button>` : "—"}</td></tr>`).join("");
+  document.querySelector("#purchase-list-summary").textContent = items.length
+    ? `${items.length} item(ns) encontrado(s).` : "Nenhum item nesta lista.";
+}
+
+async function saveLegacyPurchaseItems(items) {
+  if (!purchaseListSnapshot) throw new Error("Atualize a lista antes de salvar.");
+  const before = purchaseListSnapshot.get(PURCHASE_LIST_STORAGE_KEY);
+  const written = await getLegacyStorage().write({ [PURCHASE_LIST_STORAGE_KEY]: items }, purchaseListSnapshot);
+  if (legacySnapshot && legacySnapshot.get(PURCHASE_LIST_STORAGE_KEY) === before) {
+    legacySnapshot.set(PURCHASE_LIST_STORAGE_KEY, written.get(PURCHASE_LIST_STORAGE_KEY));
+  }
+}
+
+document.querySelector("#purchase-list-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (purchaseListBusy || !hasPermission("stock.view") || !hasPermission("stock.move")) return;
+  const form = event.currentTarget;
+  const company = form.elements.company.value;
+  const name = form.elements.namedItem("name").value.trim();
+  const unit = form.elements.unit.value.trim();
+  const notes = form.elements.notes.value.trim();
+  const quantity = Number(form.elements.quantity.value);
+  if (!stockScope().includes(company) || !name || name.length > 200 || !unit || unit.length > 30
+    || notes.length > 500 || !isValidItemQuantity(quantity)) {
+    announce("Confira empresa, item, quantidade e unidade.");
+    return;
+  }
+  const epoch = stockEpoch;
+  const item = { id: isDemoEnvironment() ? `demo-purchase-${createRequestUuid()}` : createRequestUuid(),
+    company, name, quantity, unit, notes, status: "pending", createdAt: new Date().toISOString() };
+  purchaseListBusy = true;
+  form.querySelector('button[type="submit"]').disabled = true;
+  renderPurchaseList();
+  try {
+    if (isCloudEnvironment()) {
+      const result = await supabaseClient.from("purchase_list_items").insert({
+        id: item.id, company, name, quantity, unit, notes,
+      });
+      if (result.error) throw result.error;
+    } else if (isDemoEnvironment()) {
+      await runDemoProviderOperation(() => currentDataProvider().addPurchaseItem(
+        { ...item, actorId: currentProfileUserId() }, { companyScope: stockScope() }));
+    } else {
+      const all = readLocalRecords(PURCHASE_LIST_STORAGE_KEY, purchaseListSnapshot);
+      await saveLegacyPurchaseItems([...all, item]);
+    }
+    if (epoch !== stockEpoch) return;
+    form.reset();
+    announce("Item adicionado à lista de compras.");
+    await loadPurchaseList();
+  } catch (error) {
+    if (epoch !== stockEpoch) return;
+    console.error("Não foi possível adicionar o item de compra.", error);
+    document.querySelector("#purchase-list-message").textContent = `Não foi possível confirmar a inclusão: ${error.message || "erro desconhecido"}. Atualize a lista antes de tentar novamente.`;
+  } finally {
+    if (epoch === stockEpoch) {
+      purchaseListBusy = false;
+      form.querySelector('button[type="submit"]').disabled = false;
+      renderPurchaseList();
+    }
+  }
+});
+
+document.querySelector("#purchase-list-items").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-purchase-status-id]");
+  if (!button || purchaseListBusy || !hasPermission("stock.view") || !hasPermission("stock.move")) return;
+  const item = purchaseListItems.find((entry) => entry.id === button.dataset.purchaseStatusId);
+  if (!item || !stockScope().includes(item.company)) return;
+  const status = item.status === "pending" ? "purchased" : "pending";
+  const epoch = stockEpoch;
+  purchaseListBusy = true;
+  document.querySelector('#purchase-list-form button[type="submit"]').disabled = true;
+  renderPurchaseList();
+  try {
+    if (isCloudEnvironment()) {
+      const result = await supabaseClient.from("purchase_list_items").update({ status })
+        .eq("id", item.id).eq("company", item.company).eq("status", item.status).select("id");
+      if (result.error) throw result.error;
+      if (result.data.length !== 1) throw new Error("A situação mudou ou o item não está mais acessível. Atualize a lista.");
+    } else if (isDemoEnvironment()) {
+      await runDemoProviderOperation(() => currentDataProvider().setPurchaseItemStatus(
+        { id: item.id, status, expectedStatus: item.status, actorId: currentProfileUserId() },
+        { companyScope: stockScope() }));
+    } else {
+      const all = readLocalRecords(PURCHASE_LIST_STORAGE_KEY, purchaseListSnapshot);
+      const existing = all.find((entry) => entry.id === item.id && entry.company === item.company);
+      if (!existing || existing.status !== item.status) throw new Error("A situação mudou. Atualize a lista.");
+      await saveLegacyPurchaseItems(all.map((entry) => entry.id === item.id ? { ...entry, status } : entry));
+    }
+    if (epoch !== stockEpoch) return;
+    announce(status === "purchased" ? "Item marcado como comprado; o estoque não foi alterado." : "Item reaberto na lista.");
+    await loadPurchaseList();
+  } catch (error) {
+    if (epoch !== stockEpoch) return;
+    console.error("Não foi possível alterar a situação do item.", error);
+    document.querySelector("#purchase-list-message").textContent = `Não foi possível alterar a situação: ${error.message || "erro desconhecido"}. Atualize a lista antes de tentar novamente.`;
+  } finally {
+    if (epoch === stockEpoch) {
+      purchaseListBusy = false;
+      document.querySelector('#purchase-list-form button[type="submit"]').disabled = false;
+      renderPurchaseList();
+    }
+  }
+});
+document.querySelector("#purchase-status-filter").addEventListener("change", renderPurchaseList);
 
 async function loadStockWorkspace() {
   if (!hasPermission("stock.view")) return;
@@ -4738,9 +4922,13 @@ function renderStockWorkspace() {
     return `<tr><td>${escapeHtml(Number.isFinite(date.getTime()) ? date.toLocaleString("pt-BR") : "—")}</td><td>${escapeHtml(item ? item.name : entry.catalogItemId)} · ${escapeHtml(companyLabels[entry.company])}</td><td>${entry.kind === "entrada" ? "Entrada" : "Saída"}</td><td>${escapeHtml(stockQuantity(entry.quantity))} ${escapeHtml(item ? item.unit : entry.unit || "")}</td><td>${escapeHtml(stockQuantity(entry.balanceAfter))}</td><td>${escapeHtml(entry.reason)}${entry.serviceOrderId ? ` · OS ${escapeHtml(entry.serviceOrderId)}` : ""}</td><td>${escapeHtml(entry.actorName)}</td></tr>`;
   }).join("");
   document.querySelector("#stock-history-summary").textContent = `${entries.length} movimentação(ões) encontrada(s).`;
+  renderPurchaseList();
 }
 
-document.querySelector("#stock-refresh").addEventListener("click", loadStockWorkspace);
+document.querySelector("#stock-refresh").addEventListener("click", () => {
+  loadStockWorkspace();
+  loadPurchaseList();
+});
 ["#stock-company-filter", "#stock-search", "#stock-kind-filter", "#stock-from-filter", "#stock-to-filter"]
   .forEach((selector) => document.querySelector(selector).addEventListener("input", renderStockWorkspace));
 document.querySelector("#stock-discard-attempt").addEventListener("click", () => {
@@ -6904,6 +7092,7 @@ function hasImportableLocalData(snapshot) {
       RECEIVABLES_STORAGE_KEY,
       RECEIVABLE_PAYMENTS_STORAGE_KEY,
       STOCK_MOVEMENTS_STORAGE_KEY,
+      PURCHASE_LIST_STORAGE_KEY,
     ]
     .some((key) => readLocalRecords(key, snapshot).length > 0);
 }
@@ -8974,6 +9163,7 @@ elements.exportLocalData.addEventListener("click", () => {
     stockMovements: isLegacyLocalEnvironment()
       ? window.AceguaLegacyStock.parseList(legacySnapshot.get(STOCK_MOVEMENTS_STORAGE_KEY), "Histórico de estoque")
       : [],
+    purchaseListItems: isLegacyLocalEnvironment() ? readLocalRecords(PURCHASE_LIST_STORAGE_KEY, legacySnapshot) : [],
   };
   const file = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
   const url = window.URL.createObjectURL(file);
@@ -8990,6 +9180,10 @@ async function importRecordsToCloud(importedData) {
     throw new Error("A importação para o banco da equipe está bloqueada fora do ambiente cloud.");
   }
   if (!Array.isArray(importedData.stockMovements || [])) throw new Error("O histórico de estoque da cópia é inválido.");
+  if (!Array.isArray(importedData.purchaseListItems || [])) throw new Error("A lista de compras da cópia é inválida.");
+  if (importedData.purchaseListItems && importedData.purchaseListItems.length) {
+    throw new Error("A importação da lista de compras ainda não é suportada. Preserve o arquivo de cópia.");
+  }
   if (importedData.stockMovements && importedData.stockMovements.length) {
     throw new Error("A importação de movimentações de estoque ainda não é suportada. Preserve o arquivo de cópia.");
   }
@@ -9179,6 +9373,7 @@ elements.importLocalData.addEventListener("click", async () => {
         accountsReceivable: readLocalRecords(RECEIVABLES_STORAGE_KEY, snapshot),
         receivablePayments: readLocalRecords(RECEIVABLE_PAYMENTS_STORAGE_KEY, snapshot),
         stockMovements: readLocalRecords(STOCK_MOVEMENTS_STORAGE_KEY, snapshot),
+        purchaseListItems: readLocalRecords(PURCHASE_LIST_STORAGE_KEY, snapshot),
       });
     } else {
       elements.localDataFile.click();
@@ -9270,7 +9465,10 @@ function navigateToPage(page, activeLink, clientId = null, options = {}) {
   if (page === "agenda") renderAgenda();
   if (["inicio", "agenda"].includes(page)) loadWeatherForecast();
   if (page === "financeiro") renderFinance();
-  if (page === "estoque") loadStockWorkspace();
+  if (page === "estoque") {
+    loadStockWorkspace();
+    loadPurchaseList();
+  }
 
   document.querySelectorAll(".nav-link[data-page]").forEach((link) => {
     const isActive = link === activeLink;

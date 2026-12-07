@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.4.2</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.5.0</div>
         </div>
       </aside>
 
@@ -532,6 +532,23 @@
             <label>Empresa <select id="stock-company-filter"><option value="">Todas autorizadas</option></select></label>
             <label>Buscar item <input id="stock-search" type="search" placeholder="Nome do item" /></label>
           </div>
+          <section class="panel directory-panel" id="purchase-list-section">
+            <div class="panel-heading"><div><h2>Lista de compras</h2><p>Adicione itens manualmente por empresa. Marcar como comprado não altera o estoque.</p></div></div>
+            <p id="purchase-list-message" role="status" aria-live="polite"></p>
+            <form id="purchase-list-form" hidden>
+              <div class="form-grid">
+                <label class="form-field">Empresa<select name="company" required></select></label>
+                <label class="form-field">Item<input name="name" maxlength="200" required /></label>
+                <label class="form-field">Quantidade<input name="quantity" type="number" min="0.001" max="999999999.999" step="0.001" value="1" required /></label>
+                <label class="form-field">Unidade<input name="unit" maxlength="30" value="un" required /></label>
+                <label class="form-field form-full">Observações<input name="notes" maxlength="500" /></label>
+              </div>
+              <div class="form-actions"><button class="button button-primary" type="submit">Adicionar à lista</button></div>
+            </form>
+            <div class="client-filters"><label>Situação <select id="purchase-status-filter"><option value="pending">Pendentes</option><option value="purchased">Comprados</option><option value="">Todos</option></select></label></div>
+            <div class="module-table-wrap"><table class="module-table"><thead><tr><th>ITEM / OBSERVAÇÃO</th><th>EMPRESA</th><th>QUANTIDADE</th><th>SITUAÇÃO</th><th>AÇÃO</th></tr></thead><tbody id="purchase-list-items"></tbody></table></div>
+            <div class="table-footer"><span id="purchase-list-summary"></span></div>
+          </section>
           <section class="panel directory-panel">
             <div class="panel-heading"><div><h2>Saldos por item</h2><p>Itens inativos permanecem visíveis, mas não aceitam novos movimentos.</p></div></div>
             <div class="module-table-wrap"><table class="module-table"><thead><tr><th>ITEM</th><th>EMPRESA</th><th>SITUAÇÃO</th><th>SALDO</th></tr></thead><tbody id="stock-balances"></tbody></table></div>

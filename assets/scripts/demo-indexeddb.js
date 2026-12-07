@@ -2,7 +2,7 @@
   "use strict";
 
   const DATABASE_NAME = "acegua-demo";
-  const SCHEMA_VERSION = 8;
+  const SCHEMA_VERSION = 9;
   const NO_WRITE = Symbol("no-write");
   const COMPANIES = new Set(["acegua_security", "cenoura_tech_solutions"]);
   const STORE_DEFINITIONS = [
@@ -23,6 +23,7 @@
       keyPath: "id",
       indexes: [["company", "company"], ["catalogItemId", "catalogItemId"], ["company_item", ["company", "catalogItemId"]]],
     },
+    { name: "purchaseListItems", keyPath: "id", indexes: [["company", "company"]] },
     {
       name: "orders",
       keyPath: "id",
@@ -170,6 +171,7 @@
   const COMPANY_SCOPED_STORES = new Set([
     "catalogItems",
     "stockMovements",
+    "purchaseListItems",
     "orders",
     "orderItems",
     "financialTransactions",
@@ -1326,6 +1328,49 @@
         }));
     }
 
+    async function listPurchaseItems(options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      const snapshot = await readSnapshot("leitura da lista de compras");
+      stockProfile(snapshot, options.actorId, scope, "stock.view");
+      return snapshot.purchaseListItems.filter((item) => scope.has(item.company));
+    }
+
+    async function addPurchaseItem(input, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope || !scope.has(input.company)) throw new TypeError("Item fora do escopo de empresa atual.");
+      assertDemoId(input.id, "purchaseListItems.id");
+      const name = typeof input.name === "string" ? input.name.trim() : "";
+      const unit = typeof input.unit === "string" ? input.unit.trim() : "";
+      const notes = typeof input.notes === "string" ? input.notes.trim() : "";
+      const quantity = input.quantity;
+      if (!name || name.length > 200 || !unit || unit.length > 30 || notes.length > 500
+        || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0 || quantity > 999999999.999
+        || Math.abs(quantity * 1000 - Math.round(quantity * 1000)) > 0.000001) {
+        throw new TypeError("Item de compra inválido.");
+      }
+      return writeSnapshot("adição à lista de compras", ["purchaseListItems"], (snapshot) => {
+        stockProfile(snapshot, input.actorId, scope, "stock.move");
+        if (snapshot.purchaseListItems.some((item) => item.id === input.id)) throw new TypeError("Item de compra já cadastrado.");
+        const item = { id: input.id, company: input.company, name, quantity, unit, notes,
+          status: "pending", createdAt: new Date().toISOString() };
+        snapshot.purchaseListItems.push(item);
+        return item;
+      });
+    }
+
+    async function setPurchaseItemStatus(input, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope || !["pending", "purchased"].includes(input.status)) throw new TypeError("Situação de compra inválida.");
+      return writeSnapshot("situação de compra", ["purchaseListItems"], (snapshot) => {
+        stockProfile(snapshot, input.actorId, scope, "stock.move");
+        const item = snapshot.purchaseListItems.find((entry) => entry.id === input.id && scope.has(entry.company));
+        if (!item) throw new TypeError("Item não encontrado nesta empresa.");
+        if (item.status !== input.expectedStatus) throw new TypeError("A situação mudou em outra aba. Atualize a lista.");
+        item.status = input.status;
+        return item;
+      });
+    }
+
     async function recordStockMovement(input, options = {}) {
       if (!input || typeof input !== "object") throw new TypeError("Informe a movimentação de estoque.");
       const scope = normalizeCompanyScope(options.companyScope);
@@ -2043,6 +2088,9 @@
       deleteOrder,
       saveCollectionsAtomically,
       listStockBalances,
+      listPurchaseItems,
+      addPurchaseItem,
+      setPurchaseItemStatus,
       recordStockMovement,
       changeOrderItem,
       recordPayablePayment,

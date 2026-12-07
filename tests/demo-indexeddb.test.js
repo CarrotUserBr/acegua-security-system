@@ -49,7 +49,7 @@
   async function run() {
     const api = globalThis.AceguaDemoIndexedDB;
     assert(api, "O módulo IndexedDB DEMO não foi carregado.");
-    assert(api.schemaVersion === 8, "A versão atual do schema deve ser explícita.");
+    assert(api.schemaVersion === 9, "A versão atual do schema deve ser explícita.");
 
     const name = `acegua-demo-test-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     databaseNames.push(name);
@@ -61,6 +61,7 @@
       "clients",
       "catalogItems",
       "stockMovements",
+      "purchaseListItems",
       "orders",
       "orderItems",
       "financialTransactions",
@@ -96,6 +97,18 @@
     await stockProvider.saveCollectionsAtomically({ roles: [stockRole, stockViewerRole, orderRole], userProfiles: [stockUser, stockViewer, orderUser], catalogItems: [stockItem] });
     const stockInput = { id: stockProvider.generateId("stock"), company: companies.cenoura, catalogItemId: stockItem.id, kind: "entrada", quantity: 3, reason: "Contagem", actorId: stockUser.userId };
     const stockOptions = { companyScope: [companies.cenoura] };
+    const purchase = { id: stockProvider.generateId("purchase"), company: companies.cenoura,
+      name: "Cabo", quantity: 2, unit: "un", notes: "Para reposição", actorId: stockUser.userId };
+    await stockProvider.addPurchaseItem(purchase, stockOptions);
+    await expectReject(() => stockProvider.addPurchaseItem({ ...purchase, id: stockProvider.generateId("purchase"), actorId: stockViewer.userId }, stockOptions), "permissão");
+    await expectReject(() => stockProvider.addPurchaseItem({ ...purchase, id: stockProvider.generateId("purchase"), company: companies.acegua }, stockOptions), "escopo");
+    await expectReject(() => stockProvider.addPurchaseItem({ ...purchase, id: stockProvider.generateId("purchase"), quantity: 0 }, stockOptions), "inválido");
+    await stockProvider.setPurchaseItemStatus({ id: purchase.id, actorId: stockUser.userId, expectedStatus: "pending", status: "purchased" }, stockOptions);
+    await expectReject(() => stockProvider.setPurchaseItemStatus({ id: purchase.id, actorId: stockUser.userId, expectedStatus: "pending", status: "purchased" }, stockOptions), "outra aba");
+    await expectReject(() => stockProvider.setPurchaseItemStatus({ id: purchase.id, actorId: stockViewer.userId, expectedStatus: "purchased", status: "pending" }, stockOptions), "permissão");
+    assert((await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockViewer.userId }))[0].status === "purchased", "Situação da compra não foi salva.");
+    await stockProvider.setPurchaseItemStatus({ id: purchase.id, actorId: stockUser.userId, expectedStatus: "purchased", status: "pending" }, stockOptions);
+    assert((await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockUser.userId }))[0].status === "pending", "A compra não foi reaberta.");
     await stockProvider.recordStockMovement(stockInput, stockOptions);
     await stockProvider.recordStockMovement(stockInput, stockOptions);
     const stockView = { ...stockOptions, actorId: stockViewer.userId };
@@ -147,6 +160,7 @@
       "Salvar uma ordem substituiu alterações concorrentes em outra ordem.");
     await expectReject(() => stockProvider.deleteOrder(stockOrder.id), "histórico de estoque");
     stockProvider.close();
+    assert((await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockUser.userId })).length === 1, "Lista de compras não persistiu.");
     assert((await stockProvider.readCollection("stockMovements", [], { company: companies.acegua })).length === 0, "Estoque vazou entre empresas.");
     assert((await stockProvider.readCollection("stockMovements", [], { company: companies.cenoura })).length === 9, "Estoque não persistiu.");
 
