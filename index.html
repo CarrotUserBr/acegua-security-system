@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.6.6</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.6.11</div>
         </div>
       </aside>
 
@@ -260,6 +260,13 @@
               <strong class="attention-count" id="home-pending-count">0</strong>
               <span class="attention-link">Ver pendências <span aria-hidden="true">→</span></span>
             </button>
+          </section>
+
+          <section class="panel stock-alert-panel" id="home-stock-panel" hidden>
+            <div class="panel-heading">
+              <div><h2>Alertas de estoque</h2><p id="home-stock-status" role="status" aria-live="polite">Carregando estoque...</p></div>
+              <button class="button button-secondary" type="button" data-dashboard-page="estoque">Ver estoque</button>
+            </div>
           </section>
 
           <section class="panel dashboard-weather-panel" aria-labelledby="dashboard-weather-heading">
@@ -540,6 +547,7 @@
               <p id="purchase-edit-description" hidden></p>
               <div class="form-grid">
                 <label class="form-field">Empresa<select name="company" required></select></label>
+                <label class="form-field">Item do catálogo (opcional)<select name="catalogItemId"><option value="">Vincular depois</option></select></label>
                 <label class="form-field">Item<input name="name" maxlength="200" required /></label>
                 <label class="form-field">Tipo<select name="itemKind" required><option value="material">Material</option><option value="produto">Produto</option><option value="ferramenta">Ferramenta</option></select></label>
                 <label class="form-field">Quantidade<input name="quantity" type="number" min="0.001" max="999999999.999" step="0.001" value="1" required /></label>
@@ -554,6 +562,7 @@
               <fieldset id="purchase-receive-fields" class="form-grid">
                 <label class="form-field">Item do estoque<select name="catalogItemId" required></select></label>
                 <label class="form-field">Quantidade recebida<input name="quantity" type="number" min="0.001" step="0.001" required /></label>
+                <label class="form-field">Valor unitário (R$)<input name="unitCost" type="number" min="0" max="9999999999.99" step="0.01" required /><small>Atualiza o custo do item no catálogo; não altera o preço de venda.</small></label>
               </fieldset>
               <p id="purchase-receive-message" role="status"></p>
               <div class="form-actions"><button class="button button-secondary" id="purchase-create-catalog" type="button">Cadastrar item no catálogo</button><button class="button button-secondary" id="purchase-receive-cancel" type="button">Cancelar</button><button class="button button-primary" type="submit">Confirmar recebimento</button></div>
@@ -564,11 +573,12 @@
           </section>
           <div class="team-tabs" role="group" aria-label="Tipo de estoque">
             <button type="button" class="team-tab is-selected" data-stock-tab="items" aria-pressed="true">Produtos e materiais</button>
+            <button type="button" class="team-tab" data-stock-tab="products" aria-pressed="false">Produtos</button>
             <button type="button" class="team-tab" data-stock-tab="tools" aria-pressed="false">Ferramentas</button>
           </div>
           <section class="panel directory-panel">
-            <div class="panel-heading"><div><h2>Saldos por item</h2><p>Itens inativos permanecem visíveis, mas não aceitam novos movimentos.</p></div></div>
-            <div class="module-table-wrap"><table class="module-table"><thead><tr><th>ITEM</th><th>EMPRESA</th><th>SITUAÇÃO</th><th>SALDO</th></tr></thead><tbody id="stock-balances"></tbody></table></div>
+            <div class="panel-heading"><div><h2>Saldos por item</h2><p>Defina o mínimo no catálogo. Itens inativos não geram alertas nem aceitam movimentos.</p></div><button class="button button-secondary" id="stock-open-catalog" type="button" data-dashboard-page="catalogo" hidden>Abrir catálogo</button></div>
+            <div class="module-table-wrap"><table class="module-table"><thead><tr><th>ITEM</th><th>EMPRESA</th><th>SITUAÇÃO</th><th>SALDO</th><th>MÍNIMO</th><th>ALERTA</th></tr></thead><tbody id="stock-balances"></tbody></table></div>
             <div class="table-footer"><span id="stock-balance-summary"></span></div>
           </section>
           <section class="panel directory-panel" id="stock-movement-panel" hidden>
@@ -585,13 +595,13 @@
             </form>
           </section>
           <section class="panel directory-panel">
-            <div class="panel-heading"><div><h2>Histórico de movimentações</h2><p>Entradas e saídas manuais, com justificativa e responsável.</p></div></div>
+            <div class="panel-heading"><div><h2>Histórico de movimentações</h2><p>Consulte entradas, saídas e o custo unitário registrado em cada recebimento.</p></div></div>
             <div class="client-filters">
               <label>Tipo <select id="stock-kind-filter"><option value="">Todos</option><option value="entrada">Entrada</option><option value="saida">Saída</option></select></label>
               <label>De <input id="stock-from-filter" type="date" /></label>
               <label>Até <input id="stock-to-filter" type="date" /></label>
             </div>
-            <div class="module-table-wrap"><table class="module-table"><thead><tr><th>DATA</th><th>ITEM / EMPRESA</th><th>TIPO</th><th>QUANTIDADE</th><th>SALDO APÓS</th><th>JUSTIFICATIVA</th><th>RESPONSÁVEL</th></tr></thead><tbody id="stock-history"></tbody></table></div>
+            <div class="module-table-wrap"><table class="module-table"><thead><tr><th>DATA</th><th>ITEM / EMPRESA</th><th>TIPO</th><th>QUANTIDADE</th><th>SALDO APÓS</th><th>VALOR UNITÁRIO</th><th>JUSTIFICATIVA</th><th>RESPONSÁVEL</th></tr></thead><tbody id="stock-history"></tbody></table></div>
             <div class="table-footer"><span id="stock-history-summary"></span></div>
           </section>
         </section>
@@ -1112,13 +1122,19 @@
             <label class="form-field form-full">Cliente<input name="client" type="text" required maxlength="90" /></label>
             <label class="form-field form-full">Serviço<input name="service" type="text" required maxlength="90" /></label>
             <section class="order-items-section form-full" aria-labelledby="order-items-title">
-              <div class="order-item-heading"><div><h3 id="order-items-title">Serviços e produtos</h3><p>Acompanhe separadamente os serviços, produtos e materiais desta OS.</p></div></div>
+              <div class="order-item-heading"><div><h3 id="order-items-title">Serviços e produtos</h3><p>Acompanhe itens faturáveis e registre materiais internos sem cobrança ao cliente.</p></div></div>
               <div id="order-items-list" class="order-items-list"></div>
               <div id="order-item-add-panel" class="order-item-add-panel" hidden>
                 <label class="form-field">Adicionar serviço, produto ou material<select id="order-item-catalog-select"><option value="">Selecione um item</option></select></label>
                 <label class="form-field">Quantidade prevista<input id="order-item-planned-quantity" type="number" min="0.001" step="0.001" value="1" /></label>
                 <label class="form-field order-item-add-notes">Observação inicial<input id="order-item-notes" type="text" maxlength="1000" /></label>
                 <button class="button button-secondary" id="add-order-item-button" type="button">Adicionar item</button>
+              </div>
+              <div id="order-material-add-panel" class="order-item-add-panel" hidden>
+                <label class="form-field">Material usado (não faturado)<select id="order-material-catalog-select"><option value="">Selecione um material de estoque</option></select></label>
+                <label class="form-field">Quantidade utilizada<input id="order-material-quantity" type="number" min="0.001" max="999999999.999" step="0.001" value="1" /></label>
+                <label class="form-field order-item-add-notes">Observação<input id="order-material-notes" type="text" maxlength="1000" /></label>
+                <button class="button button-secondary" id="add-order-material-button" type="button">Registrar material usado</button>
               </div>
               <div id="order-items-summary" class="order-items-summary"></div>
             </section>
@@ -1257,6 +1273,7 @@
             <label class="form-field">Código ou referência<input name="reference" type="text" placeholder="Opcional" maxlength="80" /></label>
             <label class="form-field">Situação<select name="isActive" required><option value="true">Ativo</option><option value="false">Inativo</option></select></label>
             <label class="form-field catalog-stock-field">Controla estoque?<select name="tracksStock" required><option value="false">Não</option><option value="true">Sim</option></select></label>
+            <label class="form-field catalog-minimum-field">Estoque mínimo<input name="minimumStock" type="number" min="0" max="999999999.999" step="0.001" placeholder="Sem alerta" /><small>Vazio: sem alerta. Zero: alerta ao esgotar. Disponível para itens com controle de estoque.</small></label>
             <label class="form-field form-full">Descrição (opcional)<input name="description" type="text" placeholder="Detalhes para identificar este item" maxlength="160" /></label>
             <label class="form-field form-full file-upload-field">Miniatura (PNG, JPG ou WebP)<input id="catalog-image-input" name="image" type="file" accept="image/png,image/jpeg,image/webp" /><small>Opcional · a imagem será ajustada para o catálogo.</small></label>
             <div class="catalog-image-preview form-full" id="catalog-image-preview" hidden><img id="catalog-image-preview-img" alt="Prévia da miniatura selecionada" /><span>Prévia da miniatura</span><button class="row-action-text" id="remove-catalog-image" type="button">Remover imagem</button></div>

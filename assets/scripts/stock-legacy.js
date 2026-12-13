@@ -80,7 +80,7 @@
     validateCatalog(movements, catalog);
     return catalog.filter((item) => item.tracksStock).map((item) => ({
       catalogItemId: item.id, company: item.company, name: item.name, unit: item.unit, itemKind: item.kind,
-      isActive: item.isActive !== false,
+      isActive: item.isActive !== false, minimumStock: item.minimumStock ?? null,
       quantity: movements.filter((entry) => entry.catalogItemId === item.id)
         .reduce((sum, entry) => sum + (entry.kind === "entrada" ? 1 : -1) * Math.round(entry.quantity * 1000), 0) / 1000,
     }));

@@ -1,7 +1,23 @@
 const assert = require("node:assert/strict");
 require("../assets/scripts/stock-rules.js");
+require("../assets/scripts/stock-legacy.js");
 
-const { adjustOrderUsage, applyOrderChanges } = globalThis.AceguaStockRules;
+const { adjustOrderUsage, applyOrderChanges, stockLevel } = globalThis.AceguaStockRules;
+assert.equal(stockLevel(0, null), null);
+assert.equal(stockLevel(0, 0), "low");
+assert.equal(stockLevel(0.001, 0), "ok");
+assert.equal(stockLevel(10, 10), "low");
+assert.equal(stockLevel(13, 10), "near");
+assert.equal(stockLevel(13.001, 10), "ok");
+assert.equal(stockLevel(0.013, 0.01), "near");
+assert.equal(stockLevel(0.014, 0.01), "ok");
+assert.throws(() => stockLevel(0, 0.0001), /três casas/);
+assert.throws(() => stockLevel(0, -1), /não negativa/);
+const localBalances = globalThis.AceguaLegacyStock.listBalances([], [
+  { id: "configured", company: "acegua_security", name: "Item", unit: "un", kind: "produto", tracksStock: true, minimumStock: 0 },
+  { id: "unset", company: "acegua_security", name: "Material", unit: "un", kind: "material", tracksStock: true },
+]);
+assert.deepEqual(localBalances.map((item) => item.minimumStock), [0, null]);
 let state = adjustOrderUsage({ balance: 5, previousUsage: 10, currentUsage: 12, accountedUsage: 0 });
 assert.deepEqual(state, { balance: 3, accountedUsage: 2, movement: -2 });
 state = adjustOrderUsage({ balance: state.balance, previousUsage: 12, currentUsage: 5, accountedUsage: state.accountedUsage });

@@ -251,10 +251,15 @@ const elements = {
   orderItemsList: document.querySelector("#order-items-list"),
   orderItemsSummary: document.querySelector("#order-items-summary"),
   orderItemAddPanel: document.querySelector("#order-item-add-panel"),
+  orderMaterialAddPanel: document.querySelector("#order-material-add-panel"),
   orderItemCatalogSelect: document.querySelector("#order-item-catalog-select"),
   orderItemPlannedQuantity: document.querySelector("#order-item-planned-quantity"),
   orderItemNotes: document.querySelector("#order-item-notes"),
   addOrderItemButton: document.querySelector("#add-order-item-button"),
+  orderMaterialCatalogSelect: document.querySelector("#order-material-catalog-select"),
+  orderMaterialQuantity: document.querySelector("#order-material-quantity"),
+  orderMaterialNotes: document.querySelector("#order-material-notes"),
+  addOrderMaterialButton: document.querySelector("#add-order-material-button"),
   completionOverrideModal: document.querySelector("#completion-override-modal"),
   completionOverrideForm: document.querySelector("#completion-override-form"),
   completionOverrideHistory: document.querySelector("#completion-override-history"),
@@ -428,6 +433,7 @@ let activeClientProfileId = null;
 let clientProfileReturnState = null;
 let catalogItems = [];
 let catalogSaveInProgress = false;
+let catalogRefreshRequired = false;
 let financialTransactions = [];
 let financialWallets = [];
 let financialExchangeRates = [];
@@ -485,6 +491,7 @@ let stockAttempt = null;
 let stockBusy = false;
 let stockEpoch = 0;
 let stockLoadSequence = 0;
+let stockAlertSequence = 0;
 const demoProviderOperations = new Set();
 let activeTeamTab = "users";
 let activeFinanceTab = "overview";
@@ -627,11 +634,12 @@ function syncCompanySelectors() {
     ? [demoViewCompany]
     : accessibleCompanies();
   document.querySelectorAll('select[name="company"]').forEach((select) => {
-    const selectedCompany = select.value;
-    select.innerHTML = allowedCompanies.map((company) =>
+    const selectedCompany = select.dataset.companyInitialized ? select.value : "";
+    select.innerHTML = '<option value="">Selecione a empresa</option>' + allowedCompanies.map((company) =>
       `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`
     ).join("");
-    select.value = allowedCompanies.includes(selectedCompany) ? selectedCompany : defaultCompany();
+    select.value = allowedCompanies.includes(selectedCompany) ? selectedCompany : "";
+    select.dataset.companyInitialized = "true";
   });
 
   elements.catalogCompanyFilter.innerHTML = (allowedCompanies.length > 1 ? '<option value="all">Todas as empresas</option>' : "") + allowedCompanies.map((company) =>
@@ -841,6 +849,7 @@ function collectionToCloud(key, record) {
     reference: record.reference || "",
     is_active: record.isActive !== false,
     tracks_stock: record.tracksStock === true,
+    minimum_stock: record.minimumStock ?? null,
     description: record.description,
     image: record.image || "",
   };
@@ -917,6 +926,7 @@ function serviceOrderItemFromCloud(record) {
     executedQuantity: Number(record.executed_quantity),
     status: record.status,
     notes: record.notes || "",
+    isInternalUse: record.is_internal_use === true,
     costUnitPrice: record.cost_unit_price === null || record.cost_unit_price === undefined ? null : Number(record.cost_unit_price),
     saleUnitPrice: record.sale_unit_price === null ? null : Number(record.sale_unit_price),
     createdAt: record.created_at,
@@ -1263,6 +1273,9 @@ function collectionFromCloud(key, record) {
     };
   }
   if (key === FINANCIAL_TRANSFERS_STORAGE_KEY) return financialTransferFromCloud(record);
+  if (!Object.prototype.hasOwnProperty.call(record, "minimum_stock")) {
+    throw new Error("A migração de estoque mínimo precisa ser aplicada no Supabase.");
+  }
   return normalizeCatalogItem({
     id: record.id,
     name: record.name,
@@ -1275,6 +1288,7 @@ function collectionFromCloud(key, record) {
     reference: record.reference || "",
     isActive: record.is_active !== false,
     tracksStock: record.tracks_stock === true,
+    minimumStock: record.minimum_stock === null ? null : Number(record.minimum_stock),
     description: record.description || "",
     image: record.image || "",
   });
@@ -1496,6 +1510,7 @@ function normalizeCatalogItem(item) {
     reference: String(item.reference || ""),
     isActive: typeof item.isActive === "boolean" ? item.isActive : true,
     tracksStock: item.tracksStock === true,
+    minimumStock: item.minimumStock === null || item.minimumStock === undefined ? null : Number(item.minimumStock),
   };
 }
 
@@ -2508,8 +2523,10 @@ function serviceOrderItemTotals(items) {
     const saleUnitPrice = Number(item.saleUnitPrice) || 0;
     totals.plannedCost += plannedQuantity * costUnitPrice;
     totals.executedCost += executedQuantity * costUnitPrice;
-    totals.plannedSale += plannedQuantity * saleUnitPrice;
-    totals.executedSale += executedQuantity * saleUnitPrice;
+    if (!item.isInternalUse) {
+      totals.plannedSale += plannedQuantity * saleUnitPrice;
+      totals.executedSale += executedQuantity * saleUnitPrice;
+    }
     totals.itemsWithoutCost += hasCost ? 0 : 1;
     return totals;
   }, { plannedCost: 0, executedCost: 0, plannedSale: 0, executedSale: 0, itemsWithoutCost: 0 });
@@ -2543,6 +2560,8 @@ function renderServiceOrderItems(order) {
     && !generatedOrderForQuote(order.id);
   const canSeeFinancials = hasPermission("finance.view");
   elements.orderItemAddPanel.hidden = !canEditItems || !hasPermission("catalog.view");
+  elements.orderMaterialAddPanel.hidden = !canEditItems || !hasPermission("catalog.view")
+    || !hasPermission("stock.view") || !hasPermission("stock.move");
   const availableCatalogItems = [...new Map(catalogItems
     .filter((item) => item.kind !== "ferramenta" && item.company === order.company && item.isActive && hasCompanyAccess(item.company))
     .map((item) => [item.id, item])).values()];
@@ -2553,6 +2572,11 @@ function renderServiceOrderItems(order) {
     ${serviceOptions ? `<optgroup label="Serviços">${serviceOptions}</optgroup>` : ""}
     ${productOptions ? `<optgroup label="Produtos e materiais">${productOptions}</optgroup>` : ""}`;
   elements.addOrderItemButton.disabled = elements.orderItemCatalogSelect.options.length <= 1;
+  const internalMaterials = availableCatalogItems.filter((item) =>
+    item.kind === "material" && item.tracksStock);
+  elements.orderMaterialCatalogSelect.innerHTML = '<option value="">Selecione um material de estoque</option>'
+    + internalMaterials.map(renderCatalogOption).join("");
+  elements.addOrderMaterialButton.disabled = internalMaterials.length === 0;
 
   const renderItemCard = (item) => {
     const plannedQuantity = Number(item.plannedQuantity) || 0;
@@ -2562,12 +2586,14 @@ function renderServiceOrderItems(order) {
       && item.costUnitPrice !== undefined
       && Number.isFinite(Number(item.costUnitPrice));
     const costUnitPrice = hasCost ? Number(item.costUnitPrice) || 0 : 0;
+    const isInternalUse = item.isInternalUse === true;
     return `
       <article class="order-item-card" data-order-item="${escapeHtml(item.id)}">
         <div class="order-item-heading">
           <div><h4>${escapeHtml(item.name)}</h4><p>${escapeHtml(item.kind)} · ${escapeHtml(item.unit)} · ${escapeHtml(item.catalogItemId || "Sem vínculo de catálogo")}</p></div>
           <span class="order-item-status order-item-status-${escapeHtml(item.status)}">${escapeHtml(itemProgressLabel(item.status))}</span>
         </div>
+        ${isInternalUse ? '<p class="order-item-description">Material de uso interno · não faturável</p>' : ""}
         ${item.description ? `<p class="order-item-description">${escapeHtml(item.description)}</p>` : ""}
         <div class="order-item-fields">
           <label class="form-field">Previsto (${escapeHtml(item.unit)})<input type="number" value="${plannedQuantity}" disabled /></label>
@@ -2583,9 +2609,9 @@ function renderServiceOrderItems(order) {
           <label class="form-field order-item-notes-field">Observações<textarea data-item-notes rows="2" maxlength="1000" ${canEditItems ? "" : "disabled"}>${escapeHtml(item.notes || "")}</textarea></label>
         </div>
         ${canSeeFinancials ? `<div class="order-item-prices">
-          <span>Venda/un. <strong>${escapeHtml(formatCurrency(saleUnitPrice))}</strong></span>
+          ${isInternalUse ? "" : `<span>Venda/un. <strong>${escapeHtml(formatCurrency(saleUnitPrice))}</strong></span>
           <span>Venda prevista <strong>${escapeHtml(formatCurrency(plannedQuantity * saleUnitPrice))}</strong></span>
-          <span>Venda realizada <strong>${escapeHtml(formatCurrency(executedQuantity * saleUnitPrice))}</strong></span>
+          <span>Venda realizada <strong>${escapeHtml(formatCurrency(executedQuantity * saleUnitPrice))}</strong></span>`}
           <span>Custo/un. <strong>${hasCost ? escapeHtml(formatCurrency(costUnitPrice)) : "Não informado"}</strong></span>
           ${hasCost ? `<span>Custo previsto <strong>${escapeHtml(formatCurrency(plannedQuantity * costUnitPrice))}</strong></span><span>Custo realizado <strong>${escapeHtml(formatCurrency(executedQuantity * costUnitPrice))}</strong></span>` : ""}
         </div>` : ""}
@@ -2596,8 +2622,9 @@ function renderServiceOrderItems(order) {
       </article>`;
   };
   const itemGroups = [
-    { title: "Serviços", items: items.filter((item) => item.kind === "servico"), emptyText: "Nenhum serviço registrado nesta OS." },
-    { title: "Produtos e materiais", items: items.filter((item) => item.kind !== "servico"), emptyText: "Nenhum produto ou material registrado nesta OS." },
+    { title: "Serviços", items: items.filter((item) => item.kind === "servico" && !item.isInternalUse), emptyText: "Nenhum serviço registrado nesta OS." },
+    { title: "Produtos e materiais faturáveis", items: items.filter((item) => item.kind !== "servico" && !item.isInternalUse), emptyText: "Nenhum produto ou material registrado nesta OS." },
+    { title: "Materiais usados (não faturáveis)", items: items.filter((item) => item.isInternalUse), emptyText: "Nenhum material interno utilizado nesta OS." },
   ];
   elements.orderItemsList.innerHTML = itemGroups.map((group) => {
     const totals = serviceOrderItemTotals(group.items);
@@ -2744,6 +2771,103 @@ async function addServiceOrderItem() {
   } catch (error) {
     console.error("Não foi possível adicionar o item à ordem de serviço.", error);
     announce(error.message || "Não foi possível adicionar o item à OS.");
+  }
+}
+
+async function recordLegacyUsedServiceOrderMaterial(order, item) {
+  if (!legacySnapshot) throw new Error("Os dados locais ainda não foram carregados.");
+  const movements = window.AceguaLegacyStock.parseList(
+    legacySnapshot.get(STOCK_MOVEMENTS_STORAGE_KEY), "Histórico de estoque");
+  const catalog = window.AceguaLegacyStock.parseList(
+    legacySnapshot.get(CATALOG_STORAGE_KEY), "Catálogo").map(normalizeCatalogItem);
+  const prepared = window.AceguaLegacyStock.prepare({
+    id: createRequestUuid(), catalogItemId: item.catalogItemId, company: order.company,
+    kind: "saida", quantity: item.executedQuantity, reason: "Utilização em ordem de serviço",
+  }, movements, catalog);
+  prepared.movement.serviceOrderId = order.id;
+  prepared.movement.serviceOrderItemId = item.id;
+  const updatedOrder = { ...order, serviceOrderItems: [...(order.serviceOrderItems || []), item] };
+  const updatedOrders = orders.map((entry) => entry.id === order.id ? updatedOrder : entry);
+  const written = await getLegacyStorage().write({
+    [STORAGE_KEY]: updatedOrders,
+    [STOCK_MOVEMENTS_STORAGE_KEY]: prepared.movements,
+  }, new Map(legacySnapshot));
+  written.forEach((value, key) => legacySnapshot.set(key, value));
+  orders = updatedOrders.map(normalizeServiceOrder);
+}
+
+async function addUsedServiceOrderMaterial() {
+  const orderId = elements.orderDetailsForm.elements.id.value;
+  const order = orders.find((item) => item.id === orderId);
+  const catalogItem = catalogItems.find((item) => item.id === elements.orderMaterialCatalogSelect.value);
+  const quantity = Number(elements.orderMaterialQuantity.value);
+  const notes = elements.orderMaterialNotes.value.trim();
+  if (!order || order.status === "concluida" || isQuoteRecord(order) || !catalogItem
+    || !hasPermission("orders.edit") || !hasPermission("catalog.view")
+    || !hasPermission("stock.view") || !hasPermission("stock.move")
+    || catalogItem.company !== order.company || catalogItem.kind !== "material"
+    || !catalogItem.tracksStock || !catalogItem.isActive || !hasCompanyAccess(catalogItem.company)
+    || !isValidItemQuantity(quantity) || notes.length > 1000) {
+    announce("Selecione um material ativo de estoque e informe a quantidade utilizada.");
+    return;
+  }
+
+  const itemId = isDemoEnvironment()
+    ? currentDataProvider().generateId("order-item")
+    : `OSI-${createRequestUuid()}`;
+  try {
+    if (isCloudEnvironment()) {
+      const { error } = await supabaseClient.rpc("add_used_service_order_material", {
+        p_id: itemId,
+        p_service_order_id: order.id,
+        p_catalog_item_id: catalogItem.id,
+        p_quantity: quantity,
+        p_notes: notes,
+      });
+      if (error) throw error;
+      await loadServiceOrderItems();
+    } else if (isDemoEnvironment()) {
+      const provider = currentDataProvider();
+      if (typeof provider.addUsedServiceOrderMaterial !== "function") {
+        throw new Error("A versão local do DEMO está desatualizada. Recarregue a aplicação.");
+      }
+      const generation = demoGeneration;
+      const actorId = currentProfileUserId();
+      const refreshed = await runDemoProviderOperation(() => provider.addUsedServiceOrderMaterial({
+        id: itemId, orderId: order.id, catalogItemId: catalogItem.id, quantity, notes, actorId,
+      }, { companyScope: demoCompanyScope() }));
+      if (generation !== demoGeneration || currentProfileUserId() !== actorId) return;
+      const updated = refreshed.find((entry) => entry.id === order.id);
+      if (!updated) throw new Error("A ordem atualizada não está mais disponível.");
+      orders = orders.map((entry) => entry.id === order.id ? normalizeServiceOrder(updated) : entry);
+    } else {
+      const newItem = {
+        id: itemId,
+        serviceOrderId: order.id,
+        catalogItemId: catalogItem.id,
+        sourceQuoteLineId: null,
+        name: catalogItem.name,
+        description: catalogItem.description || "",
+        kind: catalogItem.kind,
+        unit: catalogItem.unit,
+        plannedQuantity: quantity,
+        executedQuantity: quantity,
+        status: "completed",
+        notes,
+        isInternalUse: true,
+        costUnitPrice: catalogItem.costPrice,
+        saleUnitPrice: 0,
+      };
+      await recordLegacyUsedServiceOrderMaterial(order, newItem);
+    }
+    elements.orderMaterialCatalogSelect.value = "";
+    elements.orderMaterialQuantity.value = "1";
+    elements.orderMaterialNotes.value = "";
+    renderServiceOrderItems(orders.find((item) => item.id === order.id));
+    announce(`Material "${catalogItem.name}" registrado como uso interno.`);
+  } catch (error) {
+    console.error("Não foi possível registrar o material usado na ordem de serviço.", error);
+    announce(error.message || "Não foi possível registrar o material usado.");
   }
 }
 
@@ -3563,7 +3687,8 @@ function clearClientProfileData() {
 function renderCatalog() {
   const query = elements.catalogSearch.value.trim().toLocaleLowerCase("pt-BR");
   const canSeeFinancials = hasPermission("finance.view");
-  const companyItems = catalogItems.filter((item) => (activeCatalogCompany === "all" || item.company === activeCatalogCompany) && hasCompanyAccess(item.company));
+  const companyItems = catalogItems.filter((item) => !item.deletedAt
+    && (activeCatalogCompany === "all" || item.company === activeCatalogCompany) && hasCompanyAccess(item.company));
   const statisticItems = activeCatalogStatus === "todos"
     ? companyItems
     : companyItems.filter((item) => activeCatalogStatus === "ativos" ? item.isActive : !item.isActive);
@@ -3805,13 +3930,14 @@ function accessibleFinancialCompanies() {
 function populateFinancialCompanyFilter(select, includeAll = false) {
   const previous = select.value;
   const companies = accessibleFinancialCompanies();
-  select.innerHTML = (includeAll ? '<option value="todas">Todas as empresas</option>' : "")
+  select.innerHTML = (includeAll ? '<option value="todas">Todas as empresas</option>'
+    : '<option value="">Selecione a empresa</option>')
     + companies.map((company) =>
       `<option value="${escapeHtml(company)}">${escapeHtml(companyLabel(company))}</option>`,
     ).join("");
   select.value = companies.includes(previous) || (includeAll && previous === "todas")
     ? previous
-    : includeAll ? "todas" : companies[0] || "";
+    : includeAll ? "todas" : "";
 }
 
 function financialWalletBalanceCentsAt(wallet, date) {
@@ -4054,6 +4180,13 @@ function renderFinancialPeriodClosures() {
   const preview = document.querySelector("#period-close-preview");
   const closeButton = document.querySelector("#close-financial-period");
   const reasonInput = document.querySelector("#period-reopen-reason");
+  if (!company) {
+    preview.textContent = "Selecione uma empresa para consultar o fechamento.";
+    closeButton.disabled = true;
+    document.querySelector("#period-closures-history").textContent = "";
+    reasonInput.disabled = true;
+    return;
+  }
   const current = financialPeriodClosures.find((entry) => entry.company === company
     && entry.periodStart === `${month}-01`);
   const canClose = hasPermission("finance.edit") && Boolean(company);
@@ -4718,6 +4851,9 @@ function listLegacyStockBalances() {
 function clearStockWorkspace() {
   stockEpoch += 1;
   stockLoadSequence += 1;
+  stockAlertSequence += 1;
+  catalogRefreshRequired = false;
+  document.querySelector("#home-stock-status").textContent = "Carregando estoque...";
   stockBalances = [];
   stockMovements = [];
   stockAttempt = null;
@@ -4806,9 +4942,10 @@ async function loadPurchaseList() {
     form.hidden = !hasPermission("stock.move");
     const companySelect = form.elements.company;
     const previousCompany = companySelect.value;
-    companySelect.innerHTML = scope.map((company) =>
+    companySelect.innerHTML = '<option value="">Selecione a empresa</option>' + scope.map((company) =>
       `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`).join("");
-    companySelect.value = scope.includes(previousCompany) ? previousCompany : scope[0] || "";
+    companySelect.value = scope.includes(previousCompany) ? previousCompany : "";
+    renderPurchaseCatalogOptions();
     message.textContent = document.querySelector("#purchase-edit-cancel") ? ""
       : "A interface está desatualizada. Recarregue a aplicação para editar ou excluir itens.";
     renderPurchaseList();
@@ -4835,20 +4972,52 @@ function renderPurchaseList() {
     ? `${items.length} item(ns) encontrado(s).` : "Nenhum item nesta lista.";
 }
 
+function renderPurchaseCatalogOptions() {
+  const form = document.querySelector("#purchase-list-form");
+  const select = form.elements.catalogItemId;
+  const selected = select.value;
+  const options = catalogItems.filter((item) => item.company === form.elements.company.value
+    && item.isActive && item.tracksStock && ["produto", "material", "ferramenta"].includes(item.kind)
+    && hasCompanyAccess(item.company));
+  select.innerHTML = '<option value="">Vincular depois</option>' + options.map((item) =>
+    `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.kind)} · ${escapeHtml(item.unit)}</option>`).join("");
+  select.value = options.some((item) => item.id === selected) ? selected : "";
+  syncPurchaseCatalogFields();
+}
+
+function syncPurchaseCatalogFields() {
+  const form = document.querySelector("#purchase-list-form");
+  const selectedItem = catalogItems.find((item) => item.id === form.elements.catalogItemId.value
+    && item.company === form.elements.company.value && item.isActive && item.tracksStock);
+  if (selectedItem && !purchaseEditId) {
+    form.elements.namedItem("name").value = selectedItem.name;
+    form.elements.itemKind.value = selectedItem.kind;
+    form.elements.unit.value = selectedItem.unit;
+  }
+  const editing = purchaseEditId && purchaseListItems.find((item) => item.id === purchaseEditId);
+  const lockFields = Boolean(selectedItem || editing && editing.catalogItemId);
+  form.elements.namedItem("name").disabled = lockFields;
+  form.elements.itemKind.disabled = Boolean(editing && editing.receivedQuantity) || lockFields;
+  form.elements.unit.disabled = Boolean(editing && editing.receivedQuantity) || lockFields;
+  form.elements.catalogItemId.disabled = Boolean(purchaseEditId);
+}
+
 function resetPurchaseEdit() {
   purchaseEditId = null;
   purchaseEditRevision = null;
   const form = document.querySelector("#purchase-list-form");
   form.elements.company.disabled = false;
-  form.elements.itemKind.disabled = false;
-  form.elements.unit.disabled = false;
   form.elements.quantity.min = "0.001";
   form.querySelector('button[type="submit"]').textContent = "Adicionar à lista";
   const cancel = document.querySelector("#purchase-edit-cancel");
   const description = document.querySelector("#purchase-edit-description");
   if (cancel) cancel.hidden = true;
   if (description) description.hidden = true;
+  syncPurchaseCatalogFields();
 }
+
+document.querySelector("#purchase-list-form").elements.company.addEventListener("change", renderPurchaseCatalogOptions);
+document.querySelector("#purchase-list-form").elements.catalogItemId.addEventListener("change", syncPurchaseCatalogFields);
 
 const purchaseEditCancel = document.querySelector("#purchase-edit-cancel");
 if (purchaseEditCancel) purchaseEditCancel.addEventListener("click", () => {
@@ -4872,8 +5041,11 @@ document.querySelector("#purchase-list-form").addEventListener("submit", async (
   const form = event.currentTarget;
   if (purchaseReceiveAttempt) { announce("Conclua ou descarte a tentativa de recebimento antes de continuar."); return; }
   const company = form.elements.company.value;
-  const name = form.elements.namedItem("name").value.trim();
-  const unit = form.elements.unit.value.trim();
+  const catalogItemId = form.elements.catalogItemId.value || null;
+  const linkedCatalogItem = catalogItemId ? catalogItems.find((item) => item.id === catalogItemId
+    && item.company === company && item.isActive && item.tracksStock) : null;
+  const name = linkedCatalogItem ? linkedCatalogItem.name : form.elements.namedItem("name").value.trim();
+  const unit = linkedCatalogItem ? linkedCatalogItem.unit : form.elements.unit.value.trim();
   const notes = form.elements.notes.value.trim();
   const quantity = Number(form.elements.quantity.value);
   if (!stockScope().includes(company) || !name || name.length > 200 || !unit || unit.length > 30
@@ -4882,15 +5054,17 @@ document.querySelector("#purchase-list-form").addEventListener("submit", async (
     return;
   }
   const epoch = stockEpoch;
-  const itemKind = form.elements.itemKind.value;
+  const itemKind = linkedCatalogItem ? linkedCatalogItem.kind : form.elements.itemKind.value;
   if (!["produto", "material", "ferramenta"].includes(itemKind)) { announce("Selecione o tipo do item."); return; }
+  if (catalogItemId && !linkedCatalogItem) { announce("Selecione um item ativo do estoque desta empresa."); return; }
   const editing = purchaseEditId && purchaseListItems.find((entry) => entry.id === purchaseEditId);
   if (purchaseEditId && !editing) { announce("Item indisponível. Atualize a lista."); return; }
   if (editing && Math.round(quantity * 1000) < Math.round((editing.receivedQuantity || 0) * 1000)) {
     announce("A quantidade não pode ser menor que a já recebida."); return;
   }
   const item = { id: editing ? editing.id : isDemoEnvironment() ? `demo-purchase-${createRequestUuid()}` : createRequestUuid(),
-    company, name, quantity, unit, notes, itemKind, receivedQuantity: 0, status: "pending", createdAt: new Date().toISOString() };
+    company, name, quantity, unit, notes, itemKind, catalogItemId: editing ? editing.catalogItemId || null : catalogItemId,
+    receivedQuantity: 0, status: "pending", createdAt: new Date().toISOString() };
   purchaseListBusy = true;
   form.querySelector('button[type="submit"]').disabled = true;
   renderPurchaseList();
@@ -4917,9 +5091,13 @@ document.querySelector("#purchase-list-form").addEventListener("submit", async (
         status: received ? quantity === received ? "purchased" : "pending" : entry.status,
       } : entry));
     } else if (isCloudEnvironment()) {
-      const result = await supabaseClient.from("purchase_list_items").insert({
-        id: item.id, company, name, quantity, unit, notes, item_kind: itemKind,
-      });
+      const result = catalogItemId
+        ? await supabaseClient.rpc("add_purchase_list_item_from_catalog", {
+          p_id: item.id, p_company: company, p_catalog_item_id: catalogItemId, p_quantity: quantity, p_notes: notes,
+        })
+        : await supabaseClient.from("purchase_list_items").insert({
+          id: item.id, company, name, quantity, unit, notes, item_kind: itemKind,
+        });
       if (result.error) throw result.error;
     } else if (isDemoEnvironment()) {
       if (typeof currentDataProvider().receivePurchaseItem !== "function"
@@ -4936,8 +5114,9 @@ document.querySelector("#purchase-list-form").addEventListener("submit", async (
     if (epoch !== stockEpoch) return;
     form.reset();
     resetPurchaseEdit();
-    form.elements.company.value = company;
+    form.elements.company.value = "";
     form.elements.itemKind.value = itemKind;
+    renderPurchaseCatalogOptions();
     announce(editing ? "Item da lista atualizado; o estoque não foi alterado." : "Item adicionado à lista de compras.");
     await loadPurchaseList();
   } catch (error) {
@@ -4967,16 +5146,18 @@ document.querySelector("#purchase-list-items").addEventListener("click", async (
     purchaseEditId = item.id;
     purchaseEditRevision = item.revision || 0;
     form.elements.company.value = item.company;
+    form.elements.catalogItemId.value = item.catalogItemId || "";
     form.elements.namedItem("name").value = item.name;
     form.elements.itemKind.value = item.itemKind || "material";
     form.elements.quantity.value = stockQuantityForInput(item.quantity);
     form.elements.unit.value = item.unit;
     form.elements.notes.value = item.notes || "";
     const received = item.receivedQuantity || 0;
-    form.elements.company.disabled = Boolean(received);
-    form.elements.itemKind.disabled = Boolean(received);
-    form.elements.unit.disabled = Boolean(received);
+    form.elements.company.disabled = Boolean(received || item.catalogItemId);
     form.elements.quantity.min = stockQuantityForInput(received || 0.001);
+    renderPurchaseCatalogOptions();
+    form.elements.catalogItemId.value = item.catalogItemId || "";
+    syncPurchaseCatalogFields();
     form.querySelector('button[type="submit"]').textContent = "Salvar alterações";
     document.querySelector("#purchase-edit-cancel").hidden = false;
     const description = document.querySelector("#purchase-edit-description");
@@ -5084,6 +5265,11 @@ function stockQuantityForInput(quantity) {
   return String(Math.round(quantity * 1000) / 1000);
 }
 
+function isValidUnitCost(value) {
+  return Number.isFinite(value) && value >= 0 && value <= 9999999999.99
+    && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+}
+
 function renderPurchaseReceiveOptions() {
   const purchase = purchaseListItems.find((item) => item.id === purchaseReceiveId);
   if (!purchase) return;
@@ -5096,7 +5282,17 @@ function renderPurchaseReceiveOptions() {
   const selected = form.elements.catalogItemId.value;
   form.elements.catalogItemId.innerHTML = '<option value="">Selecione o item cadastrado</option>' + options.map((item) =>
     `<option value="${escapeHtml(item.catalogItemId)}">${escapeHtml(item.name)} · ${escapeHtml(item.itemKind)} · ${escapeHtml(item.unit)}</option>`).join("");
-  form.elements.catalogItemId.value = options.some((item) => item.catalogItemId === selected) ? selected : "";
+  const exactMatches = options.filter((item) => item.name.trim().toLocaleLowerCase("pt-BR")
+    === purchase.name.trim().toLocaleLowerCase("pt-BR"));
+  const suggestedId = purchase.catalogItemId
+    || (exactMatches.length === 1 ? exactMatches[0].catalogItemId : "");
+  form.elements.catalogItemId.value = options.some((item) => item.catalogItemId === selected) ? selected
+    : options.some((item) => item.catalogItemId === suggestedId) ? suggestedId : "";
+  form.elements.catalogItemId.disabled = Boolean(purchase.catalogItemId);
+  document.querySelector("#purchase-receive-message").textContent = options.length
+    ? "" : purchase.catalogItemId
+      ? "O item vinculado não está ativo ou não controla estoque."
+      : "Não há item correspondente no catálogo; cadastre-o para receber esta compra.";
   document.querySelector("#purchase-create-catalog").hidden = !hasPermission("catalog.create") || Boolean(purchase.catalogItemId);
 }
 
@@ -5131,26 +5327,30 @@ document.querySelector("#purchase-receive-form").addEventListener("submit", asyn
   if (!purchaseReceiveAttempt) {
     const quantity = Number(form.elements.quantity.value);
     const catalogItemId = form.elements.catalogItemId.value;
+    const unitCost = Number(form.elements.unitCost.value);
     if (!isValidItemQuantity(quantity) || Math.round(quantity * 1000) > Math.round((purchase.quantity - (purchase.receivedQuantity || 0)) * 1000)
+      || !isValidUnitCost(unitCost)
       || !stockBalances.some((item) => item.catalogItemId === catalogItemId && item.company === purchase.company
         && item.isActive && item.unit === purchase.unit && (!purchase.itemKind || item.itemKind === purchase.itemKind)
         && (!purchase.catalogItemId || purchase.catalogItemId === item.catalogItemId))) {
-      announce("Confira o item do estoque e a quantidade pendente.");
+      announce("Confira o item do estoque, a quantidade pendente e o valor unitário.");
       return;
     }
     purchaseReceiveAttempt = { requestId: isDemoEnvironment() ? `demo-stock-${createRequestUuid()}` : createRequestUuid(),
-      purchaseId: purchase.id, catalogItemId, quantity, actorId: currentProfileUserId() };
+      purchaseId: purchase.id, catalogItemId, quantity, unitCost, actorId: currentProfileUserId() };
   }
   const attempt = purchaseReceiveAttempt;
   const epoch = stockEpoch;
   purchaseListBusy = true;
+  if (hasPermission("catalog.view")) catalogRefreshRequired = true;
   document.querySelector("#purchase-receive-fields").disabled = true;
   form.querySelector('button[type="submit"]').disabled = true;
   renderPurchaseList();
   try {
     if (isCloudEnvironment()) {
       const result = await supabaseClient.rpc("receive_purchase_item", { p_request_id: attempt.requestId,
-        p_purchase_id: attempt.purchaseId, p_catalog_item_id: attempt.catalogItemId, p_quantity: attempt.quantity });
+        p_purchase_id: attempt.purchaseId, p_catalog_item_id: attempt.catalogItemId, p_quantity: attempt.quantity,
+        p_unit_cost: attempt.unitCost });
       if (result.error) throw result.error;
     } else if (isDemoEnvironment()) {
       await runDemoProviderOperation(() => currentDataProvider().receivePurchaseItem(attempt, { companyScope: stockScope() }));
@@ -5163,12 +5363,14 @@ document.querySelector("#purchase-receive-form").addEventListener("submit", asyn
       const existing = movements.find((entry) => entry.id === attempt.requestId);
       if (existing) {
         if (existing.purchaseItemId !== current.id || existing.catalogItemId !== attempt.catalogItemId
-          || existing.company !== current.company || existing.kind !== "entrada" || existing.quantity !== attempt.quantity) {
+          || existing.company !== current.company || existing.kind !== "entrada" || existing.quantity !== attempt.quantity
+          || existing.unitCost !== attempt.unitCost) {
           throw new Error("Identificador de recebimento já utilizado.");
         }
         if (legacySnapshot) {
           legacySnapshot.set(PURCHASE_LIST_STORAGE_KEY, purchaseListSnapshot.get(PURCHASE_LIST_STORAGE_KEY));
           legacySnapshot.set(STOCK_MOVEMENTS_STORAGE_KEY, purchaseListSnapshot.get(STOCK_MOVEMENTS_STORAGE_KEY));
+          legacySnapshot.set(CATALOG_STORAGE_KEY, purchaseListSnapshot.get(CATALOG_STORAGE_KEY));
         }
       } else {
         if (current.removedAt || current.status !== "pending" || current.catalogItemId && current.catalogItemId !== attempt.catalogItemId
@@ -5179,12 +5381,14 @@ document.querySelector("#purchase-receive-form").addEventListener("submit", asyn
         const prepared = window.AceguaLegacyStock.prepare({ id: attempt.requestId, catalogItemId: target.id,
           company: current.company, kind: "entrada", quantity: attempt.quantity, reason: `Recebimento de compra ${current.id}` }, movements, catalog);
         prepared.movement.purchaseItemId = current.id;
+        prepared.movement.unitCost = attempt.unitCost;
+        target.costPrice = attempt.unitCost;
         const received = (Math.round((current.receivedQuantity || 0) * 1000) + Math.round(attempt.quantity * 1000)) / 1000;
         const updated = purchases.map((entry) => entry.id === current.id ? { ...entry, receivedQuantity: received,
           status: received === current.quantity ? "purchased" : "pending", itemKind: target.kind, catalogItemId: target.id,
           revision: (entry.revision || 0) + 1 } : entry);
         const written = await getLegacyStorage().write({ [PURCHASE_LIST_STORAGE_KEY]: updated,
-          [STOCK_MOVEMENTS_STORAGE_KEY]: prepared.movements }, purchaseListSnapshot);
+          [STOCK_MOVEMENTS_STORAGE_KEY]: prepared.movements, [CATALOG_STORAGE_KEY]: catalog }, purchaseListSnapshot);
         written.forEach((value, key) => {
           if (legacySnapshot && legacySnapshot.get(key) === purchaseListSnapshot.get(key)) legacySnapshot.set(key, value);
         });
@@ -5197,12 +5401,39 @@ document.querySelector("#purchase-receive-form").addEventListener("submit", asyn
     document.querySelector("#purchase-receive-fields").disabled = false;
     document.querySelector("#purchase-receive-message").textContent = "";
     announce("Recebimento registrado no estoque.");
+    if (hasPermission("catalog.view")) {
+      try {
+        let updatedCatalog;
+        if (isCloudEnvironment()) {
+          const result = await supabaseClient.rpc("list_catalog_items");
+          if (result.error) throw result.error;
+          updatedCatalog = result.data.map((record) => collectionFromCloud(CATALOG_STORAGE_KEY, record));
+        } else if (isDemoEnvironment()) {
+          updatedCatalog = (await runDemoProviderOperation(() =>
+            currentDataProvider().readCollection(CATALOG_STORAGE_KEY, [], { company: stockScope() }))).map(normalizeCatalogItem);
+        } else {
+          const snapshot = await getLegacyStorage().read();
+          updatedCatalog = readLocalRecords(CATALOG_STORAGE_KEY, snapshot).map(normalizeCatalogItem);
+        }
+        if (epoch !== stockEpoch) return;
+        catalogItems = updatedCatalog;
+        catalogRefreshRequired = false;
+        renderCatalog();
+      } catch (error) {
+        if (epoch !== stockEpoch) return;
+        console.error("Recebimento registrado, mas não foi possível atualizar o catálogo.", error);
+        catalogRefreshRequired = true;
+        catalogItems = [];
+        renderCatalog();
+        announce("Recebimento registrado, mas não foi possível atualizar o catálogo. Recarregue a página antes de editá-lo.");
+      }
+    }
     await Promise.all([loadPurchaseList(), loadStockWorkspace()]);
   } catch (error) {
     if (epoch !== stockEpoch) return;
     console.error("Não foi possível confirmar o recebimento.", error);
     document.querySelector("#purchase-receive-message").textContent =
-      `Não foi possível confirmar: ${error.message || "erro desconhecido"}. Tente novamente com os mesmos dados ou confira o histórico antes de descartar.`;
+      `Não foi possível confirmar: ${error.message || "erro desconhecido"}. Tente novamente com os mesmos dados ou confira o histórico antes de descartar.${catalogRefreshRequired ? " Recarregue a página antes de editar o catálogo." : ""}`;
   } finally {
     if (epoch === stockEpoch) {
       purchaseListBusy = false;
@@ -5212,6 +5443,59 @@ document.querySelector("#purchase-receive-form").addEventListener("submit", asyn
   }
 });
 
+async function fetchStockBalances(scope) {
+  if (isCloudEnvironment()) {
+    const result = await supabaseClient.rpc("list_stock_balances");
+    if (result.error) throw result.error;
+    return result.data.map((item) => {
+      if (!Object.prototype.hasOwnProperty.call(item, "minimum_stock")) {
+        throw new Error("A migração de estoque mínimo precisa ser aplicada no Supabase.");
+      }
+      return {
+        catalogItemId: item.catalog_item_id, company: item.company, name: item.name,
+        unit: item.unit, isActive: item.is_active, quantity: Number(item.quantity), itemKind: item.item_kind,
+        isDeleted: item.is_deleted === true,
+        minimumStock: item.minimum_stock === null ? null : Number(item.minimum_stock),
+      };
+    });
+  }
+  if (isDemoEnvironment()) {
+    const provider = currentDataProvider();
+    return runDemoProviderOperation(() => provider.listStockBalances({
+      actorId: currentProfileUserId(), companyScope: scope,
+    }));
+  }
+  return currentDataProvider().listStockBalances();
+}
+
+async function loadStockAlerts() {
+  if (!hasPermission("stock.view")) return;
+  const epoch = stockEpoch;
+  const sequence = ++stockAlertSequence;
+  const scope = stockScope();
+  const status = document.querySelector("#home-stock-status");
+  const panel = document.querySelector("#home-stock-panel");
+  panel.dataset.level = "";
+  status.textContent = "Carregando estoque...";
+  try {
+    const balances = await fetchStockBalances(scope);
+    if (epoch !== stockEpoch || sequence !== stockAlertSequence || !hasPermission("stock.view")) return;
+    const counts = { low: 0, near: 0 };
+    balances.filter((item) => scope.includes(item.company) && item.isActive && !item.isDeleted)
+      .forEach((item) => {
+        const level = window.AceguaStockRules.stockLevel(item.quantity, item.minimumStock);
+        if (level === "low" || level === "near") counts[level] += 1;
+      });
+    status.textContent = `${counts.low} no mínimo ou abaixo · ${counts.near} próximo(s) do mínimo (até 30% acima).`;
+    panel.dataset.level = counts.low ? "low" : counts.near ? "near" : "";
+  } catch (error) {
+    if (epoch !== stockEpoch || sequence !== stockAlertSequence) return;
+    console.error("Não foi possível carregar os alertas de estoque.", error);
+    panel.dataset.level = "error";
+    status.textContent = `Não foi possível carregar os alertas de estoque: ${error.message || "erro desconhecido"}.`;
+  }
+}
+
 async function loadStockWorkspace() {
   if (!hasPermission("stock.view")) return;
   const epoch = stockEpoch;
@@ -5220,15 +5504,9 @@ async function loadStockWorkspace() {
   const message = document.querySelector("#stock-message");
   message.textContent = "Carregando estoque...";
   try {
-    let balances;
+    const balances = await fetchStockBalances(scope);
     let movements;
     if (isCloudEnvironment()) {
-      const result = await supabaseClient.rpc("list_stock_balances");
-      if (result.error) throw result.error;
-      balances = result.data.map((item) => ({
-        catalogItemId: item.catalog_item_id, company: item.company, name: item.name,
-        unit: item.unit, isActive: item.is_active, quantity: Number(item.quantity), itemKind: item.item_kind,
-      }));
       movements = [];
       for (let offset = 0; ; offset += 500) {
         const page = await supabaseClient.from("stock_movements").select("*")
@@ -5239,6 +5517,7 @@ async function loadStockWorkspace() {
           id: entry.id, catalogItemId: entry.catalog_item_id, company: entry.company,
           kind: entry.kind, quantity: Number(entry.quantity), balanceAfter: Number(entry.balance_after),
           reason: entry.reason, actorName: entry.actor_name, createdAt: entry.created_at,
+          unitCost: entry.unit_cost === null || entry.unit_cost === undefined ? null : Number(entry.unit_cost),
           serviceOrderId: entry.service_order_id, serviceOrderItemId: entry.service_order_item_id,
         })));
         if (page.data.length < 500) break;
@@ -5249,12 +5528,8 @@ async function loadStockWorkspace() {
         || typeof provider.removePurchaseItem !== "function") {
         throw new Error("A versão local do DEMO está desatualizada. Recarregue a aplicação.");
       }
-      balances = await runDemoProviderOperation(() => provider.listStockBalances({
-        actorId: currentProfileUserId(), companyScope: scope,
-      }));
       movements = await runDemoProviderOperation(() => provider.readCollection("stockMovements", [], { company: scope }));
     } else {
-      balances = await currentDataProvider().listStockBalances();
       movements = window.AceguaLegacyStock.parseList(legacySnapshot.get(STOCK_MOVEMENTS_STORAGE_KEY), "Histórico de estoque");
     }
     if (epoch !== stockEpoch || sequence !== stockLoadSequence || !hasPermission("stock.view")) return;
@@ -5286,12 +5561,20 @@ function stockQuantity(value) {
 function renderStockWorkspace() {
   const company = document.querySelector("#stock-company-filter").value;
   const search = document.querySelector("#stock-search").value.trim().toLocaleLowerCase("pt-BR");
-  const stockTabMatches = (item) => activeStockTab === "tools" ? item.itemKind === "ferramenta" : item.itemKind !== "ferramenta";
-  const items = stockBalances.filter((item) => stockTabMatches(item) && (!company || item.company === company)
+  const stockTabMatches = (item) => activeStockTab === "tools" ? item.itemKind === "ferramenta"
+    : activeStockTab === "products" ? item.itemKind === "produto" : item.itemKind !== "ferramenta";
+  const items = stockBalances.filter((item) => !item.isDeleted && stockTabMatches(item) && (!company || item.company === company)
     && item.name.toLocaleLowerCase("pt-BR").includes(search));
   const itemById = new Map(stockBalances.map((item) => [item.catalogItemId, item]));
-  document.querySelector("#stock-balances").innerHTML = items.map((item) =>
-    `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(companyLabels[item.company])}</td><td>${item.isActive ? "Ativo" : "Inativo"}</td><td>${escapeHtml(stockQuantity(item.quantity))} ${escapeHtml(item.unit)}</td></tr>`).join("");
+  document.querySelector("#stock-balances").innerHTML = items.map((item) => {
+    const level = item.isActive ? window.AceguaStockRules.stockLevel(item.quantity, item.minimumStock) : null;
+    const alert = level === "low" ? '<span class="stock-level stock-level-low">No mínimo ou abaixo</span>'
+      : level === "near" ? '<span class="stock-level stock-level-near">Próximo do mínimo</span>'
+        : level === "ok" ? "Normal" : "—";
+    const minimum = item.minimumStock === null || item.minimumStock === undefined
+      ? "Não definido" : `${escapeHtml(stockQuantity(item.minimumStock))} ${escapeHtml(item.unit)}`;
+    return `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(companyLabels[item.company])}</td><td>${item.isActive ? "Ativo" : "Inativo"}</td><td>${escapeHtml(stockQuantity(item.quantity))} ${escapeHtml(item.unit)}</td><td>${minimum}</td><td>${alert}</td></tr>`;
+  }).join("");
   document.querySelector("#stock-balance-summary").textContent = `${items.length} item(ns) encontrado(s).`;
 
   const panel = document.querySelector("#stock-movement-panel");
@@ -5299,7 +5582,7 @@ function renderStockWorkspace() {
   const select = document.querySelector('#stock-movement-form [name="item"]');
   if (!stockAttempt) {
     const selected = select.value;
-    const options = stockBalances.filter((item) => stockTabMatches(item) && item.isActive && (!company || item.company === company));
+    const options = stockBalances.filter((item) => !item.isDeleted && stockTabMatches(item) && item.isActive && (!company || item.company === company));
     select.innerHTML = '<option value="">Selecione um item</option>' + options.map((item) =>
       `<option value="${escapeHtml(item.catalogItemId)}">${escapeHtml(item.name)} · ${escapeHtml(companyLabels[item.company])} · ${escapeHtml(stockQuantity(item.quantity))} ${escapeHtml(item.unit)}</option>`).join("");
     select.value = options.some((item) => item.catalogItemId === selected) ? selected : "";
@@ -5318,7 +5601,7 @@ function renderStockWorkspace() {
   document.querySelector("#stock-history").innerHTML = entries.map((entry) => {
     const item = itemById.get(entry.catalogItemId);
     const date = new Date(entry.createdAt);
-    return `<tr><td>${escapeHtml(Number.isFinite(date.getTime()) ? date.toLocaleString("pt-BR") : "—")}</td><td>${escapeHtml(item ? item.name : entry.catalogItemId)} · ${escapeHtml(companyLabels[entry.company])}</td><td>${entry.kind === "entrada" ? "Entrada" : "Saída"}</td><td>${escapeHtml(stockQuantity(entry.quantity))} ${escapeHtml(item ? item.unit : entry.unit || "")}</td><td>${escapeHtml(stockQuantity(entry.balanceAfter))}</td><td>${escapeHtml(entry.reason)}${entry.serviceOrderId ? ` · OS ${escapeHtml(entry.serviceOrderId)}` : ""}</td><td>${escapeHtml(entry.actorName)}</td></tr>`;
+    return `<tr><td>${escapeHtml(Number.isFinite(date.getTime()) ? date.toLocaleString("pt-BR") : "—")}</td><td>${escapeHtml(item ? item.name : entry.catalogItemId)} · ${escapeHtml(companyLabels[entry.company])}</td><td>${entry.kind === "entrada" ? "Entrada" : "Saída"}</td><td>${escapeHtml(stockQuantity(entry.quantity))} ${escapeHtml(item ? item.unit : entry.unit || "")}</td><td>${escapeHtml(stockQuantity(entry.balanceAfter))}</td><td>${entry.unitCost === null || entry.unitCost === undefined ? "—" : escapeHtml(formatCurrency(Number(entry.unitCost)))}</td><td>${escapeHtml(entry.reason)}${entry.serviceOrderId ? ` · OS ${escapeHtml(entry.serviceOrderId)}` : ""}</td><td>${escapeHtml(entry.actorName)}</td></tr>`;
   }).join("");
   document.querySelector("#stock-history-summary").textContent = `${entries.length} movimentação(ões) encontrada(s).`;
   renderPurchaseList();
@@ -5882,7 +6165,7 @@ async function saveReceivablePayment() {
 }
 
 function renderFinanceWalletOptions(selectedId = "") {
-  const company = normalizeCompany(elements.financeCompanySelect.value);
+  const company = elements.financeCompanySelect.value;
   const availableWallets = financialWallets
     .filter((wallet) => wallet.company === company
       && (wallet.status === "active" || wallet.id === selectedId))
@@ -5991,9 +6274,9 @@ function renderFinanceWallets() {
     .filter((entry) => hasCompanyAccess(entry.company))
     .sort((left, right) => right.effectiveAt.localeCompare(left.effectiveAt)
       || String(right.createdAt || "").localeCompare(String(left.createdAt || "")));
-  const selectedCompany = elements.financeExchangeRateForm.elements.company.value || defaultCompany();
-  const rate = currentExchangeRate(selectedCompany);
-  elements.financeCurrentRate.textContent = rate
+  const selectedCompany = elements.financeExchangeRateForm.elements.company.value;
+  const rate = selectedCompany ? currentExchangeRate(selectedCompany) : null;
+  elements.financeCurrentRate.textContent = !selectedCompany ? "Selecione uma empresa para consultar a cotação." : rate
     ? `1 BRL = ${Number(rate.rate).toFixed(6)} UYU · ${companyLabel(selectedCompany)}`
     : `Sem cotação vigente · ${companyLabel(selectedCompany)}`;
   elements.financeExchangeRateForm.elements.company.value = selectedCompany;
@@ -6475,7 +6758,7 @@ async function reloadDemoPayables(generation) {
 
 function populateTransferFormWallets() {
   const form = elements.financialTransferForm;
-  const company = normalizeCompany(form.elements.company.value);
+  const company = form.elements.company.value;
   const selectedSource = form.elements.sourceWalletId.value;
   const selectedDestination = form.elements.destinationWalletId.value;
   const populate = (select, selectedId) => {
@@ -6494,7 +6777,7 @@ function populateTransferFormWallets() {
 function updateFinancialTransferPreview() {
   const form = elements.financialTransferForm;
   if (!form) return;
-  const company = normalizeCompany(form.elements.company.value);
+  const company = form.elements.company.value;
   const sourceWallet = financialWallets.find((wallet) => wallet.id === form.elements.sourceWalletId.value);
   const destinationWallet = financialWallets.find((wallet) => wallet.id === form.elements.destinationWalletId.value);
   form.elements.sourceCurrency.value = sourceWallet ? sourceWallet.currency : "";
@@ -6566,7 +6849,7 @@ function openFinancialTransferModal() {
   form.elements.requestId.value = isDemoEnvironment()
     ? currentDataProvider().generateId("request")
     : createRequestUuid();
-  form.elements.company.value = defaultCompany();
+  form.elements.company.value = "";
   form.elements.transferredAt.value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
     .toISOString()
     .slice(0, 16);
@@ -7322,7 +7605,7 @@ function openFinanceModal(transaction = null, readOnly = false) {
   form.elements.category.value = transaction ? transaction.category : "";
   form.elements.amount.value = transaction ? Number(transaction.amount).toFixed(2) : "";
   form.elements.walletId.value = transaction ? transaction.walletId || "" : "";
-  elements.financeCompanySelect.value = transaction ? financeTransactionCompany(transaction) : defaultCompany();
+  elements.financeCompanySelect.value = transaction ? financeTransactionCompany(transaction) : "";
   renderClientSelectors();
   renderFinanceWalletOptions(transaction ? transaction.walletId || "" : "");
   const linkedOrder = transaction
@@ -7376,7 +7659,7 @@ function openFinanceWalletModal(wallet = null) {
   form.reset();
   form.elements.id.value = wallet ? wallet.id : "";
   form.elements.name.value = wallet ? wallet.name : "";
-  form.elements.company.value = wallet ? wallet.company : defaultCompany();
+  form.elements.company.value = wallet ? wallet.company : "";
   form.elements.currency.value = wallet ? wallet.currency : "BRL";
   form.elements.kind.value = wallet ? wallet.kind || "" : "";
   form.elements.icon.value = wallet ? wallet.icon || "" : "";
@@ -7576,9 +7859,10 @@ function openEntityModal(modal, form, title, record, kind) {
   if (modal === elements.catalogModal) {
     selectedCatalogImage = record && record.image ? record.image : "";
     showCatalogImagePreview(selectedCatalogImage);
-    form.elements.company.value = record ? record.company : defaultCompany();
+    form.elements.company.value = record ? record.company : "";
     form.elements.isActive.value = String(record ? record.isActive : true);
     form.elements.tracksStock.value = String(Boolean(record && record.tracksStock));
+    form.elements.minimumStock.value = record && record.minimumStock != null ? String(record.minimumStock) : "";
     syncCatalogStockField(form);
     const canViewCatalogCost = hasPermission("finance.view");
     form.elements.costPrice.value = canViewCatalogCost ? Number(record && record.costPrice || 0).toFixed(2) : "0";
@@ -7587,7 +7871,7 @@ function openEntityModal(modal, form, title, record, kind) {
     renderCatalogOptions(form.elements.company.value);
   }
   if (modal === elements.clientModal) {
-    form.elements.company.value = record ? record.company : defaultCompany();
+    form.elements.company.value = record ? record.company : "";
     form.elements.company.disabled = Boolean(record);
     form.elements.isActive.value = String(record ? record.isActive : true);
     form.elements.recoveryStatus.value = record ? record.recoveryStatus : "nao_contatado";
@@ -7603,6 +7887,7 @@ function openEntityModal(modal, form, title, record, kind) {
 function syncCatalogStockField(form) {
   const isService = form.elements.kind.value === "servico";
   form.elements.tracksStock.closest(".catalog-stock-field").hidden = isService;
+  form.elements.minimumStock.closest(".catalog-minimum-field").hidden = isService;
   if (isService) form.elements.tracksStock.value = "false";
 }
 
@@ -8070,6 +8355,8 @@ function applyPermissionsToInterface() {
   document.querySelectorAll("[data-dashboard-permission]").forEach((shortcut) => {
     shortcut.hidden = !hasPermission(shortcut.dataset.dashboardPermission);
   });
+  document.querySelector("#home-stock-panel").hidden = !hasPermission("stock.view");
+  document.querySelector("#stock-open-catalog").hidden = !hasPermission("catalog.view");
   const dashboardShortcuts = Array.from(document.querySelectorAll("[data-dashboard-permission]"));
   document.querySelector("#home-shortcuts-panel").hidden = !dashboardShortcuts.some((shortcut) => !shortcut.hidden);
   document.querySelector("#dashboard-attention").hidden = !hasPermission("orders.view");
@@ -8235,6 +8522,7 @@ async function loadCloudData(user) {
     .map((record) => collectionFromCloud(FINANCIAL_PERIOD_CLOSURES_STORAGE_KEY, record));
   if (["team.view", "users.manage", "users.delete", "roles.manage", "roles.delete"].some(hasPermission)) await loadTeamData();
   applyPermissionsToInterface();
+  loadStockAlerts();
   elements.dataModeLabel.textContent = "BANCO NA NUVEM";
   elements.cloudSignOut.hidden = false;
   elements.enterDemo.hidden = false;
@@ -8381,6 +8669,7 @@ function showDemoWorkspace(workspace) {
   elements.financeMonth.value = currentMonthValue();
   syncCompanySelectors();
   applyPermissionsToInterface();
+  loadStockAlerts();
   renderAccountProfile(null, currentProfile);
   renderOrders();
   renderClients();
@@ -8647,6 +8936,7 @@ async function initializeApp() {
     elements.exportLocalData.hidden = false;
     syncCompanySelectors();
     applyPermissionsToInterface();
+    loadStockAlerts();
     document.querySelector('.nav-link[data-page="equipe"]').hidden = true;
     elements.importLocalData.hidden = true;
     renderOrders();
@@ -8798,7 +9088,7 @@ function openModal(client = null, quote = null) {
   const form = elements.form;
   form.reset();
   form.querySelectorAll("input, select, textarea").forEach((control) => { control.disabled = false; });
-  form.elements.company.value = quote ? normalizeCompany(quote.company) : client ? client.company : defaultCompany();
+  form.elements.company.value = quote ? normalizeCompany(quote.company) : client ? client.company : "";
   renderClientSelectors();
   prepareClientFields(form, quote);
   if (client && clients.some((record) => record.id === client.id)) {
@@ -8858,7 +9148,7 @@ function openQuoteModal(order = null, client = null, readOnly = false) {
     .forEach((control) => { control.disabled = false; });
   form.reset();
   form.elements.quoteId.value = order ? order.id : "";
-  form.elements.company.value = order ? normalizeCompany(order.company) : client ? client.company : defaultCompany();
+  form.elements.company.value = order ? normalizeCompany(order.company) : client ? client.company : "";
   renderClientSelectors();
   prepareClientFields(form, order);
   if (client && clients.some((record) => record.id === client.id)) {
@@ -9535,6 +9825,7 @@ elements.completeOrderButton.addEventListener("click", () => {
   openFinancialClosureModal(form.elements.id.value, "", totalAmount);
 });
 elements.addOrderItemButton.addEventListener("click", addServiceOrderItem);
+elements.addOrderMaterialButton.addEventListener("click", addUsedServiceOrderMaterial);
 elements.orderItemsList.addEventListener("click", async (event) => {
   const deleteButton = event.target.closest("[data-delete-order-item]");
   if (deleteButton) {
@@ -10292,6 +10583,7 @@ function navigateToPage(page, activeLink, clientId = null, options = {}) {
   document.querySelectorAll(".filter-tab[data-filter]").forEach((tab) => tab.classList.toggle("is-selected", tab.dataset.filter === activeFilter));
   elements.search.value = "";
   if (["inicio", "ordens", "orcamentos"].includes(page)) renderOrders();
+  if (page === "inicio") loadStockAlerts();
   if (page === "agenda") renderAgenda();
   if (["inicio", "agenda"].includes(page)) loadWeatherForecast();
   if (page === "financeiro") renderFinance();
@@ -10954,9 +11246,9 @@ document.querySelector("#demo-payable-new").addEventListener("click", () => {
   document.querySelector("#demo-payable-recurrence-end-field").hidden = false;
   document.querySelector("#demo-payable-form-title").textContent = "Nova conta";
   demoPayableForm.querySelector('button[type="submit"]').textContent = "Cadastrar conta";
-  demoPayableForm.elements.company.innerHTML = payableCompanyScope().map((company) =>
+  demoPayableForm.elements.company.innerHTML = '<option value="">Selecione a empresa</option>' + payableCompanyScope().map((company) =>
     `<option value="${escapeHtml(company)}">${escapeHtml(companyLabel(company))}</option>`).join("");
-  demoPayableForm.elements.company.value = payableCompanyScope().includes(defaultCompany()) ? defaultCompany() : payableCompanyScope()[0];
+  demoPayableForm.elements.company.value = "";
   demoPayableForm.elements.issueDate.value = todayDateValue();
   demoPayableForm.elements.dueDate.value = todayDateValue();
   updateDemoPayableSuppliers();
@@ -11839,7 +12131,7 @@ function renderClientImportPreview() {
 
 document.querySelector("#import-clients-button").addEventListener("click", () => {
   if (!hasPermission("clients.create") || !hasPermission("clients.view")) return;
-  clientImportForm.elements.company.value = defaultCompany();
+  clientImportForm.elements.company.value = "";
   clientImportModal.hidden = false;
   document.body.style.overflow = "hidden";
 });
@@ -12046,6 +12338,10 @@ elements.clientForm.addEventListener("submit", async (event) => {
 
 elements.catalogForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (catalogRefreshRequired) {
+    announce("Recarregue a página para atualizar o catálogo antes de salvá-lo.");
+    return;
+  }
   if (catalogSaveInProgress) return;
   catalogSaveInProgress = true;
   const submitButton = elements.catalogForm.querySelector('button[type="submit"]');
@@ -12058,6 +12354,7 @@ elements.catalogForm.addEventListener("submit", async (event) => {
       return;
     }
     const existingItem = existingId ? catalogItems.find((record) => record.id === existingId) : null;
+    const minimumInput = String(formData.get("minimumStock") || "").trim();
     const item = {
       id: existingId || nextRecordId(catalogItems, "CT-"),
       name: String(formData.get("name")).trim(),
@@ -12072,6 +12369,7 @@ elements.catalogForm.addEventListener("submit", async (event) => {
       reference: String(formData.get("reference") || "").trim(),
       isActive: String(formData.get("isActive")) === "true",
       tracksStock: String(formData.get("tracksStock")) === "true" && String(formData.get("kind")) !== "servico",
+      minimumStock: minimumInput === "" ? null : Number(minimumInput),
       description: String(formData.get("description")).trim(),
       image: selectedCatalogImage,
     };
@@ -12081,6 +12379,14 @@ elements.catalogForm.addEventListener("submit", async (event) => {
       || !Number.isFinite(item.price) || item.price < 0 || item.reference.length > 80) {
       announce("Confira o nome, tipo, empresa, unidade, custo e preço do item.");
       return;
+    }
+    if (item.minimumStock !== null) {
+      try {
+        window.AceguaStockRules.stockLevel(0, item.minimumStock);
+      } catch (error) {
+        announce(error.message);
+        return;
+      }
     }
 
     const previousItems = catalogItems;
@@ -12367,6 +12673,10 @@ elements.catalogGrid.addEventListener("click", async (event) => {
   const editButton = event.target.closest("[data-edit-item]");
   const statusButton = event.target.closest("[data-toggle-catalog-status]");
   const deleteButton = event.target.closest("[data-delete-catalog-item]");
+  if ((editButton || statusButton || deleteButton) && catalogRefreshRequired) {
+    announce("Aguarde a atualização do catálogo ou recarregue a página.");
+    return;
+  }
   if (editButton) {
     if (!hasPermission("catalog.edit")) return;
     const item = catalogItems.find((record) => record.id === editButton.dataset.editItem);
@@ -12376,41 +12686,36 @@ elements.catalogGrid.addEventListener("click", async (event) => {
   if (deleteButton) {
     const item = catalogItems.find((record) => record.id === deleteButton.dataset.deleteCatalogItem);
     if (!item || !isDeveloper() || !hasCompanyAccess(item.company)) return;
-    if (!window.confirm(`Excluir definitivamente "${item.name}" (${item.id})? O vínculo ao cadastro nas OS poderá ser removido, mas as cópias históricas de nome e valores serão preservadas. Esta ação não pode ser desfeita.`)) return;
-    const previousItems = catalogItems;
+    if (!window.confirm(`Excluir "${item.name}" (${item.id}) do catálogo? O histórico será preservado. O saldo de estoque deve ser zero.`)) return;
     deleteButton.disabled = true;
-    if (isDemoEnvironment()) {
-      const nextItems = catalogItems.filter((record) => record.id !== item.id);
-      const nextOrders = orders.map((order) => ({
-        ...order,
-        quoteItems: (order.quoteItems || []).map((quoteItem) =>
-          quoteItem.catalogItemId === item.id ? { ...quoteItem, catalogItemId: null } : quoteItem),
-        serviceOrderItems: (order.serviceOrderItems || []).map((orderItem) =>
-          orderItem.catalogItemId === item.id ? { ...orderItem, catalogItemId: null } : orderItem),
-      }));
-      try {
-        await runDemoProviderOperation(() => currentDataProvider().saveCollectionsAtomically({
-          [CATALOG_STORAGE_KEY]: nextItems,
-          [STORAGE_KEY]: nextOrders,
+    try {
+      if (isDemoEnvironment()) {
+        const provider = currentDataProvider();
+        if (typeof provider.archiveCatalogItem !== "function") {
+          throw new Error("A versão local do DEMO está desatualizada. Recarregue a aplicação.");
+        }
+        const generation = demoGeneration;
+        const actorId = currentProfileUserId();
+        const archived = await runDemoProviderOperation(() => provider.archiveCatalogItem({
+          id: item.id, actorId,
         }, { companyScope: demoCompanyScope() }));
-        catalogItems = nextItems;
-        orders = nextOrders;
-      } catch (error) {
-        console.error("Não foi possível excluir o item e atualizar os vínculos no DEMO.", error);
-        announce(error.message || "Não foi possível excluir o item do catálogo.");
-        deleteButton.disabled = false;
-        return;
+        if (generation !== demoGeneration || currentProfileUserId() !== actorId) return;
+        catalogItems = catalogItems.map((record) => record.id === item.id ? normalizeCatalogItem(archived) : record);
+      } else if (isCloudEnvironment()) {
+        const { error } = await supabaseClient.rpc("archive_catalog_item", { p_id: item.id });
+        if (error) throw error;
+        catalogItems = catalogItems.filter((record) => record.id !== item.id);
+      } else {
+        throw new Error("A exclusão está disponível apenas para Developer no Cloud ou no DEMO.");
       }
-    } else {
-      catalogItems = catalogItems.filter((record) => record.id !== item.id);
-      if (!await saveCollection(CATALOG_STORAGE_KEY, catalogItems, "o item do catálogo", { deletedId: item.id, verifyDeleted: true })) {
-        catalogItems = previousItems;
-        renderCatalog();
-        return;
-      }
+      renderCatalog();
+      if (hasPermission("stock.view")) await loadStockWorkspace();
+      announce(`Item "${item.name}" excluído do catálogo; o histórico foi preservado.`);
+    } catch (error) {
+      console.error("Não foi possível excluir o item do catálogo.", error);
+      announce(error.message || "Não foi possível excluir o item do catálogo.");
+      deleteButton.disabled = false;
     }
-    renderCatalog();
-    announce(`Item "${item.name}" excluído do catálogo.`);
     return;
   }
   if (statusButton) {

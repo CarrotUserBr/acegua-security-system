@@ -40,7 +40,9 @@ create table if not exists public.catalog_items (
   cost_price numeric(12, 2) not null default 0 check (cost_price >= 0),
   reference text not null default '' check (length(reference) <= 80),
   is_active boolean not null default true,
+  deleted_at timestamptz,
   tracks_stock boolean not null default false,
+  minimum_stock numeric,
   description text not null default '',
   image text not null default '',
   created_at timestamptz not null default now(),
@@ -53,7 +55,9 @@ alter table public.catalog_items
   add column if not exists cost_price numeric(12, 2) not null default 0,
   add column if not exists reference text not null default '',
   add column if not exists is_active boolean not null default true,
-  add column if not exists tracks_stock boolean not null default false;
+  add column if not exists deleted_at timestamptz,
+  add column if not exists tracks_stock boolean not null default false,
+  add column if not exists minimum_stock numeric;
 
 alter table public.catalog_items
   drop constraint if exists catalog_items_kind_check,
@@ -61,7 +65,8 @@ alter table public.catalog_items
   drop constraint if exists catalog_items_unit_check,
   drop constraint if exists catalog_items_cost_price_check,
   drop constraint if exists catalog_items_reference_check,
-  drop constraint if exists catalog_items_stock_type_check;
+  drop constraint if exists catalog_items_stock_type_check,
+  drop constraint if exists catalog_items_minimum_stock_check;
 
 alter table public.catalog_items
   add constraint catalog_items_kind_check
@@ -75,7 +80,10 @@ alter table public.catalog_items
   add constraint catalog_items_reference_check
     check (length(reference) <= 80),
   add constraint catalog_items_stock_type_check
-    check (kind <> 'servico' or not tracks_stock);
+    check (kind <> 'servico' or not tracks_stock),
+  add constraint catalog_items_minimum_stock_check
+    check (minimum_stock is null or (minimum_stock >= 0 and minimum_stock <= 999999999.999
+      and minimum_stock <> 'NaN'::numeric and minimum_stock = round(minimum_stock, 3)));
 
 create table if not exists public.service_orders (
   id text primary key,
@@ -116,10 +124,12 @@ create table if not exists public.service_order_items (
   status text not null default 'pending'
     check (status in ('pending', 'in_progress', 'completed', 'not_executed')),
   notes text not null default '' check (length(notes) <= 1000),
+  is_internal_use boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check (status <> 'completed' or executed_quantity > 0),
-  check (status <> 'not_executed' or executed_quantity = 0)
+  check (status <> 'not_executed' or executed_quantity = 0),
+  check (not is_internal_use or kind = 'material')
 );
 
 create unique index if not exists service_order_items_source_quote_line_uidx
@@ -396,6 +406,17 @@ security invoker
 set search_path = public, auth
 as $$
 begin
+  -- Apenas uma operação privilegiada de estoque pode alterar exclusivamente o custo.
+  if tg_op = 'UPDATE' and auth.uid() is not null
+    and current_user = pg_get_userbyid((select c.relowner from pg_catalog.pg_class c where c.oid = 'public.catalog_items'::regclass))
+    and public.has_permission('stock.view') and public.has_permission('stock.move')
+    and public.has_company_access(old.company)
+    and new.cost_price is distinct from old.cost_price
+    and (to_jsonb(new) - 'cost_price' - 'updated_at') is not distinct from
+        (to_jsonb(old) - 'cost_price' - 'updated_at') then
+    return new;
+  end if;
+
   if not public.has_permission('finance.view') then
     if tg_op = 'INSERT' and new.cost_price <> 0 then
       raise exception using errcode = '42501', message = 'Permission denied: finance.view is required to set item cost.';
@@ -416,10 +437,10 @@ begin
     and old.is_active
     and not new.is_active
     and (new.id, new.name, new.kind, new.category, new.price, new.description, new.image,
-         new.company, new.unit, new.cost_price, new.reference, new.tracks_stock)
+         new.company, new.unit, new.cost_price, new.reference, new.tracks_stock, new.minimum_stock)
       is not distinct from
         (old.id, old.name, old.kind, old.category, old.price, old.description, old.image,
-         old.company, old.unit, old.cost_price, old.reference, old.tracks_stock)
+         old.company, old.unit, old.cost_price, old.reference, old.tracks_stock, old.minimum_stock)
     and new.created_at is not distinct from old.created_at then
     return new;
   end if;
@@ -761,11 +782,12 @@ as $$
   );
 $$;
 
-create or replace function public.list_catalog_items()
+drop function if exists public.list_catalog_items();
+create function public.list_catalog_items()
 returns table (
   id text, name text, kind text, category text, price numeric, company text,
   unit text, cost_price numeric, reference text, is_active boolean,
-  tracks_stock boolean, description text, image text,
+  tracks_stock boolean, description text, image text, minimum_stock numeric,
   created_at timestamptz, updated_at timestamptz
 )
 language plpgsql
@@ -783,9 +805,9 @@ begin
          item.unit,
          case when public.has_permission('finance.view') then item.cost_price else null end,
          item.reference, item.is_active, item.tracks_stock, item.description,
-         item.image, item.created_at, item.updated_at
+         item.image, item.minimum_stock, item.created_at, item.updated_at
   from public.catalog_items item
-  where public.has_company_access(item.company)
+  where item.deleted_at is null and public.has_company_access(item.company)
   order by item.name;
 end;
 $$;
@@ -810,7 +832,7 @@ create or replace function public.list_service_order_items()
 returns table (
   id text, service_order_id text, catalog_item_id text, source_quote_line_id text,
   name text, description text, kind text, unit text, planned_quantity numeric,
-  executed_quantity numeric, status text, notes text, cost_unit_price numeric,
+  executed_quantity numeric, status text, notes text, is_internal_use boolean, cost_unit_price numeric,
   sale_unit_price numeric, created_at timestamptz, updated_at timestamptz
 )
 language plpgsql
@@ -826,7 +848,7 @@ begin
   return query
   select item.id, item.service_order_id, item.catalog_item_id, item.source_quote_line_id,
          item.name, item.description, item.kind, item.unit, item.planned_quantity,
-         item.executed_quantity, item.status, item.notes,
+         item.executed_quantity, item.status, item.notes, item.is_internal_use,
          case when public.has_permission('finance.view') then financial.cost_unit_price else null end,
          case when public.has_permission('finance.view') then financial.sale_unit_price else null end,
          item.created_at, item.updated_at

@@ -12,6 +12,14 @@
     return Math.round(value * 1000);
   }
 
+  function stockLevel(balance, minimum) {
+    if (minimum === null || minimum === undefined) return null;
+    const available = toThousandths(balance, "O saldo");
+    const threshold = toThousandths(minimum, "O estoque mínimo");
+    if (available <= threshold) return "low";
+    return available * 10 <= threshold * 13 ? "near" : "ok";
+  }
+
   function adjustOrderUsage({ balance, previousUsage, currentUsage, accountedUsage }) {
     const available = toThousandths(balance, "O saldo");
     const previous = toThousandths(previousUsage, "A quantidade anterior");
@@ -89,5 +97,5 @@
     }
   }
 
-  global.AceguaStockRules = Object.freeze({ adjustOrderUsage, applyOrderChanges, flattenOrderItems, protectOrderHistory });
+  global.AceguaStockRules = Object.freeze({ adjustOrderUsage, applyOrderChanges, flattenOrderItems, protectOrderHistory, stockLevel });
 })(globalThis);
