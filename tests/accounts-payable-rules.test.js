@@ -45,6 +45,22 @@
     rejects(() => rules.paymentQuote({ ...base, walletCurrency: "UYU", rate: "0", conversionReason: "Pagamento em pesos" }));
     rejects(() => rules.paymentQuote({ ...base, walletCurrency: "UYU", rate: "7.5", conversionReason: "" }));
     rejects(() => rules.paymentQuote({ ...base, discount: "27.00" }));
+    const projection = rules.projectBalances([
+      { company: "acegua_security", currency: "BRL", balance: "300.00" },
+      { company: "acegua_security", currency: "BRL", balance: "-20.00" },
+      { company: "acegua_security", currency: "UYU", balance: "150.00" },
+    ], [
+      { company: "acegua_security", currency: "BRL", balance: "80.50" },
+      { company: "acegua_security", currency: "BRL", balance: "19.50" },
+      { company: "cenoura_tech_solutions", currency: "UYU", balance: "200.00" },
+    ]);
+    assert(projection.find((entry) => entry.currency === "BRL").projectedBalance === "180.00",
+      "A projeção deve descontar contas abertas do saldo consolidado em BRL.");
+    assert(projection.find((entry) => entry.currency === "UYU" && entry.company === "acegua_security").projectedBalance === "150.00",
+      "A projeção deve manter moedas separadas.");
+    assert(projection.find((entry) => entry.company === "cenoura_tech_solutions").projectedBalance === "-200.00",
+      "A projeção deve sinalizar déficit quando as contas superam o saldo.");
+    rejects(() => rules.projectBalances([], [{ company: "acegua_security", currency: "USD", balance: "1.00" }]));
     assert(rules.status({ amount: "100", dueDate: "2026-12-01", cancelled: false }, "25", "2026-12-03") === "overdue", "Conta parcial vencida incorreta.");
     assert(rules.status({ amount: "100", dueDate: "2026-12-03", cancelled: false }, "25", "2026-12-03") === "partial", "Conta parcial incorreta.");
     assert(rules.status({ amount: "100", dueDate: "2026-12-03", cancelled: false }, "0", "2026-12-03") === "pending", "Conta pendente incorreta.");
@@ -57,7 +73,7 @@
     rejects(() => rules.occurrenceDate("2026-02-30", "monthly", 1));
     statusElement.dataset.state = "passed";
     statusElement.textContent = "Todos os testes passaram.";
-    results.textContent = "PASS: pagamentos, limites, tarifas, conversão, situações e datas de recorrência.";
+    results.textContent = "PASS: pagamentos, limites, tarifas, conversão, projeção, situações e datas de recorrência.";
   } catch (error) {
     statusElement.dataset.state = "failed";
     statusElement.textContent = "Falha nos testes.";

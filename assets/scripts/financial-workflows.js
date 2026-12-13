@@ -13,6 +13,17 @@
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
   }
 
+  function dueDateAlertState(dueDate, today, daysAhead) {
+    if (!validDate(today) || !Number.isInteger(daysAhead) || daysAhead < 0) {
+      throw new TypeError("Período de alerta financeiro inválido.");
+    }
+    if (!validDate(dueDate)) return null;
+    if (dueDate < today) return "overdue";
+    const lastAlertDate = new Date(`${today}T00:00:00.000Z`);
+    lastAlertDate.setUTCDate(lastAlertDate.getUTCDate() + daysAhead);
+    return dueDate <= lastAlertDate.toISOString().slice(0, 10) ? "upcoming" : null;
+  }
+
   function orderPaymentState(order, declarations, receivables) {
     if (!order || order.status !== "concluida") return null;
     const declaration = declarations.find((entry) => entry.serviceOrderId === order.id
@@ -214,6 +225,7 @@
   global.AceguaFinancialWorkflows = Object.freeze({
     cents,
     validDate,
+    dueDateAlertState,
     orderPaymentState,
     walletMovements,
     walletBalanceAt,

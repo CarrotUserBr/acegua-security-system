@@ -12,7 +12,19 @@
   }
 
   function money(cents) {
-    return `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`;
+    const absolute = cents < 0n ? -cents : cents;
+    return `${cents < 0n ? "-" : ""}${absolute / 100n}.${String(absolute % 100n).padStart(2, "0")}`;
+  }
+
+  function signedDecimal(value, places, label) {
+    const text = String(value);
+    const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+    if (!match || (match[3] || "").length > places) {
+      throw new TypeError(`${label} inválido.`);
+    }
+    const amount = BigInt(match[2]) * 10n ** BigInt(places)
+      + BigInt((match[3] || "").padEnd(places, "0") || "0");
+    return match[1] ? -amount : amount;
   }
 
   function roundDivide(numerator, denominator) {
@@ -111,5 +123,33 @@
     };
   }
 
-  global.AceguaAccountsPayableRules = Object.freeze({ occurrenceDate, status, paymentQuote });
+  function projectBalances(wallets, payables) {
+    const groups = new Map();
+    const groupFor = (entry) => {
+      if (typeof entry.company !== "string" || !entry.company
+        || !["BRL", "UYU"].includes(entry.currency)) {
+        throw new TypeError("Empresa ou moeda inválida na projeção.");
+      }
+      const key = `${entry.company}|${entry.currency}`;
+      if (!groups.has(key)) {
+        groups.set(key, { company: entry.company, currency: entry.currency, wallet: 0n, payable: 0n });
+      }
+      return groups.get(key);
+    };
+    wallets.forEach((wallet) => {
+      groupFor(wallet).wallet += signedDecimal(wallet.balance, 2, "Saldo da carteira");
+    });
+    payables.forEach((payable) => {
+      groupFor(payable).payable += decimal(payable.balance, 2, "Saldo da conta");
+    });
+    return Array.from(groups.values()).map((group) => ({
+      company: group.company,
+      currency: group.currency,
+      walletBalance: money(group.wallet),
+      payableBalance: money(group.payable),
+      projectedBalance: money(group.wallet - group.payable),
+    }));
+  }
+
+  global.AceguaAccountsPayableRules = Object.freeze({ occurrenceDate, status, paymentQuote, projectBalances });
 })(globalThis);

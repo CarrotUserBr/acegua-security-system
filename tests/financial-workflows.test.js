@@ -40,6 +40,19 @@
     assert(workflows.orderPaymentState({ ...order, status: "agendada" }, [declaration], [receivable]) === null, "OS não concluída não deve receber etiqueta.");
   });
 
+  test("alerta de vencimento inclui atrasadas e os próximos sete dias, mas não o oitavo", () => {
+    assert(workflows.dueDateAlertState("2026-12-12", "2026-12-13", 7) === "overdue",
+      "Conta vencida deve ser sinalizada como urgente.");
+    assert(workflows.dueDateAlertState("2026-12-13", "2026-12-13", 7) === "upcoming",
+      "Conta que vence hoje deve entrar no alerta.");
+    assert(workflows.dueDateAlertState("2026-12-20", "2026-12-13", 7) === "upcoming",
+      "O último dia do prazo deve entrar no alerta.");
+    assert(workflows.dueDateAlertState("2026-12-21", "2026-12-13", 7) === null,
+      "Conta fora do prazo não deve entrar no alerta.");
+    assert(workflows.dueDateAlertState("2026-02-30", "2026-12-13", 7) === null,
+      "Data de vencimento inválida não deve gerar alerta.");
+  });
+
   const wallet = {
     id: "wallet-brl",
     company: "acegua_security",

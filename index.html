@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.6.1</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.6.6</div>
         </div>
       </aside>
 
@@ -622,12 +622,32 @@
               <div class="finance-company-totals"><span>Receitas <strong id="finance-acegua-income">R$ 0,00</strong></span><span>Despesas <strong id="finance-acegua-expenses">R$ 0,00</strong></span></div>
             </article>
           </section>
+          <section class="panel directory-panel finance-due-alert-panel" id="finance-due-alerts" data-finance-tab-section="overview" aria-labelledby="finance-due-alerts-title">
+            <div class="panel-heading">
+              <div><h2 id="finance-due-alerts-title">Alertas de vencimento</h2><p>Contas vencidas ou com vencimento nos próximos 7 dias.</p></div>
+              <button class="button button-secondary" id="finance-due-notification-button" type="button">Ativar notificações</button>
+            </div>
+            <p class="finance-due-notification-status" id="finance-due-notification-status"></p>
+            <div class="finance-due-alert-groups" id="finance-due-alert-groups"></div>
+          </section>
+          <section class="finance-charts-section" data-finance-tab-section="overview" aria-labelledby="finance-overview-charts-title">
+            <div class="finance-charts-heading"><div><h2 id="finance-overview-charts-title">Receitas, despesas e estornos</h2><p>Cada tipo tem seu próprio gráfico e total; as categorias são comparadas somente dentro daquele fluxo.</p></div></div>
+            <div class="finance-pie-grid" id="finance-overview-charts"></div>
+          </section>
           <section class="panel directory-panel finance-receivables-highlight" id="receivables-highlight" data-finance-tab-section="overview" aria-labelledby="receivables-highlight-title">
             <div class="panel-heading">
               <div><h2 id="receivables-highlight-title">Contas a receber</h2><p>Valores pendentes de recebimento, ainda não contabilizados como receita.</p></div>
               <button class="button button-secondary" id="show-receivables" type="button">Ver contas a receber</button>
             </div>
             <div id="receivables-highlight-summary" class="finance-wallet-consolidated"></div>
+          </section>
+          <section class="panel directory-panel finance-workflow-panel finance-payables-highlight" id="payables-highlight" data-finance-tab-section="overview" aria-labelledby="payables-highlight-title">
+            <div class="panel-heading">
+              <div><h2 id="payables-highlight-title">Contas a pagar</h2><p>Compromissos em aberto, separados por empresa e moeda.</p></div>
+              <button class="button button-secondary" id="show-payables" type="button">Ver contas a pagar</button>
+            </div>
+            <div class="payables-overview-grid" id="finance-payables-highlight-summary"></div>
+            <p class="module-muted" id="finance-payables-highlight-empty" hidden>Nenhuma conta em aberto.</p>
           </section>
           <section class="panel directory-panel finance-workflow-panel" id="finance-wallets-section" data-finance-tab-section="wallets">
             <div class="panel-heading">
@@ -638,6 +658,10 @@
               <span id="finance-cenoura-wallet-total">Cenoura Tech Solutions · Total em BRL: —</span>
               <span id="finance-acegua-wallet-total">Aceguá Security · Total em BRL: —</span>
             </div>
+            <section class="finance-charts-section" aria-labelledby="finance-wallet-charts-title">
+              <div class="finance-charts-heading"><div><h3 id="finance-wallet-charts-title">Distribuição por carteira</h3><p>Participação dos saldos positivos, agrupada por empresa e moeda.</p></div></div>
+              <div class="finance-pie-grid" id="finance-wallet-charts"></div>
+            </section>
             <div class="finance-wallet-grid" id="finance-wallet-list"></div>
             <p class="module-muted" id="finance-wallets-empty" hidden>Nenhuma carteira cadastrada para as empresas disponíveis.</p>
             <section class="finance-payment-history" id="finance-wallet-history" hidden aria-labelledby="finance-wallet-history-title">
@@ -712,6 +736,10 @@
               <label class="form-field">Comparar até<input id="report-compare-to" type="date" /></label>
             </div>
             <p class="form-hint" id="financial-report-notice" aria-live="polite"></p>
+            <section class="finance-charts-section" aria-labelledby="financial-report-charts-title">
+              <div class="finance-charts-heading"><div><h3 id="financial-report-charts-title">Despesas e estornos por categoria</h3><p>Despesas e estornos aparecem em gráficos separados e seguem os filtros selecionados.</p></div></div>
+              <div class="finance-pie-grid" id="financial-report-charts"></div>
+            </section>
             <h3>Receitas, despesas e resultado por empresa/moeda</h3><div id="financial-report-totals"></div>
             <h3>Despesas e receitas por categoria</h3><div id="financial-report-categories"></div>
             <h3>Movimentações por carteira</h3><div id="financial-report-wallet-movements"></div>
@@ -733,6 +761,10 @@
             <p class="form-hint" id="cash-flow-notice"></p>
             <h3>Realizado · lançamentos do período</h3>
             <div id="cash-flow-totals"></div>
+            <section class="finance-charts-section" aria-labelledby="cash-flow-charts-title">
+              <div class="finance-charts-heading"><div><h3 id="cash-flow-charts-title">Previsão: a receber e a pagar</h3><p>Cada fluxo tem gráfico e total próprios; moedas não são convertidas.</p></div></div>
+              <div class="finance-pie-grid" id="cash-flow-charts"></div>
+            </section>
             <div class="module-table-wrap finance-table-wrap">
               <table class="module-table finance-table"><thead><tr><th>DATA</th><th>EMPRESA</th><th>TIPO</th><th>DESCRIÇÃO</th><th>CARTEIRA</th><th>VALOR</th></tr></thead><tbody id="cash-flow-realized"></tbody></table>
               <p class="module-muted" id="cash-flow-realized-empty" hidden>Nenhum lançamento no período.</p>
@@ -785,6 +817,11 @@
           </section>
           <section class="panel directory-panel finance-workflow-panel" id="demo-payables-section" data-finance-tab-section="accounts" hidden>
             <div class="panel-heading"><div><h2>Contas a pagar</h2><p>Contas previstas, pagamentos, tarifas e histórico por empresa e carteira.</p></div><button class="button button-secondary" type="button" id="demo-payable-new">Nova conta</button></div>
+            <section class="payable-balance-projection" aria-labelledby="payable-balance-projection-title">
+              <div><h3 id="payable-balance-projection-title">Projeção do saldo</h3><p>Compara o saldo atual das carteiras com as contas pendentes, parciais e vencidas, por empresa e moeda. A sobra é estimada; os valores não ficam reservados nem vinculados a uma carteira.</p></div>
+              <div class="payable-balance-projection-grid" id="payable-balance-projection-summary"></div>
+              <p class="module-muted" id="payable-balance-projection-empty" hidden>Nenhuma carteira ou conta em aberto para projetar.</p>
+            </section>
             <form id="demo-payable-form" hidden>
               <h3 id="demo-payable-form-title">Nova conta</h3>
               <input name="payableId" type="hidden" />
@@ -813,6 +850,10 @@
               <label class="form-field">Carteira<select id="payable-filter-wallet"><option value="todas">Todas</option></select></label>
               <label class="form-field">Moeda<select id="payable-filter-currency"><option value="todas">Todas</option><option value="BRL">BRL</option><option value="UYU">UYU</option></select></label>
             </div>
+            <section class="finance-charts-section" aria-labelledby="payable-status-charts-title">
+              <div class="finance-charts-heading"><div><h3 id="payable-status-charts-title">Contas em aberto por situação</h3><p>Saldo restante por empresa e moeda, conforme os filtros. Não representa reserva por carteira.</p></div></div>
+              <div class="finance-pie-grid" id="payable-status-charts"></div>
+            </section>
             <div class="module-table-wrap finance-table-wrap">
               <table class="module-table finance-table"><thead><tr><th>VENCIMENTO</th><th>DESCRIÇÃO</th><th>EMPRESA</th><th>VALOR</th><th>SALDO</th><th>SITUAÇÃO</th><th>AÇÕES</th></tr></thead><tbody id="demo-payable-list"></tbody></table>
               <p class="module-muted" id="demo-payable-empty">Nenhuma conta cadastrada.</p>
@@ -919,6 +960,10 @@
                 <label class="form-field">Empresa<select id="finance-company-filter" aria-label="Filtrar por empresa"><option value="todas">Todas</option><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label>
               </div>
             </div>
+            <section class="finance-charts-section" aria-labelledby="finance-movement-charts-title">
+              <div class="finance-charts-heading"><div><h3 id="finance-movement-charts-title">Categorias por tipo de movimentação</h3><p>Receitas, despesas e estornos têm gráficos separados, conforme os filtros acima.</p></div></div>
+              <div class="finance-pie-grid" id="finance-movement-charts"></div>
+            </section>
             <div class="module-table-wrap finance-table-wrap">
               <table class="module-table finance-table" id="finance-table-element">
                 <thead><tr><th>DATA</th><th>TIPO</th><th>EMPRESA</th><th>DESCRIÇÃO / CATEGORIA</th><th>ORDEM</th><th>VALOR</th><th><span class="sr-only">Ações</span></th></tr></thead>
