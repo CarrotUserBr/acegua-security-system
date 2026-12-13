@@ -32,7 +32,7 @@ alter table public.clients alter column company set not null;
 create table if not exists public.catalog_items (
   id text primary key,
   name text not null,
-  kind text not null check (kind in ('servico', 'produto', 'material')),
+  kind text not null check (kind in ('servico', 'produto', 'material', 'ferramenta')),
   category text not null,
   price numeric(12, 2) not null default 0 check (price >= 0),
   company text not null default 'acegua_security' check (company in ('cenoura_tech_solutions', 'acegua_security')),
@@ -65,7 +65,7 @@ alter table public.catalog_items
 
 alter table public.catalog_items
   add constraint catalog_items_kind_check
-    check (kind in ('servico', 'produto', 'material')),
+    check (kind in ('servico', 'produto', 'material', 'ferramenta')),
   add constraint catalog_items_company_check
     check (company in ('cenoura_tech_solutions', 'acegua_security')),
   add constraint catalog_items_unit_check

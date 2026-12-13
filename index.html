@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.5.0</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.6.1</div>
         </div>
       </aside>
 
@@ -506,6 +506,7 @@
                 <button class="filter-tab" type="button" data-catalog-filter="servico">Serviços</button>
                 <button class="filter-tab" type="button" data-catalog-filter="produto">Produtos e equipamentos</button>
                 <button class="filter-tab" type="button" data-catalog-filter="material">Materiais</button>
+                <button class="filter-tab" type="button" data-catalog-filter="ferramenta">Ferramentas</button>
               </div>
               <div class="filter-tabs catalog-status-tabs" role="group" aria-label="Filtrar situação dos itens">
                 <button class="filter-tab is-selected" type="button" data-catalog-status="ativos">Ativos</button>
@@ -524,7 +525,7 @@
         </section>
         <section class="page-content app-page module-page" data-page="estoque" hidden>
           <div class="page-heading">
-            <div><p class="date-line">PRODUTOS E MATERIAIS</p><h1>Estoque</h1><p class="heading-copy">Consulte saldos e registre entradas e saídas manuais por empresa.</p></div>
+            <div><p class="date-line">PRODUTOS, MATERIAIS E FERRAMENTAS</p><h1>Estoque</h1><p class="heading-copy">Consulte saldos e registre entradas e saídas manuais por empresa.</p></div>
             <button class="button button-secondary" id="stock-refresh" type="button">Atualizar</button>
           </div>
           <p id="stock-message" role="status" aria-live="polite"></p>
@@ -533,22 +534,38 @@
             <label>Buscar item <input id="stock-search" type="search" placeholder="Nome do item" /></label>
           </div>
           <section class="panel directory-panel" id="purchase-list-section">
-            <div class="panel-heading"><div><h2>Lista de compras</h2><p>Adicione itens manualmente por empresa. Marcar como comprado não altera o estoque.</p></div></div>
+            <div class="panel-heading"><div><h2>Lista de compras</h2><p>Registre compras por empresa e receba quantidades no estoque.</p></div></div>
             <p id="purchase-list-message" role="status" aria-live="polite"></p>
             <form id="purchase-list-form" hidden>
+              <p id="purchase-edit-description" hidden></p>
               <div class="form-grid">
                 <label class="form-field">Empresa<select name="company" required></select></label>
                 <label class="form-field">Item<input name="name" maxlength="200" required /></label>
+                <label class="form-field">Tipo<select name="itemKind" required><option value="material">Material</option><option value="produto">Produto</option><option value="ferramenta">Ferramenta</option></select></label>
                 <label class="form-field">Quantidade<input name="quantity" type="number" min="0.001" max="999999999.999" step="0.001" value="1" required /></label>
                 <label class="form-field">Unidade<input name="unit" maxlength="30" value="un" required /></label>
                 <label class="form-field form-full">Observações<input name="notes" maxlength="500" /></label>
               </div>
-              <div class="form-actions"><button class="button button-primary" type="submit">Adicionar à lista</button></div>
+              <div class="form-actions"><button class="button button-secondary" id="purchase-edit-cancel" type="button" hidden>Cancelar edição</button><button class="button button-primary" type="submit">Adicionar à lista</button></div>
+            </form>
+            <form id="purchase-receive-form" hidden>
+              <h3>Receber item no estoque</h3>
+              <p id="purchase-receive-description"></p>
+              <fieldset id="purchase-receive-fields" class="form-grid">
+                <label class="form-field">Item do estoque<select name="catalogItemId" required></select></label>
+                <label class="form-field">Quantidade recebida<input name="quantity" type="number" min="0.001" step="0.001" required /></label>
+              </fieldset>
+              <p id="purchase-receive-message" role="status"></p>
+              <div class="form-actions"><button class="button button-secondary" id="purchase-create-catalog" type="button">Cadastrar item no catálogo</button><button class="button button-secondary" id="purchase-receive-cancel" type="button">Cancelar</button><button class="button button-primary" type="submit">Confirmar recebimento</button></div>
             </form>
             <div class="client-filters"><label>Situação <select id="purchase-status-filter"><option value="pending">Pendentes</option><option value="purchased">Comprados</option><option value="">Todos</option></select></label></div>
-            <div class="module-table-wrap"><table class="module-table"><thead><tr><th>ITEM / OBSERVAÇÃO</th><th>EMPRESA</th><th>QUANTIDADE</th><th>SITUAÇÃO</th><th>AÇÃO</th></tr></thead><tbody id="purchase-list-items"></tbody></table></div>
+            <div class="module-table-wrap"><table class="module-table"><thead><tr><th>ITEM / OBSERVAÇÃO</th><th>EMPRESA</th><th>RECEBIDO / SOLICITADO</th><th>SITUAÇÃO</th><th>AÇÃO</th></tr></thead><tbody id="purchase-list-items"></tbody></table></div>
             <div class="table-footer"><span id="purchase-list-summary"></span></div>
           </section>
+          <div class="team-tabs" role="group" aria-label="Tipo de estoque">
+            <button type="button" class="team-tab is-selected" data-stock-tab="items" aria-pressed="true">Produtos e materiais</button>
+            <button type="button" class="team-tab" data-stock-tab="tools" aria-pressed="false">Ferramentas</button>
+          </div>
           <section class="panel directory-panel">
             <div class="panel-heading"><div><h2>Saldos por item</h2><p>Itens inativos permanecem visíveis, mas não aceitam novos movimentos.</p></div></div>
             <div class="module-table-wrap"><table class="module-table"><thead><tr><th>ITEM</th><th>EMPRESA</th><th>SITUAÇÃO</th><th>SALDO</th></tr></thead><tbody id="stock-balances"></tbody></table></div>
@@ -1181,12 +1198,12 @@
 
     <div class="modal-backdrop" id="catalog-modal" hidden>
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="catalog-modal-title">
-        <div class="modal-heading"><div><span class="modal-kicker">CATÁLOGO DA EMPRESA</span><h2 id="catalog-modal-title">Novo item</h2><p>Cadastre produtos, materiais e serviços para esta empresa.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
+        <div class="modal-heading"><div><span class="modal-kicker">CATÁLOGO DA EMPRESA</span><h2 id="catalog-modal-title">Novo item</h2><p>Cadastre produtos, materiais, ferramentas e serviços para esta empresa.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
         <form id="catalog-form">
           <input name="id" type="hidden" />
           <div class="form-grid">
             <label class="form-field form-full">Nome do item<input name="name" type="text" placeholder="Ex.: Instalação de câmeras" required maxlength="90" /></label>
-            <label class="form-field">Tipo<select name="kind" required><option value="servico">Serviço</option><option value="produto">Produto ou equipamento</option><option value="material">Material de instalação</option></select></label>
+            <label class="form-field">Tipo<select name="kind" required><option value="servico">Serviço</option><option value="produto">Produto ou equipamento</option><option value="material">Material de instalação</option><option value="ferramenta">Ferramenta</option></select></label>
             <label class="form-field">Categoria<input name="category" type="text" placeholder="Ex.: CFTV" required maxlength="50" /></label>
             <label class="form-field">Empresa<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label>
             <label class="form-field">Unidade de comercialização<input name="unit" type="text" list="catalog-unit-options" placeholder="un, m, kg, hora..." required maxlength="30" /><datalist id="catalog-unit-options"><option value="un">Unidade</option><option value="m">Metro</option><option value="cm">Centímetro</option><option value="kg">Quilograma</option><option value="g">Grama</option><option value="L">Litro</option><option value="ml">Mililitro</option><option value="h">Hora</option><option value="diária">Diária</option><option value="pacote">Pacote</option><option value="caixa">Caixa</option><option value="par">Par</option><option value="rolo">Rolo</option></datalist></label>

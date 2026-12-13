@@ -92,6 +92,83 @@ async function main() {
   await assert.rejects(db.exec("update public.catalog_items set tracks_stock=false where id='cts'"), /Não é possível/);
   await assert.rejects(db.exec("update public.catalog_items set unit='m' where id='cts'"), /Não é possível/);
   await assert.rejects(db.exec("delete from public.catalog_items where id='cts'"), /foreign key/i);
+  const receiptMigration = fs.readFileSync("supabase/migrations/20261207220000_receive_purchases_to_stock.sql", "utf8");
+  await db.exec(receiptMigration);
+  await db.exec(receiptMigration);
+  const editMigration = fs.readFileSync("supabase/migrations/20261207230000_edit_remove_purchase_list.sql", "utf8");
+  await db.exec(editMigration);
+  await db.exec(editMigration);
+  await db.exec(`
+    insert into public.catalog_items(id,name,kind,category,company,unit,tracks_stock)
+      values ('tool','Furadeira','ferramenta','Ferramentas','cenoura_tech_solutions','un',true);
+    insert into public.purchase_list_items(id, company, name, quantity, unit, item_kind)
+      values ('20000000-0000-4000-8000-000000000010','cenoura_tech_solutions','Furadeira',3,'un','ferramenta'),
+             ('20000000-0000-4000-8000-000000000011','cenoura_tech_solutions','Concorrente',2,'un','ferramenta'),
+             ('20000000-0000-4000-8000-000000000012','cenoura_tech_solutions','Falha',1,'un','ferramenta');
+  `);
+  await db.exec(schema);
+  await db.exec(`
+    create function public.test_fail_purchase_update() returns trigger language plpgsql as $$
+    begin
+      if new.id = '20000000-0000-4000-8000-000000000012' then raise exception 'Falha de teste'; end if;
+      return new;
+    end $$;
+    create trigger test_fail_purchase_update before update on public.purchase_list_items
+      for each row execute function public.test_fail_purchase_update();
+    select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000101',false);
+    set role authenticated;
+  `);
+  const receive = (request, quantity, item = "tool", purchase = "20000000-0000-4000-8000-000000000010") => db.query(
+    "select * from public.receive_purchase_item($1,$2,$3,$4)",
+    [request, purchase, item, quantity]);
+  const receiptId = "30000000-0000-4000-8000-000000000001";
+  await db.query("select public.reopen_legacy_purchase_item($1)", ["20000000-0000-4000-8000-000000000001"]);
+  assert.equal((await db.query("select status from public.purchase_list_items where id='20000000-0000-4000-8000-000000000001'")).rows[0].status, "pending");
+  await db.query("select public.edit_purchase_list_item($1,$2,$3,$4,$5,$6,$7,$8)",
+    ["20000000-0000-4000-8000-000000000001", 1, "cenoura_tech_solutions", "Cabo corrigido", "material", 3, "m", ""]);
+  await db.query("select public.remove_purchase_list_item($1,$2)", ["20000000-0000-4000-8000-000000000001", 2]);
+  assert.equal(Number((await db.query("select received_quantity from public.purchase_list_items where id='20000000-0000-4000-8000-000000000001'")).rows[0].received_quantity), 0);
+  await receive(receiptId, 1);
+  await receive(receiptId, 1);
+  await assert.rejects(receive(receiptId, 2), /já utilizado/);
+  assert.equal(Number((await db.query("select received_quantity from public.purchase_list_items where id='20000000-0000-4000-8000-000000000010'")).rows[0].received_quantity), 1);
+  await assert.rejects(receive("30000000-0000-4000-8000-000000000002", 3), /pendente/);
+  await assert.rejects(receive("30000000-0000-4000-8000-000000000002", 1, "cts"), /categoria/);
+  await receive("30000000-0000-4000-8000-000000000002", 2);
+  assert.equal(Number((await db.query("select quantity from public.stock_balances where catalog_item_id='tool'")).rows[0].quantity), 3);
+  assert.equal((await db.query("select status from public.purchase_list_items where id='20000000-0000-4000-8000-000000000010'")).rows[0].status, "purchased");
+  await assert.rejects(db.query("select public.reopen_legacy_purchase_item($1)", ["20000000-0000-4000-8000-000000000010"]), /sem recebimento/);
+  await assert.rejects(receive("30000000-0000-4000-8000-000000000003", 1, "as", "20000000-0000-4000-8000-000000000099"), /indisponível/);
+  const receipts = await Promise.allSettled([
+    receive("30000000-0000-4000-8000-000000000004", 2, "tool", "20000000-0000-4000-8000-000000000011"),
+    receive("30000000-0000-4000-8000-000000000005", 2, "tool", "20000000-0000-4000-8000-000000000011"),
+  ]);
+  assert.equal(receipts.filter((result) => result.status === "fulfilled").length, 1);
+  await assert.rejects(receive("30000000-0000-4000-8000-000000000006", 1, "tool", "20000000-0000-4000-8000-000000000012"), /Falha de teste/);
+  assert.equal((await db.query("select count(*)::int as n from public.stock_movements where id='30000000-0000-4000-8000-000000000006'")).rows[0].n, 0);
+  assert.equal(Number((await db.query("select quantity from public.stock_balances where catalog_item_id='tool'")).rows[0].quantity), 5);
+  assert.equal(Number((await db.query("select received_quantity from public.purchase_list_items where id='20000000-0000-4000-8000-000000000012'")).rows[0].received_quantity), 0);
+  const purchaseId = "20000000-0000-4000-8000-000000000010";
+  const revision = Number((await db.query("select revision from public.purchase_list_items where id=$1", [purchaseId])).rows[0].revision);
+  const edit = (rev, quantity, company = "cenoura_tech_solutions", kind = "ferramenta", unit = "un") =>
+    db.query("select public.edit_purchase_list_item($1,$2,$3,$4,$5,$6,$7,$8)",
+      [purchaseId, rev, company, "Furadeira corrigida", kind, quantity, unit, "Corrigido"]);
+  await assert.rejects(edit(revision, 2), /quantidade já recebida/);
+  await assert.rejects(edit(revision, 4, "cenoura_tech_solutions", "produto"), /após recebimento/);
+  await assert.rejects(edit(revision, 4, "acegua_security"), /indisponível/);
+  await edit(revision, 4);
+  assert.equal((await db.query("select status from public.purchase_list_items where id=$1", [purchaseId])).rows[0].status, "pending");
+  await assert.rejects(edit(revision, 5), /alterada/);
+  await db.query("select public.remove_purchase_list_item($1,$2)", [purchaseId, revision + 1]);
+  await assert.rejects(receive("30000000-0000-4000-8000-000000000008", 1), /removido/);
+  assert.equal(Number((await db.query("select quantity from public.stock_balances where catalog_item_id='tool'")).rows[0].quantity), 5);
+  assert.equal((await db.query("select count(*)::int as n from public.stock_movements where purchase_item_id=$1", [purchaseId])).rows[0].n, 2);
+  assert.equal((await db.query("select count(*)::int as n from public.stock_movements where id='30000000-0000-4000-8000-000000000008'")).rows[0].n, 0);
+  await assert.rejects(db.exec("update public.purchase_list_items set status='pending'"), /permission denied/i);
+  await db.exec("select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000102',false)");
+  await assert.rejects(receive("30000000-0000-4000-8000-000000000007", 1), /Permission denied/);
+  await assert.rejects(db.query("select public.remove_purchase_list_item($1,$2)", ["20000000-0000-4000-8000-000000000011", 1]), /Permission denied/);
+  await db.exec("reset role");
   await db.close();
   console.log("PASS: saldos, histórico, repetição, permissões e isolamento (PostgreSQL simulado)");
 }

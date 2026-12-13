@@ -438,6 +438,7 @@
         unchanged(snapshot.financialTransactions, previousPostings, "Movimentação de pagamento");
         unchanged(snapshot.stockMovements, previousStockMovements, "Movimentação de estoque");
         if (operation !== "movimentação de estoque" && operation !== "andamento de item da OS"
+          && operation !== "recebimento de compra"
           && snapshot.stockMovements.some((entry) => !previousStockMovements.has(entry.id))) {
           throw new TypeError("Movimentações de estoque devem ser registradas pela operação de estoque.");
         }
@@ -1321,7 +1322,7 @@
       stockProfile(snapshot, options.actorId, scope, "stock.view");
       return snapshot.catalogItems.filter((item) => item.tracksStock && scope.has(item.company))
         .map((item) => ({
-          catalogItemId: item.id, company: item.company, name: item.name, unit: item.unit,
+          catalogItemId: item.id, company: item.company, name: item.name, unit: item.unit, itemKind: item.kind,
           isActive: item.isActive !== false,
           quantity: snapshot.stockMovements.filter((entry) => entry.catalogItemId === item.id)
             .reduce((sum, entry) => sum + (entry.kind === "entrada" ? 1 : -1) * Math.round(entry.quantity * 1000), 0) / 1000,
@@ -1332,7 +1333,7 @@
       const scope = normalizeCompanyScope(options.companyScope);
       const snapshot = await readSnapshot("leitura da lista de compras");
       stockProfile(snapshot, options.actorId, scope, "stock.view");
-      return snapshot.purchaseListItems.filter((item) => scope.has(item.company));
+      return snapshot.purchaseListItems.filter((item) => scope.has(item.company) && !item.removedAt);
     }
 
     async function addPurchaseItem(input, options = {}) {
@@ -1343,7 +1344,8 @@
       const unit = typeof input.unit === "string" ? input.unit.trim() : "";
       const notes = typeof input.notes === "string" ? input.notes.trim() : "";
       const quantity = input.quantity;
-      if (!name || name.length > 200 || !unit || unit.length > 30 || notes.length > 500
+      if (!["produto", "material", "ferramenta"].includes(input.itemKind)
+        || !name || name.length > 200 || !unit || unit.length > 30 || notes.length > 500
         || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0 || quantity > 999999999.999
         || Math.abs(quantity * 1000 - Math.round(quantity * 1000)) > 0.000001) {
         throw new TypeError("Item de compra inválido.");
@@ -1352,7 +1354,7 @@
         stockProfile(snapshot, input.actorId, scope, "stock.move");
         if (snapshot.purchaseListItems.some((item) => item.id === input.id)) throw new TypeError("Item de compra já cadastrado.");
         const item = { id: input.id, company: input.company, name, quantity, unit, notes,
-          status: "pending", createdAt: new Date().toISOString() };
+          itemKind: input.itemKind, receivedQuantity: 0, revision: 0, status: "pending", createdAt: new Date().toISOString() };
         snapshot.purchaseListItems.push(item);
         return item;
       });
@@ -1360,14 +1362,112 @@
 
     async function setPurchaseItemStatus(input, options = {}) {
       const scope = normalizeCompanyScope(options.companyScope);
-      if (!input || !scope || !["pending", "purchased"].includes(input.status)) throw new TypeError("Situação de compra inválida.");
+      if (!input || !scope || input.status !== "pending" || input.expectedStatus !== "purchased") throw new TypeError("Situação de compra inválida.");
       return writeSnapshot("situação de compra", ["purchaseListItems"], (snapshot) => {
         stockProfile(snapshot, input.actorId, scope, "stock.move");
         const item = snapshot.purchaseListItems.find((entry) => entry.id === input.id && scope.has(entry.company));
-        if (!item) throw new TypeError("Item não encontrado nesta empresa.");
+        if (!item || item.removedAt) throw new TypeError("Item não encontrado nesta empresa.");
         if (item.status !== input.expectedStatus) throw new TypeError("A situação mudou em outra aba. Atualize a lista.");
+        if (Number(item.receivedQuantity || 0) !== 0) throw new TypeError("Compras recebidas não podem ser reabertas.");
         item.status = input.status;
+        item.revision = (item.revision || 0) + 1;
         return item;
+      });
+    }
+
+    async function editPurchaseItem(input, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope || !scope.has(input.company)) throw new TypeError("Item fora do escopo de empresa atual.");
+      const name = typeof input.name === "string" ? input.name.trim() : "";
+      const unit = typeof input.unit === "string" ? input.unit.trim() : "";
+      const notes = typeof input.notes === "string" ? input.notes.trim() : "";
+      const quantity = input.quantity;
+      if (!["produto", "material", "ferramenta"].includes(input.itemKind)
+        || !name || name.length > 200 || !unit || unit.length > 30 || notes.length > 500
+        || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0 || quantity > 999999999.999
+        || Math.abs(quantity * 1000 - Math.round(quantity * 1000)) > 0.000001) {
+        throw new TypeError("Item de compra inválido.");
+      }
+      return writeSnapshot("edição de compra", ["purchaseListItems"], (snapshot) => {
+        stockProfile(snapshot, input.actorId, scope, "stock.move");
+        const item = snapshot.purchaseListItems.find((entry) => entry.id === input.id && scope.has(entry.company));
+        if (!item || item.removedAt) throw new TypeError("Item não encontrado nesta empresa.");
+        if (!Number.isInteger(input.revision) || (item.revision || 0) !== input.revision) throw new TypeError("A compra foi alterada. Atualize a lista.");
+        const received = item.receivedQuantity || 0;
+        if (Math.round(quantity * 1000) < Math.round(received * 1000)) throw new TypeError("Quantidade menor que a já recebida.");
+        if (received && (input.company !== item.company || input.itemKind !== item.itemKind || unit !== item.unit)) {
+          throw new TypeError("Empresa, tipo e unidade não podem ser alterados após recebimento.");
+        }
+        Object.assign(item, { company: input.company, name, unit, notes, quantity, itemKind: input.itemKind,
+          revision: (item.revision || 0) + 1 });
+        if (received) item.status = quantity === received ? "purchased" : "pending";
+        return item;
+      });
+    }
+
+    async function removePurchaseItem(input, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope) throw new TypeError("Item de compra inválido.");
+      return writeSnapshot("remoção de compra", ["purchaseListItems"], (snapshot) => {
+        stockProfile(snapshot, input.actorId, scope, "stock.move");
+        const item = snapshot.purchaseListItems.find((entry) => entry.id === input.id && scope.has(entry.company));
+        if (!item || item.removedAt) throw new TypeError("Item não encontrado nesta empresa.");
+        if (!Number.isInteger(input.revision) || (item.revision || 0) !== input.revision) throw new TypeError("A compra foi alterada. Atualize a lista.");
+        item.removedAt = new Date().toISOString();
+        item.revision = (item.revision || 0) + 1;
+        return item;
+      });
+    }
+
+    async function receivePurchaseItem(input, options = {}) {
+      const scope = normalizeCompanyScope(options.companyScope);
+      if (!input || !scope) throw new TypeError("Recebimento inválido.");
+      assertDemoId(input.requestId, "stockMovements.id");
+      const quantity = input.quantity;
+      if (typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0
+        || quantity > 999999999.999 || Math.abs(quantity * 1000 - Math.round(quantity * 1000)) > 0.000001) {
+        throw new TypeError("Quantidade de recebimento inválida.");
+      }
+      return writeSnapshot("recebimento de compra", ["purchaseListItems", "stockMovements"], (snapshot) => {
+        const profile = stockProfile(snapshot, input.actorId, scope, "stock.move");
+        const purchase = snapshot.purchaseListItems.find((entry) => entry.id === input.purchaseId && scope.has(entry.company));
+        if (!purchase) throw new TypeError("Compra indisponível nesta empresa.");
+        const existing = snapshot.stockMovements.find((entry) => entry.id === input.requestId);
+        if (existing) {
+          if (existing.purchaseItemId !== purchase.id || existing.catalogItemId !== input.catalogItemId
+            || existing.quantity !== quantity || existing.actorId !== input.actorId) {
+            throw new TypeError("Identificador de recebimento já utilizado.");
+          }
+          return { [NO_WRITE]: true, value: purchase };
+        }
+        if (purchase.removedAt) throw new TypeError("Item removido da lista de compras.");
+        const received = Number(purchase.receivedQuantity || 0);
+        if (purchase.status !== "pending" || Math.round(quantity * 1000) > Math.round((purchase.quantity - received) * 1000)) {
+          throw new TypeError("Quantidade supera o saldo pendente ou a compra já foi concluída.");
+        }
+        const item = snapshot.catalogItems.find((entry) => entry.id === input.catalogItemId && entry.company === purchase.company);
+        if (!item || !item.tracksStock || item.isActive === false
+          || !["produto", "material", "ferramenta"].includes(item.kind)
+          || item.unit !== purchase.unit || purchase.itemKind && item.kind !== purchase.itemKind
+          || purchase.catalogItemId && purchase.catalogItemId !== item.id) {
+          throw new TypeError("Selecione um item ativo da mesma empresa, categoria e unidade.");
+        }
+        const balance = snapshot.stockMovements.filter((entry) => entry.catalogItemId === item.id)
+          .reduce((sum, entry) => sum + (entry.kind === "entrada" ? 1 : -1) * Math.round(entry.quantity * 1000), 0);
+        const next = balance + Math.round(quantity * 1000);
+        if (next > 999999999999) throw new TypeError("Saldo de estoque excede o limite.");
+        snapshot.stockMovements.push({
+          id: input.requestId, catalogItemId: item.id, company: item.company, kind: "entrada", quantity,
+          balanceAfter: next / 1000, reason: `Recebimento de compra ${purchase.id}`, itemKind: item.kind,
+          unit: item.unit, actorId: input.actorId, actorName: String(profile.full_name || profile.fullName || profile.email || input.actorId),
+          createdAt: new Date().toISOString(), purchaseItemId: purchase.id,
+        });
+        purchase.receivedQuantity = (Math.round(received * 1000) + Math.round(quantity * 1000)) / 1000;
+        purchase.status = purchase.receivedQuantity === purchase.quantity ? "purchased" : "pending";
+        purchase.itemKind = item.kind;
+        purchase.catalogItemId = item.id;
+        purchase.revision = (purchase.revision || 0) + 1;
+        return purchase;
       });
     }
 
@@ -2091,6 +2191,9 @@
       listPurchaseItems,
       addPurchaseItem,
       setPurchaseItemStatus,
+      receivePurchaseItem,
+      editPurchaseItem,
+      removePurchaseItem,
       recordStockMovement,
       changeOrderItem,
       recordPayablePayment,

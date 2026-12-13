@@ -98,17 +98,16 @@
     const stockInput = { id: stockProvider.generateId("stock"), company: companies.cenoura, catalogItemId: stockItem.id, kind: "entrada", quantity: 3, reason: "Contagem", actorId: stockUser.userId };
     const stockOptions = { companyScope: [companies.cenoura] };
     const purchase = { id: stockProvider.generateId("purchase"), company: companies.cenoura,
-      name: "Cabo", quantity: 2, unit: "un", notes: "Para reposição", actorId: stockUser.userId };
+      name: "Cabo", quantity: 2, unit: "un", itemKind: "produto", notes: "Para reposição", actorId: stockUser.userId };
     await stockProvider.addPurchaseItem(purchase, stockOptions);
+    const unusedPurchase = { ...purchase, id: stockProvider.generateId("purchase") };
+    await stockProvider.addPurchaseItem(unusedPurchase, stockOptions);
+    const editedUnused = await stockProvider.editPurchaseItem({ ...unusedPurchase, revision: 0, name: "Cabo corrigido", itemKind: "material", unit: "m", quantity: 3 }, stockOptions);
+    await stockProvider.removePurchaseItem({ id: editedUnused.id, revision: editedUnused.revision, actorId: stockUser.userId }, stockOptions);
+    assert((await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockUser.userId })).length === 1, "A exclusão sem recebimento falhou.");
     await expectReject(() => stockProvider.addPurchaseItem({ ...purchase, id: stockProvider.generateId("purchase"), actorId: stockViewer.userId }, stockOptions), "permissão");
     await expectReject(() => stockProvider.addPurchaseItem({ ...purchase, id: stockProvider.generateId("purchase"), company: companies.acegua }, stockOptions), "escopo");
     await expectReject(() => stockProvider.addPurchaseItem({ ...purchase, id: stockProvider.generateId("purchase"), quantity: 0 }, stockOptions), "inválido");
-    await stockProvider.setPurchaseItemStatus({ id: purchase.id, actorId: stockUser.userId, expectedStatus: "pending", status: "purchased" }, stockOptions);
-    await expectReject(() => stockProvider.setPurchaseItemStatus({ id: purchase.id, actorId: stockUser.userId, expectedStatus: "pending", status: "purchased" }, stockOptions), "outra aba");
-    await expectReject(() => stockProvider.setPurchaseItemStatus({ id: purchase.id, actorId: stockViewer.userId, expectedStatus: "purchased", status: "pending" }, stockOptions), "permissão");
-    assert((await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockViewer.userId }))[0].status === "purchased", "Situação da compra não foi salva.");
-    await stockProvider.setPurchaseItemStatus({ id: purchase.id, actorId: stockUser.userId, expectedStatus: "purchased", status: "pending" }, stockOptions);
-    assert((await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockUser.userId }))[0].status === "pending", "A compra não foi reaberta.");
     await stockProvider.recordStockMovement(stockInput, stockOptions);
     await stockProvider.recordStockMovement(stockInput, stockOptions);
     const stockView = { ...stockOptions, actorId: stockViewer.userId };
@@ -161,8 +160,49 @@
     await expectReject(() => stockProvider.deleteOrder(stockOrder.id), "histórico de estoque");
     stockProvider.close();
     assert((await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockUser.userId })).length === 1, "Lista de compras não persistiu.");
+    const receipt = { requestId: stockProvider.generateId("stock"), purchaseId: purchase.id,
+      catalogItemId: stockItem.id, quantity: 1, actorId: stockUser.userId };
+    await expectReject(() => stockProvider.receivePurchaseItem({ ...receipt, actorId: stockViewer.userId }, stockOptions), "permissão");
+    await stockProvider.receivePurchaseItem(receipt, stockOptions);
+    await stockProvider.receivePurchaseItem(receipt, stockOptions);
+    await expectReject(() => stockProvider.receivePurchaseItem({ ...receipt, quantity: 2 }, stockOptions), "já utilizado");
+    assert((await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockUser.userId }))[0].receivedQuantity === 1, "Recebimento parcial duplicado.");
+    await expectReject(() => stockProvider.receivePurchaseItem({ ...receipt, requestId: stockProvider.generateId("stock"), quantity: 2 }, stockOptions), "pendente");
+    await stockProvider.receivePurchaseItem({ ...receipt, requestId: stockProvider.generateId("stock") }, stockOptions);
+    assert((await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockUser.userId }))[0].status === "purchased", "Compra não foi concluída.");
+    assert((await stockProvider.listStockBalances(stockView))[0].quantity === 7, "Recebimento não entrou no estoque.");
     assert((await stockProvider.readCollection("stockMovements", [], { company: companies.acegua })).length === 0, "Estoque vazou entre empresas.");
-    assert((await stockProvider.readCollection("stockMovements", [], { company: companies.cenoura })).length === 9, "Estoque não persistiu.");
+    assert((await stockProvider.readCollection("stockMovements", [], { company: companies.cenoura })).length === 11, "Estoque não persistiu.");
+    await expectReject(() => stockProvider.setPurchaseItemStatus({ id: purchase.id, status: "pending", expectedStatus: "purchased", actorId: stockUser.userId }, stockOptions), "não podem ser reabertas");
+    const tool = { ...stockItem, id: stockProvider.generateId("catalog"), name: "Furadeira", kind: "ferramenta" };
+    await stockProvider.saveCollection("catalogItems", [stockItem, tool]);
+    const toolPurchase = { ...purchase, id: stockProvider.generateId("purchase"), name: "Furadeira", itemKind: "ferramenta" };
+    await stockProvider.addPurchaseItem(toolPurchase, stockOptions);
+    const toolReceipt = { ...receipt, purchaseId: toolPurchase.id, catalogItemId: tool.id, quantity: 2 };
+    await expectReject(() => stockProvider.receivePurchaseItem({ ...toolReceipt, requestId: stockProvider.generateId("stock"), catalogItemId: stockItem.id }, stockOptions), "categoria");
+    const simultaneousReceipts = await Promise.allSettled([1, 2].map(() => stockProvider.receivePurchaseItem({
+      ...toolReceipt, requestId: stockProvider.generateId("stock"),
+    }, stockOptions)));
+    assert(simultaneousReceipts.filter((result) => result.status === "fulfilled").length === 1, "Recebimentos concorrentes não podem ultrapassar o solicitado.");
+    stockProvider.close();
+    const toolBalance = (await stockProvider.listStockBalances(stockView)).find((item) => item.catalogItemId === tool.id);
+    assert(toolBalance.itemKind === "ferramenta" && toolBalance.quantity === 2, "Ferramenta recebida não persistiu no estoque.");
+    const savedToolPurchase = (await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockUser.userId }))
+      .find((item) => item.id === toolPurchase.id);
+    const editTool = { ...toolPurchase, revision: savedToolPurchase.revision, quantity: 3, name: "Furadeira corrigida" };
+    await expectReject(() => stockProvider.editPurchaseItem({ ...editTool, actorId: stockViewer.userId }, stockOptions), "permissão");
+    await expectReject(() => stockProvider.editPurchaseItem({ ...editTool, quantity: 1 }, stockOptions), "menor");
+    await expectReject(() => stockProvider.editPurchaseItem({ ...editTool, itemKind: "produto" }, stockOptions), "após recebimento");
+    await stockProvider.editPurchaseItem(editTool, stockOptions);
+    await expectReject(() => stockProvider.editPurchaseItem(editTool, stockOptions), "alterada");
+    const updatedToolPurchase = (await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockUser.userId }))
+      .find((item) => item.id === toolPurchase.id);
+    assert(updatedToolPurchase.status === "pending", "O aumento da quantidade deveria deixar o restante pendente.");
+    await stockProvider.removePurchaseItem({ id: toolPurchase.id, revision: updatedToolPurchase.revision, actorId: stockUser.userId }, stockOptions);
+    await expectReject(() => stockProvider.receivePurchaseItem({ ...toolReceipt, requestId: stockProvider.generateId("stock"), quantity: 1 }, stockOptions), "removido");
+    stockProvider.close();
+    assert(!(await stockProvider.listPurchaseItems({ ...stockOptions, actorId: stockUser.userId })).some((item) => item.id === toolPurchase.id), "Item excluído voltou à lista.");
+    assert((await stockProvider.listStockBalances(stockView)).find((item) => item.catalogItemId === tool.id).quantity === 2, "Exclusão alterou o saldo de estoque.");
 
     const schema = api.stores;
     schema.forEach((definition) => {

@@ -471,6 +471,11 @@ let purchaseListItems = [];
 let purchaseListSnapshot = null;
 let purchaseListSequence = 0;
 let purchaseListBusy = false;
+let purchaseEditId = null;
+let purchaseEditRevision = null;
+let purchaseReceiveId = null;
+let purchaseReceiveAttempt = null;
+let activeStockTab = "items";
 let stockAttempt = null;
 let stockBusy = false;
 let stockEpoch = 0;
@@ -2469,7 +2474,7 @@ function renderServiceOrderItems(order) {
   const canSeeFinancials = hasPermission("finance.view");
   elements.orderItemAddPanel.hidden = !canEditItems || !hasPermission("catalog.view");
   const availableCatalogItems = [...new Map(catalogItems
-    .filter((item) => item.company === order.company && item.isActive && hasCompanyAccess(item.company))
+    .filter((item) => item.kind !== "ferramenta" && item.company === order.company && item.isActive && hasCompanyAccess(item.company))
     .map((item) => [item.id, item])).values()];
   const renderCatalogOption = (item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.unit)} · ${escapeHtml(item.id)}${item.reference ? ` · Ref.: ${escapeHtml(item.reference)}` : ""}</option>`;
   const serviceOptions = availableCatalogItems.filter((item) => item.kind === "servico").map(renderCatalogOption).join("");
@@ -3504,6 +3509,7 @@ function renderCatalog() {
     const itemType = {
       produto: "Produto / equipamento",
       material: "Material de instalação",
+      ferramenta: "Ferramenta",
       servico: "Serviço",
     }[item.kind] || "Item";
     const thumbnail = item.image
@@ -3581,7 +3587,7 @@ function revealCatalogItem(item) {
 }
 
 function renderCatalogOptions(company) {
-  const companyItems = catalogItems.filter((item) => item.company === company && item.isActive && hasCompanyAccess(item.company));
+  const companyItems = catalogItems.filter((item) => item.kind !== "ferramenta" && item.company === company && item.isActive && hasCompanyAccess(item.company));
   document.querySelector("#service-options").innerHTML = companyItems
     .filter((item) => item.kind === "servico")
     .map((item) => `<option value="${escapeHtml(item.name)}"></option>`)
@@ -3593,7 +3599,7 @@ function renderCatalogOptions(company) {
 }
 
 function catalogItemOptionsMarkup(company, selectedId = "") {
-  const items = catalogItems.filter((item) => item.company === company
+  const items = catalogItems.filter((item) => item.kind !== "ferramenta" && item.company === company
     && hasCompanyAccess(item.company)
     && (item.isActive || item.id === selectedId));
   return `<option value="">Item manual (sem vínculo)</option>${items.map((item) =>
@@ -4625,6 +4631,20 @@ function clearStockWorkspace() {
   purchaseListItems = [];
   purchaseListSnapshot = null;
   purchaseListBusy = false;
+  purchaseReceiveId = null;
+  purchaseReceiveAttempt = null;
+  resetPurchaseEdit();
+  activeStockTab = "items";
+  document.querySelectorAll("[data-stock-tab]").forEach((button) => {
+    const selected = button.dataset.stockTab === activeStockTab;
+    button.classList.toggle("is-selected", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+  document.querySelector("#purchase-receive-form").reset();
+  document.querySelector("#purchase-receive-form").hidden = true;
+  document.querySelector("#purchase-receive-fields").disabled = false;
+  document.querySelector('#purchase-receive-form button[type="submit"]').disabled = false;
+  document.querySelector("#purchase-receive-message").textContent = "";
   document.querySelector("#purchase-list-form").reset();
   document.querySelector("#purchase-list-form").hidden = true;
   document.querySelector('#purchase-list-form button[type="submit"]').disabled = false;
@@ -4664,12 +4684,14 @@ async function loadPurchaseList() {
     if (isCloudEnvironment()) {
       items = [];
       for (let offset = 0; ; offset += 500) {
-        const result = await supabaseClient.from("purchase_list_items").select("*")
+        const result = await supabaseClient.from("purchase_list_items").select("*").is("removed_at", null)
           .order("created_at", { ascending: false }).order("id", { ascending: false }).range(offset, offset + 499);
         if (result.error) throw result.error;
         items.push(...result.data.map((item) => ({
           id: item.id, company: item.company, name: item.name, quantity: Number(item.quantity),
           unit: item.unit, notes: item.notes, status: item.status, createdAt: item.created_at,
+          itemKind: item.item_kind, receivedQuantity: Number(item.received_quantity), catalogItemId: item.catalog_item_id,
+          revision: Number(item.revision),
         })));
         if (result.data.length < 500) break;
       }
@@ -4683,7 +4705,7 @@ async function loadPurchaseList() {
     }
     if (epoch !== stockEpoch || sequence !== purchaseListSequence || !hasPermission("stock.view")) return;
     purchaseListSnapshot = snapshot;
-    purchaseListItems = items.filter((item) => scope.includes(item.company))
+    purchaseListItems = items.filter((item) => scope.includes(item.company) && !item.removedAt)
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     const form = document.querySelector("#purchase-list-form");
     form.hidden = !hasPermission("stock.move");
@@ -4692,7 +4714,8 @@ async function loadPurchaseList() {
     companySelect.innerHTML = scope.map((company) =>
       `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`).join("");
     companySelect.value = scope.includes(previousCompany) ? previousCompany : scope[0] || "";
-    message.textContent = "";
+    message.textContent = document.querySelector("#purchase-edit-cancel") ? ""
+      : "A interface está desatualizada. Recarregue a aplicação para editar ou excluir itens.";
     renderPurchaseList();
   } catch (error) {
     if (epoch !== stockEpoch || sequence !== purchaseListSequence) return;
@@ -4712,10 +4735,32 @@ function renderPurchaseList() {
   const items = purchaseListItems.filter((item) => (!company || item.company === company)
     && (!status || item.status === status) && item.name.toLocaleLowerCase("pt-BR").includes(search));
   document.querySelector("#purchase-list-items").innerHTML = items.map((item) =>
-    `<tr><td><strong>${escapeHtml(item.name)}</strong>${item.notes ? `<br><small>${escapeHtml(item.notes)}</small>` : ""}</td><td>${escapeHtml(companyLabels[item.company])}</td><td>${escapeHtml(stockQuantity(item.quantity))} ${escapeHtml(item.unit)}</td><td>${item.status === "pending" ? "Pendente" : "Comprado"}</td><td>${hasPermission("stock.move") ? `<button class="button button-secondary" type="button" data-purchase-status-id="${escapeHtml(item.id)}" ${purchaseListBusy ? "disabled" : ""}>${item.status === "pending" ? "Marcar comprado" : "Reabrir"}</button>` : "—"}</td></tr>`).join("");
+    `<tr><td><strong>${escapeHtml(item.name)}</strong><br><small>${escapeHtml(item.itemKind || "Tipo não definido")}${item.notes ? ` · ${escapeHtml(item.notes)}` : ""}</small></td><td>${escapeHtml(companyLabels[item.company])}</td><td>${escapeHtml(stockQuantity(item.receivedQuantity || 0))} / ${escapeHtml(stockQuantity(item.quantity))} ${escapeHtml(item.unit)}</td><td>${item.status === "pending" ? "Pendente" : "Comprado"}</td><td>${hasPermission("stock.move") ? `${item.status === "pending" || !item.receivedQuantity ? `<button class="button button-secondary" type="button" data-purchase-status-id="${escapeHtml(item.id)}" ${purchaseListBusy ? "disabled" : ""}>${item.status === "pending" ? "Receber" : "Reabrir compra antiga"}</button> ` : ""}${document.querySelector("#purchase-edit-cancel") ? `<button class="button button-secondary" type="button" data-purchase-edit-id="${escapeHtml(item.id)}" ${purchaseListBusy ? "disabled" : ""}>Editar</button> <button class="button button-secondary" type="button" data-purchase-remove-id="${escapeHtml(item.id)}" ${purchaseListBusy ? "disabled" : ""}>Excluir</button>` : ""}` : "—"}</td></tr>`).join("");
   document.querySelector("#purchase-list-summary").textContent = items.length
     ? `${items.length} item(ns) encontrado(s).` : "Nenhum item nesta lista.";
 }
+
+function resetPurchaseEdit() {
+  purchaseEditId = null;
+  purchaseEditRevision = null;
+  const form = document.querySelector("#purchase-list-form");
+  form.elements.company.disabled = false;
+  form.elements.itemKind.disabled = false;
+  form.elements.unit.disabled = false;
+  form.elements.quantity.min = "0.001";
+  form.querySelector('button[type="submit"]').textContent = "Adicionar à lista";
+  const cancel = document.querySelector("#purchase-edit-cancel");
+  const description = document.querySelector("#purchase-edit-description");
+  if (cancel) cancel.hidden = true;
+  if (description) description.hidden = true;
+}
+
+const purchaseEditCancel = document.querySelector("#purchase-edit-cancel");
+if (purchaseEditCancel) purchaseEditCancel.addEventListener("click", () => {
+  if (purchaseListBusy) return;
+  document.querySelector("#purchase-list-form").reset();
+  resetPurchaseEdit();
+});
 
 async function saveLegacyPurchaseItems(items) {
   if (!purchaseListSnapshot) throw new Error("Atualize a lista antes de salvar.");
@@ -4730,6 +4775,7 @@ document.querySelector("#purchase-list-form").addEventListener("submit", async (
   event.preventDefault();
   if (purchaseListBusy || !hasPermission("stock.view") || !hasPermission("stock.move")) return;
   const form = event.currentTarget;
+  if (purchaseReceiveAttempt) { announce("Conclua ou descarte a tentativa de recebimento antes de continuar."); return; }
   const company = form.elements.company.value;
   const name = form.elements.namedItem("name").value.trim();
   const unit = form.elements.unit.value.trim();
@@ -4741,18 +4787,51 @@ document.querySelector("#purchase-list-form").addEventListener("submit", async (
     return;
   }
   const epoch = stockEpoch;
-  const item = { id: isDemoEnvironment() ? `demo-purchase-${createRequestUuid()}` : createRequestUuid(),
-    company, name, quantity, unit, notes, status: "pending", createdAt: new Date().toISOString() };
+  const itemKind = form.elements.itemKind.value;
+  if (!["produto", "material", "ferramenta"].includes(itemKind)) { announce("Selecione o tipo do item."); return; }
+  const editing = purchaseEditId && purchaseListItems.find((entry) => entry.id === purchaseEditId);
+  if (purchaseEditId && !editing) { announce("Item indisponível. Atualize a lista."); return; }
+  if (editing && Math.round(quantity * 1000) < Math.round((editing.receivedQuantity || 0) * 1000)) {
+    announce("A quantidade não pode ser menor que a já recebida."); return;
+  }
+  const item = { id: editing ? editing.id : isDemoEnvironment() ? `demo-purchase-${createRequestUuid()}` : createRequestUuid(),
+    company, name, quantity, unit, notes, itemKind, receivedQuantity: 0, status: "pending", createdAt: new Date().toISOString() };
   purchaseListBusy = true;
   form.querySelector('button[type="submit"]').disabled = true;
   renderPurchaseList();
   try {
-    if (isCloudEnvironment()) {
+    if (editing && isCloudEnvironment()) {
+      const result = await supabaseClient.rpc("edit_purchase_list_item", { p_id: editing.id, p_revision: purchaseEditRevision,
+        p_company: company, p_name: name, p_kind: itemKind, p_quantity: quantity, p_unit: unit, p_notes: notes });
+      if (result.error) throw result.error;
+    } else if (editing && isDemoEnvironment()) {
+      if (typeof currentDataProvider().editPurchaseItem !== "function") throw new Error("A versão local do DEMO está desatualizada. Recarregue a aplicação.");
+      await runDemoProviderOperation(() => currentDataProvider().editPurchaseItem(
+        { ...item, revision: purchaseEditRevision, actorId: currentProfileUserId() }, { companyScope: stockScope() }));
+    } else if (editing) {
+      const all = readLocalRecords(PURCHASE_LIST_STORAGE_KEY, purchaseListSnapshot);
+      const existing = all.find((entry) => entry.id === editing.id && entry.company === editing.company && !entry.removedAt);
+      if (!existing || (existing.revision || 0) !== purchaseEditRevision) throw new Error("A compra foi alterada. Atualize a lista.");
+      const received = existing.receivedQuantity || 0;
+      if (Math.round(quantity * 1000) < Math.round(received * 1000)
+        || received && (company !== existing.company || itemKind !== existing.itemKind || unit !== existing.unit)) {
+        throw new Error("Confira a quantidade recebida, empresa, tipo e unidade.");
+      }
+      await saveLegacyPurchaseItems(all.map((entry) => entry.id === existing.id ? {
+        ...entry, company, name, quantity, unit, notes, itemKind, revision: (entry.revision || 0) + 1,
+        status: received ? quantity === received ? "purchased" : "pending" : entry.status,
+      } : entry));
+    } else if (isCloudEnvironment()) {
       const result = await supabaseClient.from("purchase_list_items").insert({
-        id: item.id, company, name, quantity, unit, notes,
+        id: item.id, company, name, quantity, unit, notes, item_kind: itemKind,
       });
       if (result.error) throw result.error;
     } else if (isDemoEnvironment()) {
+      if (typeof currentDataProvider().receivePurchaseItem !== "function"
+        || typeof currentDataProvider().editPurchaseItem !== "function"
+        || typeof currentDataProvider().removePurchaseItem !== "function") {
+        throw new Error("A versão local do DEMO está desatualizada. Recarregue a aplicação.");
+      }
       await runDemoProviderOperation(() => currentDataProvider().addPurchaseItem(
         { ...item, actorId: currentProfileUserId() }, { companyScope: stockScope() }));
     } else {
@@ -4761,7 +4840,10 @@ document.querySelector("#purchase-list-form").addEventListener("submit", async (
     }
     if (epoch !== stockEpoch) return;
     form.reset();
-    announce("Item adicionado à lista de compras.");
+    resetPurchaseEdit();
+    form.elements.company.value = company;
+    form.elements.itemKind.value = itemKind;
+    announce(editing ? "Item da lista atualizado; o estoque não foi alterado." : "Item adicionado à lista de compras.");
     await loadPurchaseList();
   } catch (error) {
     if (epoch !== stockEpoch) return;
@@ -4777,21 +4859,105 @@ document.querySelector("#purchase-list-form").addEventListener("submit", async (
 });
 
 document.querySelector("#purchase-list-items").addEventListener("click", async (event) => {
+  const editButton = event.target.closest("[data-purchase-edit-id]");
+  const removeButton = event.target.closest("[data-purchase-remove-id]");
+  if ((!editButton && !removeButton) || purchaseListBusy || !hasPermission("stock.view") || !hasPermission("stock.move")) return;
+  if (purchaseReceiveAttempt) { announce("Conclua ou descarte a tentativa de recebimento antes de continuar."); return; }
+  const id = editButton ? editButton.dataset.purchaseEditId : removeButton.dataset.purchaseRemoveId;
+  const item = purchaseListItems.find((entry) => entry.id === id && stockScope().includes(entry.company));
+  if (!item) { announce("Item indisponível. Atualize a lista."); return; }
+  if (editButton) {
+    const form = document.querySelector("#purchase-list-form");
+    resetPurchaseEdit();
+    purchaseEditId = item.id;
+    purchaseEditRevision = item.revision || 0;
+    form.elements.company.value = item.company;
+    form.elements.namedItem("name").value = item.name;
+    form.elements.itemKind.value = item.itemKind || "material";
+    form.elements.quantity.value = stockQuantityForInput(item.quantity);
+    form.elements.unit.value = item.unit;
+    form.elements.notes.value = item.notes || "";
+    const received = item.receivedQuantity || 0;
+    form.elements.company.disabled = Boolean(received);
+    form.elements.itemKind.disabled = Boolean(received);
+    form.elements.unit.disabled = Boolean(received);
+    form.elements.quantity.min = stockQuantityForInput(received || 0.001);
+    form.querySelector('button[type="submit"]').textContent = "Salvar alterações";
+    document.querySelector("#purchase-edit-cancel").hidden = false;
+    const description = document.querySelector("#purchase-edit-description");
+    description.textContent = received ? "A quantidade não pode ser menor que a já recebida; empresa, tipo e unidade não podem ser alterados." : "Editando item da lista de compras.";
+    description.hidden = false;
+    purchaseReceiveId = null;
+    document.querySelector("#purchase-receive-form").hidden = true;
+    form.scrollIntoView({ behavior: "smooth", block: "center" });
+    form.elements.namedItem("name").focus();
+    return;
+  }
+  if (!window.confirm("Excluir este item da lista? As entradas já registradas no estoque serão mantidas.")) return;
+  const epoch = stockEpoch;
+  purchaseListBusy = true;
+  renderPurchaseList();
+  try {
+    if (isCloudEnvironment()) {
+      const result = await supabaseClient.rpc("remove_purchase_list_item", { p_id: item.id, p_revision: item.revision || 0 });
+      if (result.error) throw result.error;
+    } else if (isDemoEnvironment()) {
+      if (typeof currentDataProvider().removePurchaseItem !== "function") throw new Error("A versão local do DEMO está desatualizada. Recarregue a aplicação.");
+      await runDemoProviderOperation(() => currentDataProvider().removePurchaseItem(
+        { id: item.id, revision: item.revision || 0, actorId: currentProfileUserId() }, { companyScope: stockScope() }));
+    } else {
+      const all = readLocalRecords(PURCHASE_LIST_STORAGE_KEY, purchaseListSnapshot);
+      const existing = all.find((entry) => entry.id === item.id && entry.company === item.company && !entry.removedAt);
+      if (!existing || (existing.revision || 0) !== (item.revision || 0)) throw new Error("A compra foi alterada. Atualize a lista.");
+      await saveLegacyPurchaseItems(all.map((entry) => entry.id === existing.id
+        ? { ...entry, removedAt: new Date().toISOString(), revision: (entry.revision || 0) + 1 } : entry));
+    }
+    if (epoch !== stockEpoch) return;
+    if (purchaseEditId === item.id) {
+      document.querySelector("#purchase-list-form").reset();
+      resetPurchaseEdit();
+    }
+    if (purchaseReceiveId === item.id) {
+      purchaseReceiveId = null;
+      document.querySelector("#purchase-receive-form").hidden = true;
+    }
+    announce("Item excluído da lista; o estoque não foi alterado.");
+    await loadPurchaseList();
+  } catch (error) {
+    if (epoch !== stockEpoch) return;
+    console.error("Não foi possível excluir o item de compra.", error);
+    document.querySelector("#purchase-list-message").textContent = `Não foi possível excluir: ${error.message || "erro desconhecido"}. Atualize a lista antes de tentar novamente.`;
+  } finally {
+    if (epoch === stockEpoch) { purchaseListBusy = false; renderPurchaseList(); }
+  }
+});
+
+document.querySelector("#purchase-list-items").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-purchase-status-id]");
   if (!button || purchaseListBusy || !hasPermission("stock.view") || !hasPermission("stock.move")) return;
   const item = purchaseListItems.find((entry) => entry.id === button.dataset.purchaseStatusId);
   if (!item || !stockScope().includes(item.company)) return;
-  const status = item.status === "pending" ? "purchased" : "pending";
+  if (item.status === "pending") {
+    if (purchaseReceiveAttempt) { announce("Conclua ou descarte a tentativa de recebimento antes de continuar."); return; }
+    purchaseReceiveId = item.id;
+    const form = document.querySelector("#purchase-receive-form");
+    form.reset();
+    form.hidden = false;
+    form.elements.quantity.value = stockQuantityForInput(item.quantity - (item.receivedQuantity || 0));
+    form.elements.quantity.max = stockQuantityForInput(item.quantity - (item.receivedQuantity || 0));
+    renderPurchaseReceiveOptions();
+    form.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  const status = "pending";
   const epoch = stockEpoch;
   purchaseListBusy = true;
   document.querySelector('#purchase-list-form button[type="submit"]').disabled = true;
   renderPurchaseList();
   try {
     if (isCloudEnvironment()) {
-      const result = await supabaseClient.from("purchase_list_items").update({ status })
-        .eq("id", item.id).eq("company", item.company).eq("status", item.status).select("id");
+      const result = await supabaseClient.rpc("reopen_legacy_purchase_item", { p_purchase_id: item.id });
       if (result.error) throw result.error;
-      if (result.data.length !== 1) throw new Error("A situação mudou ou o item não está mais acessível. Atualize a lista.");
     } else if (isDemoEnvironment()) {
       await runDemoProviderOperation(() => currentDataProvider().setPurchaseItemStatus(
         { id: item.id, status, expectedStatus: item.status, actorId: currentProfileUserId() },
@@ -4799,8 +4965,8 @@ document.querySelector("#purchase-list-items").addEventListener("click", async (
     } else {
       const all = readLocalRecords(PURCHASE_LIST_STORAGE_KEY, purchaseListSnapshot);
       const existing = all.find((entry) => entry.id === item.id && entry.company === item.company);
-      if (!existing || existing.status !== item.status) throw new Error("A situação mudou. Atualize a lista.");
-      await saveLegacyPurchaseItems(all.map((entry) => entry.id === item.id ? { ...entry, status } : entry));
+      if (!existing || existing.removedAt || existing.status !== item.status || existing.receivedQuantity) throw new Error("A situação mudou. Atualize a lista.");
+      await saveLegacyPurchaseItems(all.map((entry) => entry.id === item.id ? { ...entry, status, revision: (entry.revision || 0) + 1 } : entry));
     }
     if (epoch !== stockEpoch) return;
     announce(status === "purchased" ? "Item marcado como comprado; o estoque não foi alterado." : "Item reaberto na lista.");
@@ -4819,6 +4985,138 @@ document.querySelector("#purchase-list-items").addEventListener("click", async (
 });
 document.querySelector("#purchase-status-filter").addEventListener("change", renderPurchaseList);
 
+function stockQuantityForInput(quantity) {
+  return String(Math.round(quantity * 1000) / 1000);
+}
+
+function renderPurchaseReceiveOptions() {
+  const purchase = purchaseListItems.find((item) => item.id === purchaseReceiveId);
+  if (!purchase) return;
+  const form = document.querySelector("#purchase-receive-form");
+  document.querySelector("#purchase-receive-description").textContent =
+    `${purchase.name} · ${companyLabels[purchase.company]} · pendente: ${stockQuantity(purchase.quantity - (purchase.receivedQuantity || 0))} ${purchase.unit}`;
+  const options = stockBalances.filter((item) => item.company === purchase.company && item.isActive
+    && item.unit === purchase.unit && (!purchase.itemKind || item.itemKind === purchase.itemKind)
+    && (!purchase.catalogItemId || item.catalogItemId === purchase.catalogItemId));
+  const selected = form.elements.catalogItemId.value;
+  form.elements.catalogItemId.innerHTML = '<option value="">Selecione o item cadastrado</option>' + options.map((item) =>
+    `<option value="${escapeHtml(item.catalogItemId)}">${escapeHtml(item.name)} · ${escapeHtml(item.itemKind)} · ${escapeHtml(item.unit)}</option>`).join("");
+  form.elements.catalogItemId.value = options.some((item) => item.catalogItemId === selected) ? selected : "";
+  document.querySelector("#purchase-create-catalog").hidden = !hasPermission("catalog.create") || Boolean(purchase.catalogItemId);
+}
+
+document.querySelector("#purchase-create-catalog").addEventListener("click", () => {
+  const purchase = purchaseListItems.find((item) => item.id === purchaseReceiveId);
+  if (!purchase || !hasPermission("catalog.create") || purchaseReceiveAttempt) return;
+  openEntityModal(elements.catalogModal, elements.catalogForm, "item", null, "item");
+  elements.catalogForm.elements.name.value = purchase.name.slice(0, 90);
+  elements.catalogForm.elements.company.value = purchase.company;
+  elements.catalogForm.elements.kind.value = purchase.itemKind || "material";
+  elements.catalogForm.elements.unit.value = purchase.unit;
+  elements.catalogForm.elements.tracksStock.value = "true";
+  syncCatalogStockField(elements.catalogForm);
+});
+
+document.querySelector("#purchase-receive-cancel").addEventListener("click", () => {
+  if (purchaseListBusy) return;
+  if (purchaseReceiveAttempt && !window.confirm("A operação pode ter sido registrada. Confira o histórico antes de repetir. Descartar a tentativa?")) return;
+  purchaseReceiveId = null;
+  purchaseReceiveAttempt = null;
+  document.querySelector("#purchase-receive-form").hidden = true;
+  document.querySelector("#purchase-receive-fields").disabled = false;
+  document.querySelector("#purchase-receive-message").textContent = "";
+});
+
+document.querySelector("#purchase-receive-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (purchaseListBusy || !hasPermission("stock.view") || !hasPermission("stock.move")) return;
+  const form = event.currentTarget;
+  const purchase = purchaseListItems.find((item) => item.id === purchaseReceiveId);
+  if (!purchase || !stockScope().includes(purchase.company)) { announce("Compra indisponível."); return; }
+  if (!purchaseReceiveAttempt) {
+    const quantity = Number(form.elements.quantity.value);
+    const catalogItemId = form.elements.catalogItemId.value;
+    if (!isValidItemQuantity(quantity) || Math.round(quantity * 1000) > Math.round((purchase.quantity - (purchase.receivedQuantity || 0)) * 1000)
+      || !stockBalances.some((item) => item.catalogItemId === catalogItemId && item.company === purchase.company
+        && item.isActive && item.unit === purchase.unit && (!purchase.itemKind || item.itemKind === purchase.itemKind)
+        && (!purchase.catalogItemId || purchase.catalogItemId === item.catalogItemId))) {
+      announce("Confira o item do estoque e a quantidade pendente.");
+      return;
+    }
+    purchaseReceiveAttempt = { requestId: isDemoEnvironment() ? `demo-stock-${createRequestUuid()}` : createRequestUuid(),
+      purchaseId: purchase.id, catalogItemId, quantity, actorId: currentProfileUserId() };
+  }
+  const attempt = purchaseReceiveAttempt;
+  const epoch = stockEpoch;
+  purchaseListBusy = true;
+  document.querySelector("#purchase-receive-fields").disabled = true;
+  form.querySelector('button[type="submit"]').disabled = true;
+  renderPurchaseList();
+  try {
+    if (isCloudEnvironment()) {
+      const result = await supabaseClient.rpc("receive_purchase_item", { p_request_id: attempt.requestId,
+        p_purchase_id: attempt.purchaseId, p_catalog_item_id: attempt.catalogItemId, p_quantity: attempt.quantity });
+      if (result.error) throw result.error;
+    } else if (isDemoEnvironment()) {
+      await runDemoProviderOperation(() => currentDataProvider().receivePurchaseItem(attempt, { companyScope: stockScope() }));
+    } else {
+      if (!purchaseListSnapshot) throw new Error("Atualize a lista antes de salvar.");
+      const purchases = readLocalRecords(PURCHASE_LIST_STORAGE_KEY, purchaseListSnapshot);
+      const current = purchases.find((entry) => entry.id === attempt.purchaseId && entry.company === purchase.company);
+      if (!current) throw new Error("Compra alterada. Atualize a lista.");
+      const movements = readLocalRecords(STOCK_MOVEMENTS_STORAGE_KEY, purchaseListSnapshot);
+      const existing = movements.find((entry) => entry.id === attempt.requestId);
+      if (existing) {
+        if (existing.purchaseItemId !== current.id || existing.catalogItemId !== attempt.catalogItemId
+          || existing.company !== current.company || existing.kind !== "entrada" || existing.quantity !== attempt.quantity) {
+          throw new Error("Identificador de recebimento já utilizado.");
+        }
+        if (legacySnapshot) {
+          legacySnapshot.set(PURCHASE_LIST_STORAGE_KEY, purchaseListSnapshot.get(PURCHASE_LIST_STORAGE_KEY));
+          legacySnapshot.set(STOCK_MOVEMENTS_STORAGE_KEY, purchaseListSnapshot.get(STOCK_MOVEMENTS_STORAGE_KEY));
+        }
+      } else {
+        if (current.removedAt || current.status !== "pending" || current.catalogItemId && current.catalogItemId !== attempt.catalogItemId
+          || Math.round(attempt.quantity * 1000) > Math.round((current.quantity - (current.receivedQuantity || 0)) * 1000)) throw new Error("Compra alterada. Atualize a lista.");
+        const catalog = readLocalRecords(CATALOG_STORAGE_KEY, purchaseListSnapshot);
+        const target = catalog.find((entry) => entry.id === attempt.catalogItemId && entry.company === current.company);
+        if (!target || target.unit !== current.unit || current.itemKind && target.kind !== current.itemKind) throw new Error("Item incompatível com a compra.");
+        const prepared = window.AceguaLegacyStock.prepare({ id: attempt.requestId, catalogItemId: target.id,
+          company: current.company, kind: "entrada", quantity: attempt.quantity, reason: `Recebimento de compra ${current.id}` }, movements, catalog);
+        prepared.movement.purchaseItemId = current.id;
+        const received = (Math.round((current.receivedQuantity || 0) * 1000) + Math.round(attempt.quantity * 1000)) / 1000;
+        const updated = purchases.map((entry) => entry.id === current.id ? { ...entry, receivedQuantity: received,
+          status: received === current.quantity ? "purchased" : "pending", itemKind: target.kind, catalogItemId: target.id,
+          revision: (entry.revision || 0) + 1 } : entry);
+        const written = await getLegacyStorage().write({ [PURCHASE_LIST_STORAGE_KEY]: updated,
+          [STOCK_MOVEMENTS_STORAGE_KEY]: prepared.movements }, purchaseListSnapshot);
+        written.forEach((value, key) => {
+          if (legacySnapshot && legacySnapshot.get(key) === purchaseListSnapshot.get(key)) legacySnapshot.set(key, value);
+        });
+      }
+    }
+    if (epoch !== stockEpoch) return;
+    purchaseReceiveAttempt = null;
+    purchaseReceiveId = null;
+    form.hidden = true;
+    document.querySelector("#purchase-receive-fields").disabled = false;
+    document.querySelector("#purchase-receive-message").textContent = "";
+    announce("Recebimento registrado no estoque.");
+    await Promise.all([loadPurchaseList(), loadStockWorkspace()]);
+  } catch (error) {
+    if (epoch !== stockEpoch) return;
+    console.error("Não foi possível confirmar o recebimento.", error);
+    document.querySelector("#purchase-receive-message").textContent =
+      `Não foi possível confirmar: ${error.message || "erro desconhecido"}. Tente novamente com os mesmos dados ou confira o histórico antes de descartar.`;
+  } finally {
+    if (epoch === stockEpoch) {
+      purchaseListBusy = false;
+      form.querySelector('button[type="submit"]').disabled = false;
+      renderPurchaseList();
+    }
+  }
+});
+
 async function loadStockWorkspace() {
   if (!hasPermission("stock.view")) return;
   const epoch = stockEpoch;
@@ -4834,7 +5132,7 @@ async function loadStockWorkspace() {
       if (result.error) throw result.error;
       balances = result.data.map((item) => ({
         catalogItemId: item.catalog_item_id, company: item.company, name: item.name,
-        unit: item.unit, isActive: item.is_active, quantity: Number(item.quantity),
+        unit: item.unit, isActive: item.is_active, quantity: Number(item.quantity), itemKind: item.item_kind,
       }));
       movements = [];
       for (let offset = 0; ; offset += 500) {
@@ -4852,6 +5150,10 @@ async function loadStockWorkspace() {
       }
     } else if (isDemoEnvironment()) {
       const provider = currentDataProvider();
+      if (typeof provider.receivePurchaseItem !== "function" || typeof provider.editPurchaseItem !== "function"
+        || typeof provider.removePurchaseItem !== "function") {
+        throw new Error("A versão local do DEMO está desatualizada. Recarregue a aplicação.");
+      }
       balances = await runDemoProviderOperation(() => provider.listStockBalances({
         actorId: currentProfileUserId(), companyScope: scope,
       }));
@@ -4871,6 +5173,7 @@ async function loadStockWorkspace() {
     companyFilter.value = scope.includes(selected) ? selected : "";
     message.textContent = "";
     renderStockWorkspace();
+    renderPurchaseReceiveOptions();
   } catch (error) {
     if (epoch !== stockEpoch || sequence !== stockLoadSequence) return;
     console.error("Não foi possível carregar o estoque.", error);
@@ -4888,7 +5191,8 @@ function stockQuantity(value) {
 function renderStockWorkspace() {
   const company = document.querySelector("#stock-company-filter").value;
   const search = document.querySelector("#stock-search").value.trim().toLocaleLowerCase("pt-BR");
-  const items = stockBalances.filter((item) => (!company || item.company === company)
+  const stockTabMatches = (item) => activeStockTab === "tools" ? item.itemKind === "ferramenta" : item.itemKind !== "ferramenta";
+  const items = stockBalances.filter((item) => stockTabMatches(item) && (!company || item.company === company)
     && item.name.toLocaleLowerCase("pt-BR").includes(search));
   const itemById = new Map(stockBalances.map((item) => [item.catalogItemId, item]));
   document.querySelector("#stock-balances").innerHTML = items.map((item) =>
@@ -4900,7 +5204,7 @@ function renderStockWorkspace() {
   const select = document.querySelector('#stock-movement-form [name="item"]');
   if (!stockAttempt) {
     const selected = select.value;
-    const options = stockBalances.filter((item) => item.isActive && (!company || item.company === company));
+    const options = stockBalances.filter((item) => stockTabMatches(item) && item.isActive && (!company || item.company === company));
     select.innerHTML = '<option value="">Selecione um item</option>' + options.map((item) =>
       `<option value="${escapeHtml(item.catalogItemId)}">${escapeHtml(item.name)} · ${escapeHtml(companyLabels[item.company])} · ${escapeHtml(stockQuantity(item.quantity))} ${escapeHtml(item.unit)}</option>`).join("");
     select.value = options.some((item) => item.catalogItemId === selected) ? selected : "";
@@ -4912,7 +5216,7 @@ function renderStockWorkspace() {
     const item = itemById.get(entry.catalogItemId);
     const date = new Date(entry.createdAt);
     const day = Number.isFinite(date.getTime()) ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` : "";
-    return (!company || entry.company === company) && (!kind || entry.kind === kind)
+    return item && stockTabMatches(item) && (!company || entry.company === company) && (!kind || entry.kind === kind)
       && (!from || day >= from) && (!to || day <= to)
       && (!search || item && item.name.toLocaleLowerCase("pt-BR").includes(search));
   });
@@ -4929,6 +5233,15 @@ document.querySelector("#stock-refresh").addEventListener("click", () => {
   loadStockWorkspace();
   loadPurchaseList();
 });
+document.querySelectorAll("[data-stock-tab]").forEach((button) => button.addEventListener("click", () => {
+  activeStockTab = button.dataset.stockTab;
+  document.querySelectorAll("[data-stock-tab]").forEach((tab) => {
+    const selected = tab === button;
+    tab.classList.toggle("is-selected", selected);
+    tab.setAttribute("aria-pressed", String(selected));
+  });
+  renderStockWorkspace();
+}));
 ["#stock-company-filter", "#stock-search", "#stock-kind-filter", "#stock-from-filter", "#stock-to-filter"]
   .forEach((selector) => document.querySelector(selector).addEventListener("input", renderStockWorkspace));
 document.querySelector("#stock-discard-attempt").addEventListener("click", () => {
@@ -11237,7 +11550,7 @@ elements.catalogForm.addEventListener("submit", async (event) => {
       image: selectedCatalogImage,
     };
     if (!item.name || !item.category || !item.unit || item.unit.length > 30 || !isCompany(item.company)
-      || !hasCompanyAccess(item.company) || !["servico", "produto", "material"].includes(item.kind)
+      || !hasCompanyAccess(item.company) || !["servico", "produto", "material", "ferramenta"].includes(item.kind)
       || !Number.isFinite(item.costPrice) || item.costPrice < 0
       || !Number.isFinite(item.price) || item.price < 0 || item.reference.length > 80) {
       announce("Confira o nome, tipo, empresa, unidade, custo e preço do item.");
@@ -11256,6 +11569,7 @@ elements.catalogForm.addEventListener("submit", async (event) => {
     closeEntityModal(elements.catalogModal, elements.catalogForm);
     revealCatalogItem(item);
     renderCatalog();
+    if (purchaseReceiveId) await Promise.all([loadPurchaseList(), loadStockWorkspace()]);
     announce(existingId ? "Item do catálogo atualizado." : "Item adicionado ao catálogo.");
   } finally {
     catalogSaveInProgress = false;
