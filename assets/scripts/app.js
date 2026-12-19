@@ -863,6 +863,7 @@ function orderToCloud(order) {
     source_quote_id: order.sourceQuoteId || null,
     service: order.service,
     date: order.date,
+    scheduled_time: normalizeScheduledTime(order.scheduledTime),
     value: order.value,
     status: order.status,
     company: normalizeCompany(order.company),
@@ -894,6 +895,7 @@ function orderFromCloud(record) {
     sourceQuoteId: record.source_quote_id || null,
     service: record.service,
     date: record.date,
+    scheduledTime: normalizeScheduledTime(record.scheduled_time),
     value: Number(record.value),
     status: record.status,
     company: normalizeCompany(record.company),
@@ -1388,14 +1390,51 @@ async function saveLegacyOrders() {
   return true;
 }
 
+// A coluna scheduled_time é criada pela migration
+// 20261219210000_add_service_order_scheduled_time.sql. Se o frontend for
+// publicado antes de ela ser aplicada, o PostgREST/PostgreSQL recusa a
+// gravação por coluna inexistente (PGRST204/42703); nesse caso específico,
+// repetimos a gravação sem o horário para não bloquear o atendimento e
+// avisamos que o horário não foi gravado. Qualquer outro erro continua
+// sendo propagado normalmente.
+function isMissingScheduledTimeColumnError(error) {
+  if (!error || !["PGRST204", "42703"].includes(error.code)) return false;
+  return String(error.message || error.details || "").includes("scheduled_time");
+}
+
+function withoutScheduledTime(record) {
+  const copy = { ...record };
+  delete copy.scheduled_time;
+  return copy;
+}
+
 async function saveCloudOrders(order, isNew = false) {
   if (!isCloudEnvironment()) throw new Error("Uma gravação Supabase foi bloqueada fora do ambiente cloud.");
-  const request = isNew
-    ? supabaseClient.from("service_orders").insert(orderToCloud(order))
-    : supabaseClient.from("service_orders").update(orderToCloud(order)).eq("id", order.id);
-  const { error } = await request;
+  const payload = orderToCloud(order);
+  const write = (data) => (isNew
+    ? supabaseClient.from("service_orders").insert(data)
+    : supabaseClient.from("service_orders").update(data).eq("id", order.id));
+  let { error } = await write(payload);
+  if (error && isMissingScheduledTimeColumnError(error)) {
+    ({ error } = await write(withoutScheduledTime(payload)));
+    if (!error) {
+      console.warn("A coluna scheduled_time ainda não existe no banco; a ordem foi salva sem o horário. Aplique a migration 20261219210000_add_service_order_scheduled_time.sql e salve a ordem novamente.");
+      announce("Ordem salva, mas o horário não foi gravado: a migration do horário ainda não foi aplicada no banco de dados.");
+    }
+  }
   if (error) throw error;
   return true;
+}
+
+async function insertCloudOrders(records) {
+  let { error } = await supabaseClient.from("service_orders").insert(records);
+  if (error && isMissingScheduledTimeColumnError(error)) {
+    ({ error } = await supabaseClient.from("service_orders").insert(records.map(withoutScheduledTime)));
+    if (!error) {
+      console.warn("A coluna scheduled_time ainda não existe no banco; as ordens foram importadas sem os horários. Aplique a migration 20261219210000_add_service_order_scheduled_time.sql.");
+    }
+  }
+  if (error) throw error;
 }
 
 async function saveOrders(order, isNew = false) {
@@ -1644,6 +1683,7 @@ function normalizeServiceOrder(order) {
     ...order,
     clientId: order.clientId || null,
     sourceQuoteId: order.sourceQuoteId || null,
+    scheduledTime: normalizeScheduledTime(order.scheduledTime),
     serviceAddress: order.serviceAddress || "",
     assignedTechnician: order.assignedTechnician || "",
     serviceOrderItems: Array.isArray(order.serviceOrderItems) ? order.serviceOrderItems : [],
@@ -1684,6 +1724,32 @@ function canConvertQuote(order) {
 function formatDate(value) {
   const date = new Date(`${value}T12:00:00`);
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(date).replace(".", "");
+}
+
+// Horário opcional do atendimento ("HH:MM"). Aceita também o formato com
+// segundos retornado pelo tipo time do PostgreSQL ("HH:MM:SS"). Qualquer
+// valor inválido ou vazio vira null (sem horário definido).
+function normalizeScheduledTime(value) {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/.exec(String(value || "").trim());
+  return match ? `${match[1]}:${match[2]}` : null;
+}
+
+function formatOrderDateTime(order) {
+  const time = normalizeScheduledTime(order && order.scheduledTime);
+  return time ? `${formatDate(order.date)} · ${time}` : formatDate(order.date);
+}
+
+// Ordena por data e, no mesmo dia, por horário; ordens sem horário ficam
+// depois das com horário. O id desempata para a ordem ser estável.
+function compareOrdersBySchedule(first, second) {
+  const byDate = String(first.date).localeCompare(String(second.date));
+  if (byDate) return byDate;
+  const firstTime = normalizeScheduledTime(first.scheduledTime);
+  const secondTime = normalizeScheduledTime(second.scheduledTime);
+  if (firstTime && secondTime) return firstTime.localeCompare(secondTime);
+  if (firstTime) return -1;
+  if (secondTime) return 1;
+  return String(first.id).localeCompare(String(second.id));
 }
 
 function todayDateValue() {
@@ -1849,6 +1915,17 @@ function getVisibleOrders() {
         : order.status === activeFilter && !isQuoteRecord(order);
     const searchable = `${order.id} ${order.client} ${order.service} ${companyLabel(order.company)}`.toLocaleLowerCase("pt-BR");
     return matchesFilter && searchable.includes(query);
+  }).sort((first, second) => {
+    // Listagem da mais recente para a mais antiga; no mesmo dia, horário
+    // crescente com ordens sem horário por último.
+    const byDate = String(second.date).localeCompare(String(first.date));
+    if (byDate) return byDate;
+    const firstTime = normalizeScheduledTime(first.scheduledTime);
+    const secondTime = normalizeScheduledTime(second.scheduledTime);
+    if (firstTime && secondTime) return firstTime.localeCompare(secondTime);
+    if (firstTime) return -1;
+    if (secondTime) return 1;
+    return String(first.id).localeCompare(String(second.id));
   });
 }
 
@@ -1894,7 +1971,7 @@ function renderOrders() {
     const statusLabel = isApprovedQuote(order) ? "Orçamento aprovado" : statusLabels[order.status] || "Indefinido";
     return `<tr>
       <td data-label="Cliente e serviço"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(order.client))}</span><span class="client-info"><strong>${clientProfileLinkMarkup(order.clientId, order.client)}</strong><small>${escapeHtml(order.service)}</small><small class="order-company-label">${escapeHtml(companyLabel(order.company))}</small></span></div></td>
-      <td class="order-date" data-label="Data">${escapeHtml(formatDate(order.date))}</td>
+      <td class="order-date" data-label="Data">${escapeHtml(formatOrderDateTime(order))}</td>
       <td class="order-value" data-label="Valor">${escapeHtml(formatCurrency(order.value))}</td>
       <td data-label="Status"><span class="status-pill ${statusClasses[order.status] || ""}">${escapeHtml(statusLabel)}</span>${orderPaymentStatusMarkup(order)}</td>
       <td data-label="Ação"><div class="order-row-actions">${actions}</div></td>
@@ -1958,7 +2035,7 @@ function renderSchedule() {
   const today = todayDateValue();
   const activeOrders = orders
     .filter(isPendingAppointment)
-    .sort((first, second) => first.date.localeCompare(second.date));
+    .sort(compareOrdersBySchedule);
   const overdue = activeOrders.filter(isOverdueAppointment);
   const todayOrders = activeOrders.filter((order) => order.date === today);
   const upcoming = activeOrders.filter((order) => order.date > today);
@@ -1981,9 +2058,10 @@ function renderSchedule() {
     const isToday = order.date === today;
     const dayLabel = isOverdue ? "Atrasada" : isToday ? "Hoje" : offset === 1 ? "Amanhã" : new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(date).replace(".", "");
     const priorityLabel = isOverdue ? "Atrasada" : isToday ? "Hoje" : "";
+    const scheduledTime = normalizeScheduledTime(order.scheduledTime);
     return `<article class="schedule-item${isOverdue ? " is-overdue" : isToday ? " is-today" : ""}">
       <span class="schedule-date${isOverdue ? " is-overdue" : isToday ? " is-today" : ""}"><strong>${date.getDate().toString().padStart(2, "0")}</strong><small>${escapeHtml(dayLabel)}</small></span>
-      <span class="schedule-copy">${priorityLabel ? `<span class="schedule-priority${isOverdue ? " is-overdue" : " is-today"}">${escapeHtml(priorityLabel)}</span>` : ""}<strong>${escapeHtml(order.service)}</strong><span>${clientProfileLinkMarkup(order.clientId, order.client)} · ${escapeHtml(order.id)}</span></span>
+      <span class="schedule-copy">${priorityLabel ? `<span class="schedule-priority${isOverdue ? " is-overdue" : " is-today"}">${escapeHtml(priorityLabel)}</span>` : ""}<strong>${escapeHtml(order.service)}</strong><span>${clientProfileLinkMarkup(order.clientId, order.client)} · ${escapeHtml(order.id)}${scheduledTime ? ` · ${escapeHtml(scheduledTime)}` : ""}</span></span>
     </article>`;
   }).join("");
 }
@@ -2356,7 +2434,7 @@ function renderAgenda() {
     dateOrders.push(order);
     eventsByDate.set(order.date, dateOrders);
   });
-  eventsByDate.forEach((dateOrders) => dateOrders.sort((first, second) => first.id.localeCompare(second.id)));
+  eventsByDate.forEach((dateOrders) => dateOrders.sort(compareOrdersBySchedule));
 
   elements.agendaMonthLabel.textContent = formatAgendaDate(firstDate, { month: "long", year: "numeric" });
   elements.agendaMonthCount.textContent = `${appointments.filter((order) => order.date >= firstDate && order.date <= lastDate).length} atendimentos`;
@@ -2376,10 +2454,11 @@ function renderAgenda() {
     ].filter(Boolean).join(" ");
     const visibleOrders = dayOrders.slice(0, 3).map((order) => {
       const status = statusClasses[order.status] ? order.status : "agendada";
-      const label = `${order.service} · ${order.client} · ${statusLabels[order.status] || "Agendada"}`;
+      const scheduledTime = normalizeScheduledTime(order.scheduledTime);
+      const label = `${scheduledTime ? `${scheduledTime} · ` : ""}${order.service} · ${order.client} · ${statusLabels[order.status] || "Agendada"}`;
       return `<div class="agenda-event-row">
         <button class="agenda-event agenda-event-${status}" type="button" data-agenda-order="${escapeHtml(order.id)}" aria-label="${escapeHtml(label)}">
-          <i class="agenda-event-dot" aria-hidden="true"></i><span class="agenda-event-label">${escapeHtml(order.service)}</span>
+          <i class="agenda-event-dot" aria-hidden="true"></i><span class="agenda-event-label">${scheduledTime ? `${escapeHtml(scheduledTime)} · ` : ""}${escapeHtml(order.service)}</span>
         </button>
         ${clientProfileLinkMarkup(order.clientId, order.client, { label: "↗", className: "agenda-event-profile-link", accessibleName: `Abrir ficha central de ${order.client}`, compact: true })}
       </div>`;
@@ -2408,13 +2487,14 @@ function renderAgenda() {
   elements.agendaDayList.innerHTML = selectedOrders.length
     ? selectedOrders.map((order) => {
       const status = statusClasses[order.status] ? order.status : "agendada";
+      const scheduledTime = normalizeScheduledTime(order.scheduledTime);
       return `<div class="agenda-appointment-row">
         <button class="agenda-appointment status-${status}" type="button" data-agenda-order="${escapeHtml(order.id)}">
           <span class="agenda-appointment-status status-${status}">${escapeHtml(statusLabels[order.status] || "Agendada")}</span>
           <strong>${escapeHtml(order.service)}</strong>
           <span>${escapeHtml(order.client)}</span>
           <small>Ordem ${escapeHtml(order.id)}</small>
-          ${agendaTodayOnly ? "<small>Horário não informado</small>" : ""}
+          <small>${scheduledTime ? escapeHtml(scheduledTime) : "Horário não informado"}</small>
         </button>
         ${clientProfileLinkMarkup(order.clientId, order.client, { label: "↗", className: "agenda-appointment-profile-link", accessibleName: `Abrir ficha central de ${order.client}`, compact: true })}
       </div>`;
@@ -2444,6 +2524,7 @@ function openOrderDetails(order) {
   form.elements.serviceAddress.value = order.serviceAddress || "";
   form.elements.assignedTechnician.value = order.assignedTechnician || "";
   form.elements.date.value = order.date;
+  form.elements.scheduledTime.value = normalizeScheduledTime(order.scheduledTime) || "";
   form.elements.value.value = order.value;
   form.elements.company.value = normalizeCompany(order.company);
   renderCatalogOptions(form.elements.company.value);
@@ -2464,7 +2545,7 @@ function openOrderDetails(order) {
   const isHistoricalQuote = Boolean(generatedOrderForQuote(order.id));
   const canEdit = hasPermission("orders.edit") && !isHistoricalQuote;
   const canComplete = hasPermission("orders.complete") && !isQuoteRecord(order);
-  ["client", "clientSelector", "service", "serviceAddress", "assignedTechnician", "date", "value", "company", "status", "arrivalNotes"].forEach((field) => {
+  ["client", "clientSelector", "service", "serviceAddress", "assignedTechnician", "date", "scheduledTime", "value", "company", "status", "arrivalNotes"].forEach((field) => {
     form.elements[field].disabled = !canEdit;
   });
   form.elements.status.querySelector('option[value="concluida"]').hidden = !canComplete;
@@ -3107,6 +3188,9 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
     serviceAddress: hasPermission("orders.edit") ? String(formData.get("serviceAddress") || "").trim() : currentOrder.serviceAddress || "",
     assignedTechnician: hasPermission("orders.edit") ? String(formData.get("assignedTechnician") || "").trim() : currentOrder.assignedTechnician || "",
     date: hasPermission("orders.edit") ? String(formData.get("date")) : currentOrder.date,
+    scheduledTime: hasPermission("orders.edit")
+      ? normalizeScheduledTime(formData.get("scheduledTime"))
+      : normalizeScheduledTime(currentOrder.scheduledTime),
     value: hasPermission("orders.edit") ? Number(formData.get("value")) : currentOrder.value,
     company: hasPermission("orders.edit") ? normalizeCompany(formData.get("company")) : normalizeCompany(currentOrder.company),
     status,
@@ -3615,7 +3699,7 @@ function renderClientProfile(clientId) {
       : "";
     return `<li class="client-profile-record">
       <button class="client-profile-record-main" type="button" data-client-open-quote="${escapeHtml(order.id)}" aria-label="Abrir orçamento ${escapeHtml(order.id)}">
-        <span><strong>${escapeHtml(order.service || "Orçamento")}</strong><small>${escapeHtml(order.id)} · ${escapeHtml(formatDate(order.date))}${isApprovedQuote(order) ? " · Aprovado" : ""}</small></span>
+        <span><strong>${escapeHtml(order.service || "Orçamento")}</strong><small>${escapeHtml(order.id)} · ${escapeHtml(formatOrderDateTime(order))}${isApprovedQuote(order) ? " · Aprovado" : ""}</small></span>
         <strong>${formatCurrency(Number(order.value) || 0)}</strong>
       </button>
       ${editAction ? `<div class="module-row-actions">${editAction}</div>` : ""}
@@ -3623,7 +3707,7 @@ function renderClientProfile(clientId) {
   }).join("");
   elements.clientProfileOrdersList.innerHTML = serviceOrders.map((order) => `<li class="client-profile-record">
     <button class="client-profile-record-main" type="button" data-client-open-order="${escapeHtml(order.id)}" aria-label="Abrir ordem de serviço ${escapeHtml(order.id)}">
-      <span><strong>${escapeHtml(order.service || "Ordem de serviço")}</strong><small>${escapeHtml(order.id)} · ${escapeHtml(formatDate(order.date))} · ${escapeHtml(statusLabels[order.status] || "Atendimento")}</small></span>
+      <span><strong>${escapeHtml(order.service || "Ordem de serviço")}</strong><small>${escapeHtml(order.id)} · ${escapeHtml(formatOrderDateTime(order))} · ${escapeHtml(statusLabels[order.status] || "Atendimento")}</small></span>
       <strong>${formatCurrency(Number(order.value) || 0)}</strong>
     </button>
   </li>`).join("");
@@ -9105,6 +9189,7 @@ function openModal(client = null, quote = null) {
     }
     form.elements.service.value = quote.service;
     form.elements.date.value = quote.date;
+    form.elements.scheduledTime.value = normalizeScheduledTime(quote.scheduledTime) || "";
     form.elements.value.value = Number(quote.value).toFixed(2);
     form.elements.company.value = normalizeCompany(quote.company);
     form.elements.status.value = "agendada";
@@ -9529,6 +9614,7 @@ elements.form.addEventListener("submit", async (event) => {
     serviceAddress: String(formData.get("serviceAddress") || "").trim(),
     assignedTechnician: String(formData.get("assignedTechnician") || "").trim(),
     date,
+    scheduledTime: normalizeScheduledTime(formData.get("scheduledTime")),
     value: sourceQuote ? Number(sourceQuote.value) : Number(formData.get("value")),
     company,
     status: sourceQuote ? "agendada" : String(formData.get("status")),
@@ -10430,12 +10516,10 @@ async function importRecordsToCloud(importedData) {
   }
   if (importedOrders.length) {
     if (originalOrders.length) {
-      const { error } = await supabaseClient.from("service_orders").insert(originalOrders.map(orderToCloud));
-      if (error) throw error;
+      await insertCloudOrders(originalOrders.map(orderToCloud));
     }
     if (convertedOrders.length) {
-      const { error } = await supabaseClient.from("service_orders").insert(convertedOrders.map(orderToCloud));
-      if (error) throw error;
+      await insertCloudOrders(convertedOrders.map(orderToCloud));
     }
   }
   for (const snapshot of preparedImportedOrderItems) {

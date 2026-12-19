@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.6.11</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.7.0</div>
         </div>
       </aside>
 
@@ -1045,6 +1045,7 @@
             <label class="form-field form-full">Endereço de atendimento<input name="serviceAddress" type="text" placeholder="Rua, número, bairro e cidade" maxlength="150" /></label>
             <label class="form-field form-full">Técnico responsável<input name="assignedTechnician" type="text" maxlength="120" /></label>
             <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
+            <label class="form-field">Horário do atendimento (opcional)<input name="scheduledTime" type="time" /></label>
             <label class="form-field">Valor estimado<input name="value" type="number" min="0" step="0.01" placeholder="0,00" required /></label>
             <label class="form-field form-full">Empresa responsável<select name="company" required><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security" selected>Acegua Security</option></select></label>
             <label class="form-field form-full">Status inicial
@@ -1117,6 +1118,7 @@
           <div class="form-grid">
             <div class="order-form-section-heading"><h3>Dados do pedido</h3></div>
             <label class="form-field">Data do atendimento<input name="date" type="date" required /></label>
+            <label class="form-field">Horário do atendimento (opcional)<input name="scheduledTime" type="time" /></label>
             <label class="form-field form-full" data-client-link-field hidden>Vincular cliente cadastrado<select name="clientSelector" data-client-selector><option value="">Não vincular um cadastro</option></select></label>
             <input name="clientId" type="hidden" />
             <label class="form-field form-full">Cliente<input name="client" type="text" required maxlength="90" /></label>

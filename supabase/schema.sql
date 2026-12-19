@@ -91,6 +91,7 @@ create table if not exists public.service_orders (
   client_id text references public.clients (id) on delete set null,
   service text not null,
   date date not null,
+  scheduled_time time,
   value numeric(12, 2) not null default 0 check (value >= 0),
   status text not null check (status in ('agendada', 'andamento', 'orcamento', 'concluida')),
   company text not null default 'acegua_security' check (company in ('cenoura_tech_solutions', 'acegua_security')),
@@ -160,6 +161,7 @@ alter table public.service_orders
   add column if not exists service_address text not null default '',
   add column if not exists assigned_technician text not null default '',
   add column if not exists company text not null default 'acegua_security' check (company in ('cenoura_tech_solutions', 'acegua_security')),
+  add column if not exists scheduled_time time,
   add column if not exists completion_override_reason text not null default '' check (length(completion_override_reason) <= 500);
 
 alter table public.service_orders alter column client_id drop not null;
@@ -1455,9 +1457,9 @@ begin
 
   if public.has_permission('orders.complete')
     and completion_transition
-    and (new.id, new.client, new.service, new.date, new.value, new.arrival_notes, new.arrival_photos)
+    and (new.id, new.client, new.service, new.date, new.scheduled_time, new.value, new.arrival_notes, new.arrival_photos)
       is not distinct from
-      (old.id, old.client, old.service, old.date, old.value, old.arrival_notes, old.arrival_photos)
+      (old.id, old.client, old.service, old.date, old.scheduled_time, old.value, old.arrival_notes, old.arrival_photos)
     and (override_requested or length(btrim(new.work_performed)) > 0) then
     return new;
   end if;
@@ -1554,8 +1556,8 @@ begin
       raise exception 'A quote converted to a service order is read-only.';
     end if;
     if not public.has_permission('orders.edit')
-      and (new.service_address, new.assigned_technician)
-        is distinct from (old.service_address, old.assigned_technician) then
+      and (new.service_address, new.assigned_technician, new.scheduled_time)
+        is distinct from (old.service_address, old.assigned_technician, old.scheduled_time) then
       raise exception using errcode = '42501', message = 'Permission denied: order edit';
     end if;
     return new;

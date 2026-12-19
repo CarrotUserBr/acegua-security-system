@@ -124,6 +124,12 @@ O sistema ainda não tem um status separado chamado “aprovado”: a conversão
 
 A conversão requer `orders.view` e `orders.create`, além do acesso à empresa. Uma restrição única no banco impede conversões duplicadas; a OS convertida e o orçamento de origem não podem ser excluídos, preservando a relação histórica. Converter não cria lançamentos financeiros.
 
+## Horário opcional nas ordens de serviço
+
+Em projetos existentes, aplique manualmente [`supabase/migrations/20261219210000_add_service_order_scheduled_time.sql`](./supabase/migrations/20261219210000_add_service_order_scheduled_time.sql) no **SQL Editor**, de preferência **antes de publicar esta versão do frontend**. A migration adiciona `service_orders.scheduled_time` (`time`, anulável) e inclui a coluna nas proteções que já exigem `orders.edit` para alterar os dados do atendimento; ela não altera políticas RLS nem permissões. Ordens existentes ficam com horário nulo e continuam válidas. Novas instalações recebem a coluna ao executar [`supabase/schema.sql`](./supabase/schema.sql).
+
+O horário é opcional nos formulários de criar e editar OS. Quando preenchido, aparece junto à data na listagem de ordens, na agenda e nos próximos atendimentos, e a ordenação passa a ser por data e horário (ordens sem horário ficam depois das com horário no mesmo dia). Se o frontend for publicado antes da migration, o salvamento na nuvem tenta novamente sem a coluna e avisa que o horário não foi gravado; nesse caso, aplique a migration e salve a ordem novamente para registrar o horário. DEMO (IndexedDB) e legacy-local guardam o horário no próprio registro, sem migration.
+
 ## Previsão do tempo no dashboard e na agenda
 
 A agenda e o dashboard consultam a mesma previsão da API Locationforecast do **MET Norway** para Aceguá (RS), sem chave de API e sem persistir dados meteorológicos no Supabase. O dashboard exibe o resumo diário dos próximos sete dias; a agenda também apresenta a previsão por horário, com as datas selecionáveis sincronizadas com o calendário. O cache local respeita o intervalo mínimo de três horas da fonte, acrescenta um pequeno atraso aleatório e só mantém uma previsão em cache por até 12 horas; quando a API falha, os dados em cache são identificados como desatualizados e as telas continuam funcionando. A exibição agrega e converte os dados meteorológicos; a atribuição e o link para CC BY 4.0 estão nos painéis.
