@@ -3306,6 +3306,14 @@ async function refreshCompletionOverrideHistory() {
   completionOverrides = data.map(completionOverrideFromCloud);
 }
 
+// Editar uma OS já concluída mantendo o status não persiste (proteção do
+// encerramento financeiro). Reabrir (concluída -> outro status) precisa
+// persistir, senão o banco continua "concluida" e a guarda de itens
+// (add_service_order_item) recusa itens numa OS que a tela mostra reaberta.
+function shouldPersistOrderDetails(currentOrder, updatedOrder) {
+  return currentOrder.status !== "concluida" || updatedOrder.status !== "concluida";
+}
+
 async function saveOrderDetails(markComplete = false, overrideReason = "", financialData = null) {
   const isOverride = Boolean(overrideReason);
   if (isOverride && (!markComplete || !canCompleteWithException())) {
@@ -3377,7 +3385,7 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
   const previousOrders = orders;
   orders = orders.map((order) => order.id === id ? updatedOrder : order);
   const alreadyCompleted = currentOrder.status === "concluida";
-  if (!alreadyCompleted && !await saveOrders(updatedOrder)) {
+  if (shouldPersistOrderDetails(currentOrder, updatedOrder) && !await saveOrders(updatedOrder)) {
     orders = previousOrders;
     return false;
   }
