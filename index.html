@@ -16,17 +16,18 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="assets/images/pwa/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/images/pwa/apple-touch-icon.png" />
-    <link rel="stylesheet" href="assets/styles/style.css?v=1.17.0" />
-    <script src="assets/scripts/supabase-config.js?v=1.17.0" defer></script>
-    <script src="assets/scripts/accounts-payable-rules.js?v=1.17.0" defer></script>
-    <script src="assets/scripts/financial-workflows.js?v=1.17.0" defer></script>
-    <script src="assets/scripts/client-import.js?v=1.17.0" defer></script>
-    <script src="assets/scripts/legacy-storage.js?v=1.17.0" defer></script>
-    <script src="assets/scripts/stock-rules.js?v=1.17.0" defer></script>
-    <script src="assets/scripts/stock-legacy.js?v=1.17.0" defer></script>
-    <script src="assets/scripts/demo-indexeddb.js?v=1.17.0" defer></script>
-    <script src="assets/scripts/demo-seed.js?v=1.17.0" defer></script>
-    <script src="assets/scripts/app.js?v=1.17.0" defer></script>
+    <link rel="stylesheet" href="assets/styles/style.css?v=1.18.0" />
+    <script src="assets/scripts/supabase-config.js?v=1.18.0" defer></script>
+    <script src="assets/scripts/accounts-payable-rules.js?v=1.18.0" defer></script>
+    <script src="assets/scripts/financial-workflows.js?v=1.18.0" defer></script>
+    <script src="assets/scripts/client-import.js?v=1.18.0" defer></script>
+    <script src="assets/scripts/legacy-storage.js?v=1.18.0" defer></script>
+    <script src="assets/scripts/stock-rules.js?v=1.18.0" defer></script>
+    <script src="assets/scripts/stock-legacy.js?v=1.18.0" defer></script>
+    <script src="assets/scripts/demo-indexeddb.js?v=1.18.0" defer></script>
+    <script src="assets/scripts/demo-seed.js?v=1.18.0" defer></script>
+    <script src="assets/scripts/order-receipt.js?v=1.18.0" defer></script>
+    <script src="assets/scripts/app.js?v=1.18.0" defer></script>
   </head>
   <body>
     <section class="initialization-screen" id="initialization-screen" aria-live="polite" aria-busy="true">
@@ -155,7 +156,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.17.0</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.18.0</div>
         </div>
       </aside>
 
@@ -1178,6 +1179,34 @@
             <section class="order-photo-section form-full" aria-labelledby="exit-photos-title">
               <div class="order-photo-heading"><div><h3 id="exit-photos-title">Fotos de saída</h3><p>Mostre o resultado após a conclusão do serviço.</p></div><label class="photo-upload-button">Adicionar fotos<input id="exit-photo-input" type="file" accept="image/png,image/jpeg,image/webp" capture="environment" multiple /></label></div>
               <div class="order-photo-grid" id="exit-photo-grid" hidden></div>
+            </section>
+            <section class="order-signature-section form-full" id="order-signature-section" aria-labelledby="order-signature-title">
+              <div class="order-photo-heading">
+                <div><h3 id="order-signature-title">Assinatura do cliente</h3><p id="order-signature-status">Opcional. Peça para o cliente assinar na tela ao concluir o atendimento.</p></div>
+                <span class="order-signature-badge" id="order-signature-badge" hidden>Assinada</span>
+              </div>
+              <figure class="order-signature-preview" id="order-signature-preview" hidden>
+                <img id="order-signature-image" alt="Assinatura salva do cliente" />
+                <figcaption id="order-signature-caption"></figcaption>
+              </figure>
+              <div id="order-signature-pad-wrap">
+                <canvas id="order-signature-pad" width="900" height="300" aria-label="Área para o cliente assinar com o dedo ou mouse"></canvas>
+                <div class="order-signature-fields">
+                  <label class="form-field">Nome de quem assinou<input id="order-signer-name" type="text" maxlength="120" autocomplete="name" placeholder="Nome do cliente ou responsável" /></label>
+                  <div class="order-signature-actions">
+                    <button class="button button-secondary" id="clear-order-signature" type="button">Limpar</button>
+                    <button class="button button-secondary" id="save-order-signature" type="button">Salvar assinatura</button>
+                    <button class="button button-secondary" id="remove-order-signature" type="button" hidden>Remover assinatura</button>
+                  </div>
+                </div>
+              </div>
+              <div class="order-receipt-actions">
+                <div><strong>Comprovante da ordem</strong><span>PDF com serviço, itens, pagamento e assinatura.</span></div>
+                <div class="order-signature-actions">
+                  <button class="button button-secondary" id="download-order-receipt" type="button">Baixar PDF</button>
+                  <button class="button button-primary" id="share-order-receipt" type="button">Compartilhar PDF</button>
+                </div>
+              </div>
             </section>
             <section class="completion-override-history form-full" id="completion-override-history" hidden aria-labelledby="completion-override-history-title">
               <h3 id="completion-override-history-title">Histórico de exceções</h3>

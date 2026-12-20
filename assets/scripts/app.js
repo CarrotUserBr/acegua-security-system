@@ -38,10 +38,12 @@ const COMPANY_CENOURA_TECH = "cenoura_tech_solutions";
 const COMPANY_ACEGUA_SECURITY = "acegua_security";
 const ORDER_PHOTO_BUCKET = "service-order-photos";
 const CATALOG_PHOTO_BUCKET = "catalog-item-photos";
+const ORDER_SIGNATURE_BUCKET = "service-order-signatures";
 const ORDER_PHOTO_STORAGE_PREFIX = "storage:";
 const ORDER_PHOTO_PLACEHOLDER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='120'%3E%3Crect width='160' height='120' fill='%23e8e8e8'/%3E%3C/svg%3E";
 const orderPhotoSignedUrlCache = new Map();
 const catalogPhotoSignedUrlCache = new Map();
+const orderSignatureSignedUrlCache = new Map();
 let catalogPhotoMigrationStarted = false;
 const DEVELOPER_ROLE_ID = "00000000-0000-4000-8000-000000000001";
 const THEME_STORAGE_KEY = "acegua-theme";
@@ -254,6 +256,20 @@ const elements = {
   exitPhotoInput: document.querySelector("#exit-photo-input"),
   arrivalPhotoGrid: document.querySelector("#arrival-photo-grid"),
   exitPhotoGrid: document.querySelector("#exit-photo-grid"),
+  orderSignatureSection: document.querySelector("#order-signature-section"),
+  orderSignatureStatus: document.querySelector("#order-signature-status"),
+  orderSignatureBadge: document.querySelector("#order-signature-badge"),
+  orderSignaturePreview: document.querySelector("#order-signature-preview"),
+  orderSignatureImage: document.querySelector("#order-signature-image"),
+  orderSignatureCaption: document.querySelector("#order-signature-caption"),
+  orderSignaturePadWrap: document.querySelector("#order-signature-pad-wrap"),
+  orderSignaturePad: document.querySelector("#order-signature-pad"),
+  orderSignerName: document.querySelector("#order-signer-name"),
+  clearOrderSignatureButton: document.querySelector("#clear-order-signature"),
+  saveOrderSignatureButton: document.querySelector("#save-order-signature"),
+  removeOrderSignatureButton: document.querySelector("#remove-order-signature"),
+  downloadOrderReceiptButton: document.querySelector("#download-order-receipt"),
+  shareOrderReceiptButton: document.querySelector("#share-order-receipt"),
   saveOrderDetailsButton: document.querySelector("#save-order-details-button"),
   completeOrderButton: document.querySelector("#complete-order-button"),
   completeOrderOverrideButton: document.querySelector("#complete-order-override-button"),
@@ -458,6 +474,10 @@ let selectedFinancialReconciliationId = "";
 let reconciliationDraftKey = "";
 let reconciliationDraftMatches = [];
 let orderPhotoDraft = { arrival: [], exit: [] };
+let orderSignatureDraft = {
+  image: "", signerName: "", signedAt: null,
+  hasDrawing: false, clearedSaved: false, drawing: false, lastPoint: null,
+};
 let selectedCatalogImage = "";
 let quoteModalReadOnly = false;
 let financeModalReadOnly = false;
@@ -903,6 +923,9 @@ function orderToCloud(order) {
     work_performed: order.workPerformed || "",
     arrival_photos: Array.isArray(order.arrivalPhotos) ? order.arrivalPhotos : [],
     exit_photos: Array.isArray(order.exitPhotos) ? order.exitPhotos : [],
+    client_signature: order.clientSignature || "",
+    client_signer_name: order.clientSignerName || "",
+    client_signed_at: order.clientSignedAt || null,
     completion_override_reason: order.completionOverrideReason || "",
   };
 }
@@ -929,6 +952,9 @@ function orderFromCloud(record) {
     workPerformed: record.work_performed || "",
     arrivalPhotos: Array.isArray(record.arrival_photos) ? record.arrival_photos : [],
     exitPhotos: Array.isArray(record.exit_photos) ? record.exit_photos : [],
+    clientSignature: record.client_signature || "",
+    clientSignerName: record.client_signer_name || "",
+    clientSignedAt: record.client_signed_at || null,
     completionOverrideReason: record.completion_override_reason || "",
     serviceOrderItems: [],
   };
@@ -1430,7 +1456,13 @@ function withoutScheduledTime(record) {
 
 async function saveCloudOrders(order, isNew = false) {
   if (!isCloudEnvironment()) throw new Error("Uma gravação Supabase foi bloqueada fora do ambiente cloud.");
+  // Assinatura só é coletada em OS existente; inserts usam os padrões vazios.
   const payload = orderToCloud(order);
+  if (isNew) {
+    delete payload.client_signature;
+    delete payload.client_signer_name;
+    delete payload.client_signed_at;
+  }
   const write = (data) => (isNew
     ? supabaseClient.from("service_orders").insert(data)
     : supabaseClient.from("service_orders").update(data).eq("id", order.id));
@@ -1447,6 +1479,13 @@ async function saveCloudOrders(order, isNew = false) {
 }
 
 async function insertCloudOrders(records) {
+  records = records.map((record) => {
+    const copy = { ...record };
+    delete copy.client_signature;
+    delete copy.client_signer_name;
+    delete copy.client_signed_at;
+    return copy;
+  });
   let { error } = await supabaseClient.from("service_orders").insert(records);
   if (error && isMissingScheduledTimeColumnError(error)) {
     ({ error } = await supabaseClient.from("service_orders").insert(records.map(withoutScheduledTime)));
@@ -1714,6 +1753,9 @@ function normalizeServiceOrder(order) {
     scheduledTime: normalizeScheduledTime(order.scheduledTime),
     serviceAddress: order.serviceAddress || "",
     assignedTechnician: order.assignedTechnician || "",
+    clientSignature: order.clientSignature || "",
+    clientSignerName: order.clientSignerName || "",
+    clientSignedAt: order.clientSignedAt || null,
     serviceOrderItems: Array.isArray(order.serviceOrderItems) ? order.serviceOrderItems : [],
     company: normalizeCompany(order.company),
   };
@@ -2896,6 +2938,8 @@ function openOrderDetails(order) {
   renderCompletionOverrideHistory(order.id);
   renderOrderPhotoGallery("arrival");
   renderOrderPhotoGallery("exit");
+  resetOrderSignatureDraft(order);
+  renderOrderSignature(order);
   elements.orderDetailsModal.hidden = false;
   document.body.style.overflow = "hidden";
   form.elements.client.focus();
@@ -2910,6 +2954,8 @@ function closeOrderDetails() {
   orderPhotoDraft = { arrival: [], exit: [] };
   renderOrderPhotoGallery("arrival");
   renderOrderPhotoGallery("exit");
+  resetOrderSignatureDraft(null);
+  if (elements.orderSignatureSection) elements.orderSignatureSection.hidden = true;
 }
 
 function itemProgressLabel(status) {
@@ -3621,7 +3667,9 @@ async function uploadOrderPhotos(order, photosByType) {
 async function deleteStoragePhotos(paths, bucket = ORDER_PHOTO_BUCKET) {
   const unique = [...new Set((paths || []).filter(Boolean))];
   if (!unique.length || !isCloudEnvironment() || !supabaseClient) return;
-  const cache = bucket === CATALOG_PHOTO_BUCKET ? catalogPhotoSignedUrlCache : orderPhotoSignedUrlCache;
+  const cache = bucket === CATALOG_PHOTO_BUCKET
+    ? catalogPhotoSignedUrlCache
+    : bucket === ORDER_SIGNATURE_BUCKET ? orderSignatureSignedUrlCache : orderPhotoSignedUrlCache;
   unique.forEach((path) => cache.delete(path));
   const { error } = await supabaseClient.storage.from(bucket).remove(unique);
   if (error) console.error("Não foi possível remover fotos do Storage.", error);
@@ -3727,6 +3775,493 @@ async function migrateCatalogPhotosToStorage() {
     }
   }
   if (migrated) renderCatalog();
+}
+
+// Assinatura do cliente: imagem no bucket privado service-order-signatures,
+// referência "storage:<empresa>/<ordem>/signature/<arquivo>" na OS, com nome
+// de quem assinou e data/hora. No DEMO/local a imagem fica como data URL no
+// próprio registro (IndexedDB/local), sem tocar o Storage real. A assinatura
+// é opcional e não bloqueia a conclusão.
+function clientSignatureStoragePath(company, orderId, fileName) {
+  return `${company}/${orderId}/signature/${fileName}`;
+}
+
+function canCollectClientSignature(order) {
+  return Boolean(order && !isQuoteRecord(order) && !generatedOrderForQuote(order.id)
+    && hasCompanyAccess(order.company)
+    && (hasPermission("orders.edit") || hasPermission("orders.complete"))
+    && (!order.clientSignature || hasPermission("orders.edit")));
+}
+
+function resetOrderSignatureDraft(order) {
+  orderSignatureDraft = {
+    image: order && order.clientSignature || "",
+    signerName: order && order.clientSignerName || order && order.client || "",
+    signedAt: order && order.clientSignedAt || null,
+    hasDrawing: false,
+    clearedSaved: false,
+    drawing: false,
+    lastPoint: null,
+  };
+  clearOrderSignatureCanvas();
+  if (elements.orderSignerName) elements.orderSignerName.value = orderSignatureDraft.signerName;
+}
+
+function clearOrderSignatureCanvas() {
+  const canvas = elements.orderSignaturePad;
+  if (!canvas) return;
+  const context = canvas.getContext("2d");
+  context.save();
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.restore();
+}
+
+async function resolveOrderSignaturePreview(order) {
+  const image = elements.orderSignatureImage;
+  if (!image || !order || !order.clientSignature || orderSignatureDraft.clearedSaved) return;
+  if (isStoragePhotoRef(order.clientSignature)) {
+    if (!isCloudEnvironment() || !supabaseClient) return;
+    const path = storagePhotoPath(order.clientSignature);
+    const signedUrl = await signedStoragePhotoUrl(
+      ORDER_SIGNATURE_BUCKET, orderSignatureSignedUrlCache, path);
+    if (signedUrl && elements.orderDetailsForm.elements.id.value === order.id) {
+      image.src = signedUrl;
+    }
+  } else {
+    image.src = order.clientSignature;
+  }
+}
+
+function renderOrderSignature(order) {
+  const section = elements.orderSignatureSection;
+  if (!section || !order) return;
+  const isQuote = isQuoteRecord(order) || Boolean(generatedOrderForQuote(order.id));
+  section.hidden = isQuote || !hasPermission("orders.view") || !hasCompanyAccess(order.company);
+  if (section.hidden) return;
+
+  const hasSavedSignature = Boolean(order.clientSignature) && !orderSignatureDraft.clearedSaved;
+  const canCollect = canCollectClientSignature(order);
+  elements.orderSignatureBadge.hidden = !hasSavedSignature;
+  elements.orderSignaturePreview.hidden = !hasSavedSignature;
+  if (hasSavedSignature) {
+    const signedAt = order.clientSignedAt
+      ? new Date(order.clientSignedAt).toLocaleString("pt-BR", {
+        dateStyle: "short", timeStyle: "short",
+      }) : "";
+    elements.orderSignatureCaption.textContent =
+      `${order.clientSignerName || order.client}${signedAt ? ` · ${signedAt}` : ""}`;
+    resolveOrderSignaturePreview(order);
+  }
+  elements.orderSignatureStatus.textContent = hasSavedSignature
+    ? canCollect
+      ? "Assinatura salva. Desenhe novamente apenas se precisar substituí-la."
+      : "Assinatura salva nesta ordem de serviço."
+    : canCollect
+      ? "Opcional. Peça para o cliente assinar na tela ao concluir o atendimento."
+      : "Nenhuma assinatura registrada nesta ordem de serviço.";
+  elements.orderSignaturePadWrap.hidden = !canCollect;
+  elements.orderSignerName.disabled = !canCollect;
+  elements.orderSignaturePad.classList.toggle("is-disabled", !canCollect);
+  elements.clearOrderSignatureButton.disabled = !canCollect;
+  elements.saveOrderSignatureButton.disabled = !canCollect;
+  elements.removeOrderSignatureButton.hidden = !(order.clientSignature
+    && hasPermission("orders.edit") && !orderSignatureDraft.clearedSaved);
+  const canReceipt = hasPermission("orders.view") && hasCompanyAccess(order.company);
+  elements.downloadOrderReceiptButton.disabled = !canReceipt;
+  elements.shareOrderReceiptButton.disabled = !canReceipt;
+}
+
+function desiredClientSignature(order) {
+  if (orderSignatureDraft.clearedSaved) {
+    return { clientSignature: "", clientSignerName: "", clientSignedAt: null, isNewDrawing: false };
+  }
+  const signerName = String(elements.orderSignerName.value || "").trim();
+  if (orderSignatureDraft.hasDrawing) {
+    if (!signerName) {
+      announce("Informe o nome de quem assinou antes de salvar a assinatura.");
+      elements.orderSignerName.focus();
+      return null;
+    }
+    return {
+      clientSignature: elements.orderSignaturePad.toDataURL("image/jpeg", 0.88),
+      clientSignerName: signerName,
+      clientSignedAt: new Date().toISOString(),
+      isNewDrawing: true,
+    };
+  }
+  if (order.clientSignature) {
+    if (!signerName) {
+      announce("Informe o nome de quem assinou.");
+      elements.orderSignerName.focus();
+      return null;
+    }
+    return {
+      clientSignature: order.clientSignature,
+      clientSignerName: signerName,
+      clientSignedAt: order.clientSignedAt || null,
+      isNewDrawing: false,
+    };
+  }
+  return { clientSignature: "", clientSignerName: "", clientSignedAt: null, isNewDrawing: false };
+}
+
+function clientSignatureChanged(order, desired) {
+  return desired.isNewDrawing
+    || desired.clientSignature !== (order.clientSignature || "")
+    || desired.clientSignerName !== (order.clientSignerName || "")
+    || desired.clientSignedAt !== (order.clientSignedAt || null);
+}
+
+async function uploadClientSignature(order, desired) {
+  const oldPath = isStoragePhotoRef(order.clientSignature)
+    ? storagePhotoPath(order.clientSignature) : "";
+  let uploadedPath = "";
+  let copiedPath = "";
+  let clientSignature = desired.clientSignature;
+
+  if (isCloudEnvironment() && String(clientSignature).startsWith("data:")) {
+    const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
+    const path = clientSignatureStoragePath(order.company, order.id, fileName);
+    const { error } = await supabaseClient.storage.from(ORDER_SIGNATURE_BUCKET)
+      .upload(path, dataUrlToBlob(clientSignature), { contentType: "image/jpeg", upsert: false });
+    if (error) {
+      throw new Error(`Não foi possível enviar a assinatura (${error.message}). Nada foi salvo; tente novamente.`);
+    }
+    uploadedPath = path;
+    clientSignature = `${ORDER_PHOTO_STORAGE_PREFIX}${path}`;
+  } else if (isCloudEnvironment() && oldPath
+    && clientSignature === order.clientSignature
+    && oldPath.split("/")[0] !== order.company) {
+    const fileName = oldPath.split("/").pop();
+    const path = clientSignatureStoragePath(order.company, order.id, fileName);
+    const { error } = await supabaseClient.storage.from(ORDER_SIGNATURE_BUCKET)
+      .copy(oldPath, path);
+    if (error) {
+      throw new Error(`Não foi possível mover a assinatura para a nova empresa (${error.message}). Nada foi salvo.`);
+    }
+    copiedPath = path;
+    clientSignature = `${ORDER_PHOTO_STORAGE_PREFIX}${path}`;
+  }
+
+  const newPath = isStoragePhotoRef(clientSignature) ? storagePhotoPath(clientSignature) : "";
+  return {
+    fields: {
+      clientSignature,
+      clientSignerName: desired.clientSignerName,
+      clientSignedAt: desired.clientSignedAt,
+    },
+    uploadedPath,
+    copiedPath,
+    oldPathToDelete: oldPath && oldPath !== newPath ? oldPath : "",
+  };
+}
+
+async function deleteClientSignatureFile(path) {
+  if (!path || !isCloudEnvironment() || !supabaseClient) return;
+  orderSignatureSignedUrlCache.delete(path);
+  const { error } = await supabaseClient.storage.from(ORDER_SIGNATURE_BUCKET).remove([path]);
+  if (error) console.error("Não foi possível remover a assinatura do Storage.", error);
+}
+
+async function saveClientSignatureFromDraft() {
+  const orderId = elements.orderDetailsForm.elements.id.value;
+  const order = orders.find((entry) => entry.id === orderId);
+  if (!order || !canCollectClientSignature(order)) {
+    announce("Seu cargo não permite coletar ou alterar a assinatura desta ordem.");
+    return false;
+  }
+  const desired = desiredClientSignature(order);
+  if (!desired) return false;
+  if (!clientSignatureChanged(order, desired)) {
+    announce(order.clientSignature
+      ? "A assinatura já está salva nesta ordem."
+      : "Peça para o cliente assinar na área indicada antes de salvar.");
+    return false;
+  }
+
+  elements.saveOrderSignatureButton.disabled = true;
+  elements.removeOrderSignatureButton.disabled = true;
+  let uploaded = null;
+  try {
+    uploaded = await uploadClientSignature(order, desired);
+    const updatedOrder = { ...order, ...uploaded.fields };
+    const previousOrders = orders;
+    orders = orders.map((entry) => entry.id === order.id ? updatedOrder : entry);
+    if (!await saveOrders(updatedOrder)) {
+      orders = previousOrders;
+      await deleteClientSignatureFile(uploaded.uploadedPath || uploaded.copiedPath);
+      return false;
+    }
+    await deleteClientSignatureFile(uploaded.oldPathToDelete);
+    resetOrderSignatureDraft(updatedOrder);
+    renderOrderSignature(updatedOrder);
+    renderOrders();
+    announce(updatedOrder.clientSignature
+      ? `Assinatura de ${updatedOrder.clientSignerName} salva na ordem ${order.id}.`
+      : `Assinatura removida da ordem ${order.id}.`);
+    return true;
+  } catch (error) {
+    console.error("Não foi possível salvar a assinatura do cliente.", error);
+    if (uploaded) await deleteClientSignatureFile(uploaded.uploadedPath || uploaded.copiedPath);
+    announce(error.message || "Não foi possível salvar a assinatura. Nada foi salvo.");
+    return false;
+  } finally {
+    elements.saveOrderSignatureButton.disabled = false;
+    elements.removeOrderSignatureButton.disabled = false;
+    const current = orders.find((entry) => entry.id === orderId);
+    if (current && !elements.orderDetailsModal.hidden) renderOrderSignature(current);
+  }
+}
+
+function orderSignaturePoint(event) {
+  const canvas = elements.orderSignaturePad;
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - rect.left) * canvas.width / rect.width,
+    y: (event.clientY - rect.top) * canvas.height / rect.height,
+  };
+}
+
+function initOrderSignaturePad() {
+  const canvas = elements.orderSignaturePad;
+  if (!canvas) return;
+  clearOrderSignatureCanvas();
+  canvas.addEventListener("pointerdown", (event) => {
+    const order = orders.find((entry) => entry.id === elements.orderDetailsForm.elements.id.value);
+    if (!order || !canCollectClientSignature(order)) return;
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    orderSignatureDraft.drawing = true;
+    orderSignatureDraft.clearedSaved = false;
+    orderSignatureDraft.lastPoint = orderSignaturePoint(event);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#17212b";
+    context.beginPath();
+    context.arc(orderSignatureDraft.lastPoint.x, orderSignatureDraft.lastPoint.y, 2.6, 0, Math.PI * 2);
+    context.fill();
+    orderSignatureDraft.hasDrawing = true;
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!orderSignatureDraft.drawing || !orderSignatureDraft.lastPoint) return;
+    event.preventDefault();
+    const point = orderSignaturePoint(event);
+    const context = canvas.getContext("2d");
+    context.strokeStyle = "#17212b";
+    context.lineWidth = 5;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.beginPath();
+    context.moveTo(orderSignatureDraft.lastPoint.x, orderSignatureDraft.lastPoint.y);
+    context.lineTo(point.x, point.y);
+    context.stroke();
+    orderSignatureDraft.lastPoint = point;
+    orderSignatureDraft.hasDrawing = true;
+  });
+  const stop = () => {
+    orderSignatureDraft.drawing = false;
+    orderSignatureDraft.lastPoint = null;
+  };
+  canvas.addEventListener("pointerup", stop);
+  canvas.addEventListener("pointercancel", stop);
+  elements.clearOrderSignatureButton.addEventListener("click", () => {
+    clearOrderSignatureCanvas();
+    orderSignatureDraft.hasDrawing = false;
+    orderSignatureDraft.drawing = false;
+    orderSignatureDraft.lastPoint = null;
+  });
+  elements.saveOrderSignatureButton.addEventListener("click", saveClientSignatureFromDraft);
+  elements.removeOrderSignatureButton.addEventListener("click", async () => {
+    if (!window.confirm("Remover a assinatura salva desta ordem de serviço?")) return;
+    orderSignatureDraft.clearedSaved = true;
+    orderSignatureDraft.hasDrawing = false;
+    clearOrderSignatureCanvas();
+    await saveClientSignatureFromDraft();
+  });
+  elements.downloadOrderReceiptButton.addEventListener("click", () => generateOrderReceipt("download"));
+  elements.shareOrderReceiptButton.addEventListener("click", () => generateOrderReceipt("share"));
+}
+
+function buildOrderReceiptPayment(order) {
+  if (!hasPermission("finance.view") || order.status !== "concluida") return null;
+  const status = orderPaymentStatus(order);
+  const declaration = financialDeclarations.find((entry) => entry.serviceOrderId === order.id
+    && entry.company === order.company && ["pending", "approved"].includes(entry.status));
+  const receivable = declaration && accountsReceivable.find((entry) =>
+    entry.serviceOrderId === order.id && entry.company === order.company
+    && String(entry.declarationId) === String(declaration.id));
+  const payments = receivable
+    ? receivablePayments.filter((entry) => String(entry.receivableId) === String(receivable.id))
+    : [];
+  const latestPayment = [...payments].sort((a, b) =>
+    String(b.paymentDate).localeCompare(String(a.paymentDate)))[0];
+  if (receivable) {
+    return {
+      label: status ? status.label : "Situação do pagamento",
+      received: Number(receivable.initialReceivedAmount) + Number(receivable.amountPaid),
+      balance: Number(receivable.balanceDue),
+      method: latestPayment ? latestPayment.paymentMethod
+        : declaration.confirmedPaymentMethod || declaration.declaredPaymentMethod || "",
+      dueDate: receivable.dueDate || "",
+      terms: receivable.terms || declaration.declaredTerms || "",
+    };
+  }
+  if (declaration && declaration.status === "approved") {
+    return {
+      label: status ? status.label : "Situação do pagamento",
+      received: declaration.confirmedReceivedAmount,
+      balance: declaration.confirmedBalanceAmount,
+      method: declaration.confirmedPaymentMethod || declaration.declaredPaymentMethod || "",
+      dueDate: declaration.confirmedDueDate || declaration.declaredDueDate || "",
+      terms: declaration.declaredTerms || "",
+    };
+  }
+  return {
+    label: status ? status.label : "Pagamento não informado",
+    received: null,
+    balance: null,
+    method: declaration ? declaration.declaredPaymentMethod || "" : "",
+    dueDate: declaration ? declaration.declaredDueDate || "" : "",
+    terms: declaration ? declaration.declaredTerms || "" : "",
+  };
+}
+
+async function receiptImageAsset(source, maxWidth, maxHeight, label = "") {
+  if (!source) return null;
+  try {
+    const response = await fetch(source);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const image = await new Promise((resolve, reject) => {
+        const element = new Image();
+        element.onload = () => resolve(element);
+        element.onerror = reject;
+        element.src = objectUrl;
+      });
+      const scale = Math.min(1, maxWidth / image.naturalWidth, maxHeight / image.naturalHeight);
+      const width = Math.max(1, Math.round(image.naturalWidth * scale));
+      const height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+      context.drawImage(image, 0, 0, width, height);
+      const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
+      if (!jpeg) return null;
+      return {
+        bytes: new Uint8Array(await jpeg.arrayBuffer()),
+        width,
+        height,
+        label,
+      };
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch (error) {
+    console.warn("Não foi possível incluir uma imagem no comprovante em PDF.", error);
+    return null;
+  }
+}
+
+async function receiptStorageSource(reference, bucket, cache) {
+  if (!reference) return "";
+  if (!isStoragePhotoRef(reference)) return reference;
+  if (!isCloudEnvironment() || !supabaseClient) return "";
+  return signedStoragePhotoUrl(bucket, cache, storagePhotoPath(reference));
+}
+
+async function generateOrderReceipt(action) {
+  const orderId = elements.orderDetailsForm.elements.id.value;
+  const order = orders.find((entry) => entry.id === orderId);
+  if (!order || isQuoteRecord(order) || generatedOrderForQuote(order.id)
+    || !hasPermission("orders.view") || !hasCompanyAccess(order.company)) {
+    announce("Seu cargo não permite gerar o comprovante desta ordem.");
+    return;
+  }
+  if (orderSignatureDraft.hasDrawing || orderSignatureDraft.clearedSaved) {
+    announce("Salve a assinatura antes de gerar o comprovante, para ela entrar no PDF.");
+    return;
+  }
+
+  const buttons = [elements.downloadOrderReceiptButton, elements.shareOrderReceiptButton];
+  buttons.forEach((button) => { button.disabled = true; });
+  try {
+    const client = hasPermission("clients.view") && order.clientId
+      ? clients.find((entry) => entry.id === order.clientId && hasCompanyAccess(entry.company))
+      : null;
+    const data = window.AceguaOrderReceipt.buildReceiptData(order, {
+      client: client || {},
+      includeValues: hasPermission("finance.view"),
+      payment: buildOrderReceiptPayment(order),
+      statusLabel: statusLabels[order.status] || order.status,
+      issuedAt: new Date().toISOString(),
+    });
+    const [logo, signatureSource] = await Promise.all([
+      order.company === COMPANY_ACEGUA_SECURITY
+        ? receiptImageAsset("assets/images/acegua-logo-light.svg", 600, 400)
+        : Promise.resolve(null),
+      receiptStorageSource(order.clientSignature, ORDER_SIGNATURE_BUCKET, orderSignatureSignedUrlCache),
+    ]);
+    const signature = await receiptImageAsset(signatureSource, 900, 300);
+    const photoRefs = [
+      ...(order.arrivalPhotos || []).slice(0, 2).map((photo, index) => ({
+        photo, label: `Foto de chegada ${index + 1}`,
+      })),
+      ...(order.exitPhotos || []).slice(0, 2).map((photo, index) => ({
+        photo, label: `Foto de saída ${index + 1}`,
+      })),
+    ];
+    const photos = [];
+    for (const entry of photoRefs) {
+      const source = await receiptStorageSource(
+        entry.photo, ORDER_PHOTO_BUCKET, orderPhotoSignedUrlCache);
+      const asset = await receiptImageAsset(source, 640, 480, entry.label);
+      if (asset) photos.push(asset);
+    }
+    const blob = window.AceguaOrderReceipt.createPdfBlob(data, { logo, signature, photos });
+    const fileName = `comprovante-${order.id.replace(/[^A-Za-z0-9_-]+/g, "-")}.pdf`;
+    const file = new File([blob], fileName, { type: "application/pdf" });
+    const download = () => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    if (action === "share" && navigator.share
+      && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+      try {
+        await navigator.share({
+          title: `Comprovante da ordem ${order.id}`,
+          text: `Comprovante da ordem de serviço ${order.id} — ${companyLabel(order.company)}.`,
+          files: [file],
+        });
+        announce(`Comprovante da ordem ${order.id} compartilhado.`);
+        return;
+      } catch (error) {
+        if (error && error.name === "AbortError") return;
+        console.warn("Compartilhamento do PDF indisponível; baixando o arquivo.", error);
+      }
+    }
+    download();
+    announce(action === "share"
+      ? "Compartilhamento de arquivo indisponível neste aparelho; o PDF foi baixado."
+      : `Comprovante da ordem ${order.id} baixado em PDF.`);
+  } catch (error) {
+    console.error("Não foi possível gerar o comprovante em PDF.", error);
+    announce("Não foi possível gerar o comprovante em PDF. Tente novamente.");
+  } finally {
+    buttons.forEach((button) => { button.disabled = false; });
+    const current = orders.find((entry) => entry.id === orderId);
+    if (current && !elements.orderDetailsModal.hidden) renderOrderSignature(current);
+  }
 }
 
 function renderCompletionOverrideHistory(orderId) {
@@ -3836,8 +4371,24 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
     return false;
   }
 
+  const signatureDesired = desiredClientSignature(currentOrder);
+  if (!signatureDesired) return false;
+  const signatureChanged = clientSignatureChanged(currentOrder, signatureDesired);
+  const selectedCompany = hasPermission("orders.edit")
+    ? normalizeCompany(formData.get("company")) : normalizeCompany(currentOrder.company);
+  const signatureNeedsMove = isStoragePhotoRef(currentOrder.clientSignature)
+    && storagePhotoPath(currentOrder.clientSignature).split("/")[0] !== selectedCompany
+    && signatureDesired.clientSignature === currentOrder.clientSignature;
+  if ((signatureChanged || signatureNeedsMove) && !canCollectClientSignature(currentOrder)) {
+    announce("Seu cargo não permite coletar ou alterar a assinatura desta ordem.");
+    return false;
+  }
+
   const updatedOrder = {
     ...currentOrder,
+    clientSignature: signatureDesired.clientSignature,
+    clientSignerName: signatureDesired.clientSignerName,
+    clientSignedAt: signatureDesired.clientSignedAt,
     client: hasPermission("orders.edit") ? String(formData.get("client")).trim() : currentOrder.client,
     clientId: hasPermission("orders.edit") ? clientIdFromForm(form, currentOrder.clientId) : currentOrder.clientId || null,
     service: hasPermission("orders.edit") ? String(formData.get("service")).trim() : currentOrder.service,
@@ -3864,7 +4415,25 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
     openFinancialClosureModal(id, "", updatedOrder.value);
     return false;
   }
+  if (!shouldPersistOrderDetails(currentOrder, updatedOrder) && signatureChanged) {
+    // OS já concluída: só a assinatura é persistida aqui, sem reabrir nem
+    // gravar as demais alterações do formulário (proteção do encerramento).
+    return saveClientSignatureFromDraft();
+  }
   let uploadedPhotoPaths = [];
+  let uploadedSignature = null;
+  if (isCloudEnvironment() && shouldPersistOrderDetails(currentOrder, updatedOrder)
+    && (signatureChanged || signatureNeedsMove)) {
+    try {
+      uploadedSignature = await uploadClientSignature(
+        { ...currentOrder, company: updatedOrder.company }, signatureDesired);
+      Object.assign(updatedOrder, uploadedSignature.fields);
+    } catch (error) {
+      console.error("Não foi possível enviar a assinatura do cliente.", error);
+      announce(error.message || "Não foi possível enviar a assinatura. Nada foi salvo.");
+      return false;
+    }
+  }
   if (isCloudEnvironment() && shouldPersistOrderDetails(currentOrder, updatedOrder)) {
     try {
       const uploaded = await uploadOrderPhotos(updatedOrder, {
@@ -3876,6 +4445,9 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
       uploadedPhotoPaths = uploaded.uploadedPaths;
     } catch (error) {
       console.error("Não foi possível enviar as fotos da ordem de serviço.", error);
+      if (uploadedSignature) {
+        await deleteClientSignatureFile(uploadedSignature.uploadedPath || uploadedSignature.copiedPath);
+      }
       announce(error.message || "Não foi possível enviar as fotos da ordem. Nada foi salvo.");
       return false;
     }
@@ -3890,10 +4462,14 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
   if (shouldPersistOrderDetails(currentOrder, updatedOrder) && !await saveOrders(updatedOrder)) {
     orders = previousOrders;
     await deleteStoragePhotos(uploadedPhotoPaths);
+    if (uploadedSignature) {
+      await deleteClientSignatureFile(uploadedSignature.uploadedPath || uploadedSignature.copiedPath);
+    }
     return false;
   }
   if (shouldPersistOrderDetails(currentOrder, updatedOrder)) {
     await deleteStoragePhotos(removedPhotoPaths);
+    if (uploadedSignature) await deleteClientSignatureFile(uploadedSignature.oldPathToDelete);
   }
 
   let auditHistoryRefreshed = true;
@@ -11717,6 +12293,7 @@ elements.orderDetailsModal.addEventListener("click", (event) => {
   orderPhotoDraft[type].splice(index, 1);
   renderOrderPhotoGallery(type);
 });
+initOrderSignaturePad();
 elements.orderDetailsForm.addEventListener("submit", (event) => {
   event.preventDefault();
   saveOrderDetails();
