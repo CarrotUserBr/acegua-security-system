@@ -16,17 +16,17 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="assets/images/pwa/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/images/pwa/apple-touch-icon.png" />
-    <link rel="stylesheet" href="assets/styles/style.css?v=1.10.0" />
-    <script src="assets/scripts/supabase-config.js?v=1.10.0" defer></script>
-    <script src="assets/scripts/accounts-payable-rules.js?v=1.10.0" defer></script>
-    <script src="assets/scripts/financial-workflows.js?v=1.10.0" defer></script>
-    <script src="assets/scripts/client-import.js?v=1.10.0" defer></script>
-    <script src="assets/scripts/legacy-storage.js?v=1.10.0" defer></script>
-    <script src="assets/scripts/stock-rules.js?v=1.10.0" defer></script>
-    <script src="assets/scripts/stock-legacy.js?v=1.10.0" defer></script>
-    <script src="assets/scripts/demo-indexeddb.js?v=1.10.0" defer></script>
-    <script src="assets/scripts/demo-seed.js?v=1.10.0" defer></script>
-    <script src="assets/scripts/app.js?v=1.10.0" defer></script>
+    <link rel="stylesheet" href="assets/styles/style.css?v=1.11.0" />
+    <script src="assets/scripts/supabase-config.js?v=1.11.0" defer></script>
+    <script src="assets/scripts/accounts-payable-rules.js?v=1.11.0" defer></script>
+    <script src="assets/scripts/financial-workflows.js?v=1.11.0" defer></script>
+    <script src="assets/scripts/client-import.js?v=1.11.0" defer></script>
+    <script src="assets/scripts/legacy-storage.js?v=1.11.0" defer></script>
+    <script src="assets/scripts/stock-rules.js?v=1.11.0" defer></script>
+    <script src="assets/scripts/stock-legacy.js?v=1.11.0" defer></script>
+    <script src="assets/scripts/demo-indexeddb.js?v=1.11.0" defer></script>
+    <script src="assets/scripts/demo-seed.js?v=1.11.0" defer></script>
+    <script src="assets/scripts/app.js?v=1.11.0" defer></script>
   </head>
   <body>
     <section class="initialization-screen" id="initialization-screen" aria-live="polite" aria-busy="true">
@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.10.0</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.11.0</div>
         </div>
       </aside>
 
@@ -711,10 +711,6 @@
               <span id="finance-cenoura-wallet-total">Cenoura Tech Solutions · Total em BRL: —</span>
               <span id="finance-acegua-wallet-total">Aceguá Security · Total em BRL: —</span>
             </div>
-            <section class="finance-charts-section" aria-labelledby="finance-wallet-charts-title">
-              <div class="finance-charts-heading"><div><h3 id="finance-wallet-charts-title">Distribuição por carteira</h3><p>Participação dos saldos positivos, agrupada por empresa e moeda.</p></div></div>
-              <div class="finance-pie-grid" id="finance-wallet-charts"></div>
-            </section>
             <div class="finance-wallet-grid" id="finance-wallet-list"></div>
             <p class="module-muted" id="finance-wallets-empty" hidden>Nenhuma carteira cadastrada para as empresas disponíveis.</p>
             <section class="finance-payment-history" id="finance-wallet-history" hidden aria-labelledby="finance-wallet-history-title">
@@ -732,7 +728,18 @@
                 <p class="module-muted" id="wallet-history-empty" hidden>Nenhuma movimentação encontrada para os filtros selecionados.</p>
               </div>
             </section>
+            <section class="finance-charts-section" aria-labelledby="finance-wallet-charts-title">
+              <div class="finance-charts-heading"><div><h3 id="finance-wallet-charts-title">Distribuição por carteira</h3><p>Participação dos saldos positivos, agrupada por empresa e moeda.</p></div></div>
+              <div class="finance-pie-grid" id="finance-wallet-charts"></div>
+            </section>
           </section>
+          <nav class="finance-analysis-nav" data-finance-tab-section="analysis" aria-label="Seções das análises">
+            <button type="button" data-finance-analysis-target="order-margin-section">Margem das OS</button>
+            <button type="button" data-finance-analysis-target="cash-flow-section">Fluxo de caixa</button>
+            <button type="button" data-finance-analysis-target="financial-reports-section">Relatórios</button>
+            <button type="button" data-finance-analysis-target="financial-reconciliation-section">Conciliação</button>
+            <button type="button" data-finance-analysis-target="financial-period-closing-section">Fechamento mensal</button>
+          </nav>
           <section class="panel directory-panel finance-workflow-panel" id="financial-reconciliation-section" data-finance-tab-section="analysis" hidden>
             <div class="panel-heading"><div><h2>Conciliação por carteira</h2><p>Compare o extrato com as movimentações registradas. Diferenças e ajustes ficam auditados; nenhum lançamento artificial é criado.</p></div></div>
             <div class="form-grid finance-filter-grid">
@@ -893,6 +900,14 @@
               <div class="empty-state" id="financial-transfers-empty" hidden><strong>Nenhuma transferência encontrada</strong><p>As transferências da empresa aparecerão neste histórico.</p></div>
             </div>
           </section>
+          <section class="finance-accounts-shell" data-finance-tab-section="accounts" aria-label="Contas a pagar, a receber e recorrências">
+            <div class="finance-accounts-segmented" role="group" aria-label="Tipo de conta">
+              <button class="finance-accounts-segment is-selected" type="button" data-finance-account-view="payable" aria-pressed="true">A pagar <span class="finance-accounts-count" id="finance-accounts-count-payable">0</span></button>
+              <button class="finance-accounts-segment" type="button" data-finance-account-view="receivable" aria-pressed="false">A receber <span class="finance-accounts-count" id="finance-accounts-count-receivable">0</span></button>
+              <button class="finance-accounts-segment" type="button" data-finance-account-view="recurrences" aria-pressed="false">Recorrências <span class="finance-accounts-count" id="finance-accounts-count-recurrences">0</span></button>
+            </div>
+            <div class="finance-accounts-summary" id="finance-accounts-summary" aria-live="polite"></div>
+          </section>
           <section class="panel directory-panel finance-workflow-panel" id="demo-payables-section" data-finance-tab-section="accounts" hidden>
             <div class="panel-heading"><div><h2>Contas a pagar</h2><p>Contas previstas, pagamentos, tarifas e histórico por empresa e carteira.</p></div><button class="button button-secondary" type="button" id="demo-payable-new">Nova conta</button></div>
             <section class="payable-balance-projection" aria-labelledby="payable-balance-projection-title">
@@ -932,10 +947,8 @@
               <div class="finance-charts-heading"><div><h3 id="payable-status-charts-title">Contas em aberto por situação</h3><p>Saldo restante por empresa e moeda, conforme os filtros. Não representa reserva por carteira.</p></div></div>
               <div class="finance-pie-grid" id="payable-status-charts"></div>
             </section>
-            <div class="module-table-wrap finance-table-wrap">
-              <table class="module-table finance-table"><thead><tr><th>VENCIMENTO</th><th>DESCRIÇÃO</th><th>EMPRESA</th><th>VALOR</th><th>SALDO</th><th>SITUAÇÃO</th><th>AÇÕES</th></tr></thead><tbody id="demo-payable-list"></tbody></table>
-              <p class="module-muted" id="demo-payable-empty">Nenhuma conta cadastrada.</p>
-            </div>
+            <div class="finance-account-groups" id="demo-payable-list"></div>
+            <p class="module-muted" id="demo-payable-empty">Nenhuma conta cadastrada.</p>
             <section id="demo-recurrences-section">
               <h3>Recorrências</h3>
               <p class="form-hint">O vencimento é a data inicial. Gere explicitamente as ocorrências desejadas; nenhuma é paga automaticamente. Alterações na conta gerada não alteram a série.</p>
@@ -999,25 +1012,10 @@
             </form>
           </section>
           <section class="finance-note" data-finance-tab-section="accounts" role="note">Declarações aguardando conferência não entram no caixa. Receitas são contabilizadas somente após confirmação financeira.</section>
-          <section class="panel directory-panel finance-workflow-panel" id="financial-declarations-section" data-finance-tab-section="accounts">
-            <div class="panel-heading"><div><h2>Conferência financeira das ordens</h2><p id="financial-declarations-summary">Declarações de recebimento e trilha de aprovação.</p></div></div>
-            <div class="module-table-wrap finance-table-wrap">
-              <table class="module-table finance-table" id="financial-declarations-table">
-                <thead><tr><th>ORDEM</th><th>EMPRESA</th><th>INFORMADO</th><th>SALDO DECLARADO</th><th>RESPONSÁVEL / DATA</th><th>STATUS / AÇÕES</th></tr></thead>
-                <tbody id="financial-declarations-list"></tbody>
-              </table>
-              <div class="empty-state" id="financial-declarations-empty" hidden><strong>Nenhuma declaração financeira</strong><p>As declarações das ordens concluídas aparecerão aqui.</p></div>
-            </div>
-          </section>
           <section class="panel directory-panel finance-workflow-panel" id="receivables-section" data-finance-tab-section="accounts">
             <div class="panel-heading"><div><h2>Contas a receber</h2><p id="receivables-summary">Saldos pendentes vinculados às ordens de serviço.</p></div></div>
-            <div class="module-table-wrap finance-table-wrap">
-              <table class="module-table finance-table" id="receivables-table">
-                <thead><tr><th>VENCIMENTO</th><th>ORDEM</th><th>EMPRESA</th><th>VALOR TOTAL</th><th>SALDO</th><th>STATUS / AÇÕES</th></tr></thead>
-                <tbody id="receivables-list"></tbody>
-              </table>
-              <div class="empty-state" id="receivables-empty" hidden><strong>Nenhuma conta a receber</strong><p>Saldos aprovados de ordens concluídas aparecerão aqui.</p></div>
-            </div>
+            <div class="finance-account-groups" id="receivables-list"></div>
+            <div class="empty-state" id="receivables-empty" hidden><strong>Nenhuma conta a receber</strong><p>Saldos aprovados de ordens concluídas aparecerão aqui.</p></div>
             <div class="finance-payment-history" id="receivable-payments-history">
               <h3>Pagamentos registrados</h3>
               <div class="module-table-wrap finance-table-wrap">
@@ -1029,26 +1027,39 @@
               </div>
             </div>
           </section>
-          <section class="panel directory-panel" data-finance-tab-section="movements">
+          <section class="panel directory-panel finance-workflow-panel" id="financial-declarations-section" data-finance-tab-section="accounts">
+            <div class="panel-heading"><div><h2>Conferência financeira das ordens</h2><p id="financial-declarations-summary">Declarações de recebimento e trilha de aprovação.</p></div></div>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table" id="financial-declarations-table">
+                <thead><tr><th>ORDEM</th><th>EMPRESA</th><th>INFORMADO</th><th>SALDO DECLARADO</th><th>RESPONSÁVEL / DATA</th><th>STATUS / AÇÕES</th></tr></thead>
+                <tbody id="financial-declarations-list"></tbody>
+              </table>
+              <div class="empty-state" id="financial-declarations-empty" hidden><strong>Nenhuma declaração financeira</strong><p>As declarações das ordens concluídas aparecerão aqui.</p></div>
+            </div>
+          </section>
+          <section class="panel directory-panel finance-movements-panel" data-finance-tab-section="movements">
             <div class="panel-heading finance-panel-heading">
               <div><h2>Movimentações</h2><p id="finance-transaction-count">0 lançamentos no período</p></div>
-              <div class="finance-filters">
-                <label class="form-field">Mês<input id="finance-month" type="month" aria-label="Filtrar por mês" /></label>
-                <label class="form-field">Tipo<select id="finance-kind-filter" aria-label="Filtrar por tipo"><option value="todos">Todos</option><option value="receita">Receitas</option><option value="despesa">Despesas</option></select></label>
-                <label class="form-field">Empresa<select id="finance-company-filter" aria-label="Filtrar por empresa"><option value="todas">Todas</option><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label>
-              </div>
+              <button class="button button-primary" id="new-finance-transaction-movements" type="button"><span class="plus-icon" aria-hidden="true">+</span> Novo lançamento</button>
             </div>
-            <section class="finance-charts-section" aria-labelledby="finance-movement-charts-title">
+            <div class="finance-movement-summary" id="finance-movement-summary" aria-live="polite"></div>
+            <div class="finance-movement-toolbar">
+              <label class="finance-movement-search"><span class="sr-only">Buscar lançamento</span><input id="finance-movement-search" type="search" placeholder="Buscar por descrição, categoria ou cliente…" autocomplete="off" /></label>
+              <label class="form-field">Mês<input id="finance-month" type="month" aria-label="Filtrar por mês" /></label>
+              <label class="form-field">Empresa<select id="finance-company-filter" aria-label="Filtrar por empresa"><option value="todas">Todas</option><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Acegua Security</option></select></label>
+              <div class="finance-kind-chips" role="group" aria-label="Filtrar por tipo">
+                <button class="finance-kind-chip is-selected" type="button" data-finance-kind-chip="todos" aria-pressed="true">Todas</button>
+                <button class="finance-kind-chip" type="button" data-finance-kind-chip="receita" aria-pressed="false">Entradas</button>
+                <button class="finance-kind-chip" type="button" data-finance-kind-chip="despesa" aria-pressed="false">Saídas</button>
+              </div>
+              <label class="form-field finance-kind-select">Tipo<select id="finance-kind-filter" aria-label="Filtrar por tipo" tabindex="-1" aria-hidden="true"><option value="todos">Todos</option><option value="receita">Receitas</option><option value="despesa">Despesas</option></select></label>
+            </div>
+            <div class="finance-movement-groups" id="finance-table"></div>
+            <div class="empty-state" id="finance-empty" hidden><span class="empty-icon">◷</span><strong>Nenhuma movimentação neste período</strong><p>Registre uma receita recebida ou uma despesa para começar, ou ajuste os filtros.</p></div>
+            <section class="finance-charts-section finance-movement-charts-section" aria-labelledby="finance-movement-charts-title">
               <div class="finance-charts-heading"><div><h3 id="finance-movement-charts-title">Categorias por tipo de movimentação</h3><p>Receitas, despesas e estornos têm gráficos separados, conforme os filtros acima.</p></div></div>
               <div class="finance-pie-grid" id="finance-movement-charts"></div>
             </section>
-            <div class="module-table-wrap finance-table-wrap">
-              <table class="module-table finance-table" id="finance-table-element">
-                <thead><tr><th>DATA</th><th>TIPO</th><th>EMPRESA</th><th>DESCRIÇÃO / CATEGORIA</th><th>ORDEM</th><th>VALOR</th><th><span class="sr-only">Ações</span></th></tr></thead>
-                <tbody id="finance-table"></tbody>
-              </table>
-              <div class="empty-state" id="finance-empty" hidden><span class="empty-icon">◷</span><strong>Nenhuma movimentação neste período</strong><p>Registre uma receita recebida ou uma despesa para começar.</p></div>
-            </div>
             <div class="table-footer"><span>Movimentações financeiras</span><span class="demo-footnote">Fluxo de caixa · receitas confirmadas e despesas registradas</span></div>
           </section>
           </div>
