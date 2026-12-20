@@ -16,17 +16,17 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="assets/images/pwa/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/images/pwa/apple-touch-icon.png" />
-    <link rel="stylesheet" href="assets/styles/style.css?v=1.8.2" />
-    <script src="assets/scripts/supabase-config.js?v=1.8.2" defer></script>
-    <script src="assets/scripts/accounts-payable-rules.js?v=1.8.2" defer></script>
-    <script src="assets/scripts/financial-workflows.js?v=1.8.2" defer></script>
-    <script src="assets/scripts/client-import.js?v=1.8.2" defer></script>
-    <script src="assets/scripts/legacy-storage.js?v=1.8.2" defer></script>
-    <script src="assets/scripts/stock-rules.js?v=1.8.2" defer></script>
-    <script src="assets/scripts/stock-legacy.js?v=1.8.2" defer></script>
-    <script src="assets/scripts/demo-indexeddb.js?v=1.8.2" defer></script>
-    <script src="assets/scripts/demo-seed.js?v=1.8.2" defer></script>
-    <script src="assets/scripts/app.js?v=1.8.2" defer></script>
+    <link rel="stylesheet" href="assets/styles/style.css?v=1.9.0" />
+    <script src="assets/scripts/supabase-config.js?v=1.9.0" defer></script>
+    <script src="assets/scripts/accounts-payable-rules.js?v=1.9.0" defer></script>
+    <script src="assets/scripts/financial-workflows.js?v=1.9.0" defer></script>
+    <script src="assets/scripts/client-import.js?v=1.9.0" defer></script>
+    <script src="assets/scripts/legacy-storage.js?v=1.9.0" defer></script>
+    <script src="assets/scripts/stock-rules.js?v=1.9.0" defer></script>
+    <script src="assets/scripts/stock-legacy.js?v=1.9.0" defer></script>
+    <script src="assets/scripts/demo-indexeddb.js?v=1.9.0" defer></script>
+    <script src="assets/scripts/demo-seed.js?v=1.9.0" defer></script>
+    <script src="assets/scripts/app.js?v=1.9.0" defer></script>
   </head>
   <body>
     <section class="initialization-screen" id="initialization-screen" aria-live="polite" aria-busy="true">
@@ -44,7 +44,7 @@
 
     <section class="auth-screen" id="auth-screen" hidden>
       <div class="auth-card">
-        <img src="assets/images/logosVariants/Logo%20padr%C3%A3o.png" alt="Acegua Security" />
+        <img src="assets/images/acegua-logo-light.svg" alt="Acegua Security" />
         <span class="modal-kicker">SISTEMA OPERACIONAL</span>
         <h1>Acesse sua equipe</h1>
         <p>Entre para consultar e atualizar os dados da Acegua Security.</p>
@@ -61,7 +61,7 @@
 
     <section class="password-change-screen" id="password-change-screen" hidden>
       <div class="auth-card">
-        <img src="assets/images/logosVariants/Logo%20padr%C3%A3o.png" alt="Acegua Security" />
+        <img src="assets/images/acegua-logo-light.svg" alt="Acegua Security" />
         <span class="modal-kicker">PRIMEIRO ACESSO</span>
         <h1>Crie sua senha pessoal</h1>
         <p>Por segurança, troque a senha inicial antes de acessar o sistema.</p>
@@ -80,9 +80,9 @@
         <a class="brand" href="#inicio" aria-label="Acegua Security, início">
           <img
             class="brand-logo"
-            src="assets/images/logosVariants/Logo%20padr%C3%A3o.png"
-            data-light-src="assets/images/logosVariants/Logo%20padr%C3%A3o.png"
-            data-dark-src="assets/images/logosVariants/Logo%20para%20fundo%20preto.png"
+            src="assets/images/acegua-logo-light.svg"
+            data-light-src="assets/images/acegua-logo-light.svg"
+            data-dark-src="assets/images/acegua-logo-dark.svg"
             alt="Acegua Security — proteção sem fronteiras"
           />
         </a>
@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.8.2</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.9.0</div>
         </div>
       </aside>
 
@@ -201,7 +201,7 @@
             </div>
             <img
               class="command-logo-overlay"
-              src="assets/images/logosVariants/Logo%20para%20fundo%20preto.png"
+              src="assets/images/acegua-logo-dark.svg"
               alt="Acegua Security — Proteção sem fronteiras"
             />
             <span class="command-index" aria-hidden="true">AS <i>01</i></span>
@@ -607,7 +607,7 @@
         </section>
         <section class="page-content app-page module-page finance-page" data-page="financeiro" hidden>
           <div class="page-heading">
-            <div><p class="date-line">CONTROLE DE CAIXA</p><h1>Financeiro</h1><p class="heading-copy">Acompanhe o dinheiro recebido e as despesas da empresa.</p></div>
+            <div><p class="date-line">PROTEÇÃO SEM FRONTEIRAS</p><h1>Financeiro</h1><p class="heading-copy">Saldo, entradas da semana, vencimentos e margem em um só olhar.</p></div>
             <button class="button button-primary" id="new-finance-transaction" type="button"><span class="plus-icon" aria-hidden="true">+</span> Nova movimentação</button>
           </div>
           <div class="finance-tabs" role="group" aria-label="Seções do financeiro">
@@ -618,6 +618,49 @@
             <button class="finance-tab" id="finance-tab-analysis" type="button" data-finance-tab-button="analysis" aria-pressed="false" aria-controls="finance-tab-panel">Análises</button>
           </div>
           <div class="finance-tab-content" id="finance-tab-panel" role="region" aria-labelledby="finance-tab-overview">
+          <section class="finance-hero" id="finance-hero" data-finance-tab-section="overview" aria-label="Resumo financeiro">
+            <div class="finance-hero-toolbar">
+              <div><h2 id="finance-hero-title">Resumo da empresa</h2><p>Valores em BRL; UYU convertido pela cotação registrada.</p></div>
+              <label class="finance-hero-company">Empresa
+                <select id="finance-overview-company" aria-label="Empresa do resumo financeiro"></select>
+              </label>
+            </div>
+            <div class="finance-hero-cards">
+              <article class="finance-hero-card">
+                <div class="finance-hero-card-top"><span class="finance-hero-icon is-balance" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9Z"/><path d="M4 10h16M16.5 15h.01"/></svg></span><span>Saldo atual</span></div>
+                <strong class="finance-hero-value" id="finance-hero-balance">—</strong>
+                <small id="finance-hero-balance-note">Total das carteiras</small>
+              </article>
+              <article class="finance-hero-card">
+                <div class="finance-hero-card-top"><span class="finance-hero-icon is-income" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5M5 20h14"/></svg></span><span>Entradas da semana</span></div>
+                <strong class="finance-hero-value" id="finance-hero-week-income">—</strong>
+                <small id="finance-hero-week-note">Semana atual</small>
+              </article>
+              <article class="finance-hero-card">
+                <div class="finance-hero-card-top"><span class="finance-hero-icon is-payable" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"/><path d="M14 3.5v5h5M8.5 13h7M8.5 16.5h5"/></svg></span><span>A pagar</span></div>
+                <strong class="finance-hero-value is-payable" id="finance-hero-payable">—</strong>
+                <small id="finance-hero-payable-note">Nenhuma conta em aberto</small>
+              </article>
+              <article class="finance-hero-card">
+                <div class="finance-hero-card-top"><span class="finance-hero-icon is-receivable" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><span>A receber</span></div>
+                <strong class="finance-hero-value" id="finance-hero-receivable">—</strong>
+                <small id="finance-hero-receivable-note">Nenhum saldo pendente</small>
+              </article>
+            </div>
+            <div class="finance-hero-grid">
+              <article class="finance-hero-panel">
+                <div class="finance-hero-panel-heading"><div><h3>Entradas por semana</h3><p>Receitas recebidas nas últimas 4 semanas (segunda a domingo).</p></div><span class="finance-hero-badge">Últimas 4 semanas</span></div>
+                <div class="finance-week-chart" id="finance-week-chart" role="img" aria-label="Gráfico de entradas por semana"></div>
+                <p class="finance-hero-note" id="finance-week-chart-note"></p>
+              </article>
+              <article class="finance-hero-panel">
+                <div class="finance-hero-panel-heading"><div><h3>Próximos vencimentos</h3><p>Contas a pagar em aberto, da mais urgente para a mais distante.</p></div><button class="finance-hero-link" type="button" data-finance-due-open="payable">Ver todas →</button></div>
+                <ul class="finance-hero-due-list" id="finance-hero-due-list"></ul>
+                <p class="finance-hero-note" id="finance-hero-due-empty" hidden>Nenhuma conta a pagar em aberto. 🎉</p>
+              </article>
+            </div>
+            <p class="finance-margin-alert" id="finance-margin-alert" role="alert" hidden></p>
+          </section>
           <section class="finance-company-summaries" data-finance-tab-section="overview" aria-label="Saldo e resultado por empresa">
             <article class="finance-company-summary" data-company-summary="cenoura_tech_solutions">
               <div class="finance-company-summary-heading"><span class="finance-company-symbol">CT</span><div><h2>Cenoura Tech Solutions</h2><p>Saldo total das carteiras (BRL)</p></div></div>
