@@ -433,6 +433,21 @@ td:last-child, th:last-child { padding-right: 14px; text-align: right; }
 .order-photo { position: relative; aspect-ratio: 4 / 3; overflow: hidden; margin: 0; border: 1px solid #e1e2e6; border-radius: 4px; background: #f0f1f3; }
 .order-photo img { width: 100%; height: 100%; object-fit: cover; }
 .order-photo button { position: absolute; top: 4px; right: 4px; width: 23px; height: 23px; border: 1px solid rgba(255,255,255,.55); border-radius: 50%; background: rgba(26,29,33,.78); color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+.order-signature-section { min-width: 0; padding: 13px; border: 1px solid #e8e9ec; border-radius: 6px; background: #fbfbfc; }
+.order-signature-section[hidden],.order-signature-preview[hidden],#order-signature-pad-wrap[hidden] { display: none; }
+.order-signature-badge { flex: 0 0 auto; padding: 4px 8px; border-radius: 999px; background: #e7f4ec; color: #237044; font-size: 8px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.order-signature-preview { margin: 12px 0 0; padding: 10px; border: 1px solid #e1e2e6; border-radius: 5px; background: #fff; }
+.order-signature-preview img { display: block; width: min(100%,460px); max-height: 150px; margin: 0 auto; object-fit: contain; }
+.order-signature-preview figcaption { margin-top: 7px; color: #626a73; font-size: 9px; text-align: center; }
+#order-signature-pad { display: block; width: 100%; aspect-ratio: 3 / 1; margin-top: 12px; border: 1px dashed #c9ccd2; border-radius: 5px; background: #fff; cursor: crosshair; touch-action: none; }
+#order-signature-pad.is-disabled { cursor: not-allowed; opacity: .62; }
+.order-signature-fields { display: grid; grid-template-columns: minmax(180px,1fr) auto; align-items: end; gap: 10px; margin-top: 10px; }
+.order-signature-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.order-signature-actions .button { min-height: 38px; }
+.order-receipt-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 13px; border-top: 1px solid #e8e9ec; }
+.order-receipt-actions > div:first-child { display: grid; gap: 3px; }
+.order-receipt-actions strong { color: #34363c; font-size: 11px; }
+.order-receipt-actions span { color: #898c94; font-size: 9px; }
 .order-details-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .order-details-actions .form-actions { flex: 0 0 auto; }
 .order-save-note { color: #858992; font-size: 8px; }
@@ -593,6 +608,10 @@ td:last-child, th:last-child { padding-right: 14px; text-align: right; }
   .order-item-add-panel > .button { grid-column: 1 / -1; }
   .order-item-fields { grid-template-columns: 1fr 1fr; }
   .order-photo-heading { align-items: flex-start; flex-direction: column; }
+  .order-signature-fields { grid-template-columns: 1fr; }
+  .order-signature-actions { justify-content: stretch; }
+  .order-signature-actions .button { flex: 1 1 calc(50% - 8px); min-height: 44px; }
+  .order-receipt-actions { align-items: stretch; flex-direction: column; }
   .order-details-actions { align-items: stretch; flex-direction: column-reverse; gap: 0; }
   .order-details-actions .form-actions { width: 100%; flex-wrap: wrap; }
   .order-details-actions .form-actions .button { flex: 1 1 calc(50% - 8px); }
@@ -1138,6 +1157,13 @@ html[data-theme="dark"] .order-save-note { color: #a6adb6; }
 html[data-theme="dark"] .photo-upload-button { border-color: #674346; background: #252e38; color: #ff858a; }
 html[data-theme="dark"] .photo-upload-button:hover { background: #303943; }
 html[data-theme="dark"] .order-photo { border-color: #414b56; background: #252e38; }
+html[data-theme="dark"] .order-signature-section { border-color: #414b56; background: #151c23; }
+html[data-theme="dark"] .order-signature-badge { background: #203b2e; color: #9cddb2; }
+html[data-theme="dark"] .order-signature-preview { border-color: #414b56; }
+html[data-theme="dark"] .order-signature-preview figcaption,
+html[data-theme="dark"] .order-receipt-actions span { color: #a6adb6; }
+html[data-theme="dark"] .order-receipt-actions { border-top-color: #303943; }
+html[data-theme="dark"] .order-receipt-actions strong { color: #e8ebef; }
 html[data-theme="dark"] .demo-label { border-color: #55383a; background: #33272a; color: #f0b4b6; }
 html[data-theme="dark"] .cloud-action { border-color: #674346; background: #252e38; color: #ff858a; }
 html[data-theme="dark"] .theme-toggle { border-color: #48535e; background: #252e38; color: #f2c56f; }
