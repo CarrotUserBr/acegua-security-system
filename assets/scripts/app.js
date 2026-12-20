@@ -277,7 +277,7 @@ const elements = {
   receivablesSection: document.querySelector("#receivables-section"),
   receivablesList: document.querySelector("#receivables-list"),
   receivablesEmpty: document.querySelector("#receivables-empty"),
-  receivablesTable: document.querySelector("#receivables-table"),
+  receivablesTable: document.querySelector("#receivables-list"),
   receivablesSummary: document.querySelector("#receivables-summary"),
   receivablePaymentsHistory: document.querySelector("#receivable-payments-history"),
   receivablePaymentsList: document.querySelector("#receivable-payments-list"),
@@ -335,7 +335,7 @@ const elements = {
   catalogImagePreviewImage: document.querySelector("#catalog-image-preview-img"),
   teamNavLink: document.querySelector('.nav-link[data-page="equipe"]'),
   financeTable: document.querySelector("#finance-table"),
-  financeTableElement: document.querySelector("#finance-table-element"),
+  financeTableElement: document.querySelector("#finance-table"),
   financeEmpty: document.querySelector("#finance-empty"),
   financeMonth: document.querySelector("#finance-month"),
   financeKindFilter: document.querySelector("#finance-kind-filter"),
@@ -496,6 +496,8 @@ let stockAlertSequence = 0;
 const demoProviderOperations = new Set();
 let activeTeamTab = "users";
 let activeFinanceTab = "overview";
+let activeFinanceAccountView = "payable";
+let financeMovementSearch = "";
 let toastTimeout;
 let deferredInstallPrompt = null;
 
@@ -4135,22 +4137,42 @@ function renderFinancialWorkflow() {
     : `${visibleDeclarations.length} ${visibleDeclarations.length === 1 ? "declaração registrada" : "declarações registradas"}.`;
 
   const visibleReceivables = accountsReceivable.filter((entry) => hasCompanyAccess(entry.company));
-  elements.receivablesList.innerHTML = visibleReceivables.map((entry) => {
+  const receivableCard = (entry) => {
     const paymentAction = Number(entry.balanceDue) > 0 && canReview
-      ? `<button class="row-action-text" type="button" data-pay-receivable="${escapeHtml(entry.id)}">Registrar pagamento</button>`
-      : '<span class="module-muted">—</span>';
+      ? `<button class="button button-primary finance-account-primary" type="button" data-pay-receivable="${escapeHtml(entry.id)}">Receber</button>`
+      : "";
     const status = Number(entry.balanceDue) === 0 ? "Quitada" : Number(entry.amountPaid) > 0 ? "Parcial" : "Em aberto";
     const dueBadge = entry.dueDate && Number(entry.balanceDue) > 0
       ? financeDueBadge(entry.dueDate, todayDateValue()) : null;
-    return `<tr>
-      <td data-label="Vencimento"><strong class="finance-due-date">${escapeHtml(entry.dueDate ? formatDate(entry.dueDate) : "—")}</strong>${dueBadge ? `<span class="finance-hero-due-badge is-${dueBadge.tone}">${escapeHtml(dueBadge.label)}</span>` : ""}</td>
-      <td data-label="Ordem"><strong>${escapeHtml(entry.serviceOrderReference)}</strong></td>
-      <td data-label="Empresa"><span class="finance-company-badge">${escapeHtml(companyLabel(entry.company))}</span></td>
-      <td data-label="Valor total" class="finance-amount">${escapeHtml(formatCurrency(entry.totalAmount))}</td>
-      <td data-label="Saldo" class="finance-amount is-income">${escapeHtml(formatCurrency(entry.balanceDue))}</td>
-      <td data-label="Status / ações"><span class="finance-review-status${entry.balanceDue > 0 ? " is-pending" : " is-approved"}">${status}</span><div class="module-row-actions">${paymentAction}</div></td>
-    </tr>`;
-  }).join("");
+    return `<article class="finance-account-card">
+      <div class="finance-account-main">
+        <strong>OS ${escapeHtml(entry.serviceOrderReference)}</strong>
+        <small>Valor total ${escapeHtml(formatCurrency(entry.totalAmount))}${entry.dueDate ? ` · vence ${escapeHtml(formatDate(entry.dueDate))}` : ""}</small>
+        <span class="finance-company-badge">${escapeHtml(companyLabel(entry.company))}</span>
+      </div>
+      <div class="finance-account-side">
+        ${dueBadge ? `<span class="finance-hero-due-badge is-${dueBadge.tone}">${escapeHtml(dueBadge.label)}</span>` : ""}
+        <strong class="finance-account-amount is-income">${escapeHtml(formatCurrency(entry.balanceDue))}</strong>
+        <small>Saldo a receber</small>
+        <span class="finance-review-status${entry.balanceDue > 0 ? " is-pending" : " is-approved"}">${status}</span>
+      </div>
+      <div class="finance-account-actions">${paymentAction}</div>
+    </article>`;
+  };
+  const receivableGroups = groupFinanceAccountsByDue(visibleReceivables.map((entry) => ({
+    dueDate: entry.dueDate,
+    open: Number(entry.balanceDue) > 0,
+    balanceCents: Math.round(Number(entry.balanceDue) * 100),
+    entry,
+  })), todayDateValue());
+  elements.receivablesList.innerHTML = receivableGroups.map((group) => `
+    <section class="finance-account-group" aria-label="${escapeHtml(group.label)}">
+      <header class="finance-group-heading">
+        <h3>${escapeHtml(group.label)}</h3>
+        <span>${group.count} ${group.count === 1 ? "conta" : "contas"} · <strong>${escapeHtml(formatCurrency(group.totalCents / 100))}</strong></span>
+      </header>
+      <div class="finance-account-cards">${group.items.map((item) => receivableCard(item.entry)).join("")}</div>
+    </section>`).join("");
   elements.receivablesTable.hidden = visibleReceivables.length === 0;
   elements.receivablesEmpty.hidden = visibleReceivables.length > 0;
   const outstanding = visibleReceivables.filter((entry) => Number(entry.balanceDue) > 0);
@@ -6844,7 +6866,7 @@ function renderDemoPayables() {
     Array.from(payableChartGroups.values()),
     "Nenhuma conta em aberto corresponde aos filtros atuais.",
   );
-  document.querySelector("#demo-payable-list").innerHTML = visible.map((account) => {
+  const payableCard = (account) => {
     const paid = demoPayablePayments.filter((payment) => payment.payableId === account.id && !reversedPayments.has(payment.id))
       .reduce((sum, payment) => sum + Math.round(Number(payment.principal) * 100), 0);
     const balance = (Math.round(Number(account.amount) * 100) - paid) / 100;
@@ -6853,17 +6875,52 @@ function renderDemoPayables() {
     const dueBadge = balance > 0 && !account.cancelled
       ? financeDueBadge(account.dueDate, todayDateValue()) : null;
     const statusTone = { pending: "is-pending", partial: "is-pending", paid: "is-approved", overdue: "is-rejected", cancelled: "" }[status] || "";
-    return `<tr><td data-label="Vencimento"><strong class="finance-due-date">${escapeHtml(formatDate(account.dueDate))}</strong>${dueBadge ? `<span class="finance-hero-due-badge is-${dueBadge.tone}">${escapeHtml(dueBadge.label)}</span>` : ""}</td>
-      <td data-label="Descrição"><strong>${escapeHtml(account.description)}</strong><small>${escapeHtml(account.category)}${supplier ? ` · ${escapeHtml(supplier.name)}` : ""}${account.recurrenceId ? ` · Recorrência #${account.recurrenceIndex + 1}` : ""}</small></td>
-      <td data-label="Empresa"><span class="finance-company-badge">${escapeHtml(companyLabel(account.company))}</span></td>
-      <td data-label="Valor" class="finance-amount">${escapeHtml(formatCurrency(Number(account.amount), account.currency))}</td>
-      <td data-label="Saldo" class="finance-amount is-expense">${escapeHtml(formatCurrency(balance, account.currency))}${account.cancelled ? " (cancelado)" : ""}</td>
-      <td data-label="Situação"><span class="finance-review-status ${statusTone}">${labels[status]}</span></td><td data-label="Ações">
-      ${balance > 0 && !account.cancelled && hasPermission("finance.create") ? `<button type="button" class="row-action-text" data-demo-payable-pay="${escapeHtml(account.id)}">Pagar</button>` : ""}
-      ${!account.cancelled && (!isDemoEnvironment() || !demoPayablePayments.some((payment) => payment.payableId === account.id)) && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-demo-payable-edit="${escapeHtml(account.id)}">Editar</button>` : ""}
-      ${balance > 0 && !account.cancelled && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-demo-payable-cancel-account="${escapeHtml(account.id)}">Cancelar saldo</button>` : ""}
-      <button type="button" class="row-action-text" data-demo-payable-history="${escapeHtml(account.id)}">Histórico</button></td></tr>`;
-  }).join("");
+    const primaryAction = balance > 0 && !account.cancelled && hasPermission("finance.create")
+      ? `<button type="button" class="button button-primary finance-account-primary" data-demo-payable-pay="${escapeHtml(account.id)}">Pagar</button>` : "";
+    const secondaryActions = [
+      !account.cancelled && (!isDemoEnvironment() || !demoPayablePayments.some((payment) => payment.payableId === account.id)) && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-demo-payable-edit="${escapeHtml(account.id)}">Editar</button>` : "",
+      balance > 0 && !account.cancelled && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-demo-payable-cancel-account="${escapeHtml(account.id)}">Cancelar saldo</button>` : "",
+      `<button type="button" class="row-action-text" data-demo-payable-history="${escapeHtml(account.id)}">Histórico</button>`,
+    ].filter(Boolean).join("");
+    return `<article class="finance-account-card">
+      <div class="finance-account-main">
+        <strong>${escapeHtml(account.description)}</strong>
+        <small>${escapeHtml(account.category)}${supplier ? ` · ${escapeHtml(supplier.name)}` : ""}${account.recurrenceId ? ` · Recorrência #${account.recurrenceIndex + 1}` : ""} · vence ${escapeHtml(formatDate(account.dueDate))}</small>
+        <span class="finance-company-badge">${escapeHtml(companyLabel(account.company))}</span>
+      </div>
+      <div class="finance-account-side">
+        ${dueBadge ? `<span class="finance-hero-due-badge is-${dueBadge.tone}">${escapeHtml(dueBadge.label)}</span>` : ""}
+        <strong class="finance-account-amount is-expense">${escapeHtml(formatCurrency(balance, account.currency))}${account.cancelled ? " (cancelado)" : ""}</strong>
+        <small>Valor original ${escapeHtml(formatCurrency(Number(account.amount), account.currency))}</small>
+        <span class="finance-review-status ${statusTone}">${labels[status]}</span>
+      </div>
+      <div class="finance-account-actions">${primaryAction}<div class="module-row-actions">${secondaryActions}</div></div>
+    </article>`;
+  };
+  const payableGroups = groupFinanceAccountsByDue(visible.map((account) => {
+    const paid = paidByPayable.get(account.id) || 0;
+    const balanceCents = Math.max(0, Math.round(Number(account.amount) * 100) - paid);
+    const status = window.AceguaAccountsPayableRules.status(
+      account, (paid / 100).toFixed(2), todayDateValue(),
+    );
+    const converted = amountInBRL(
+      balanceCents / 100, account.currency || "BRL", currentExchangeRate(account.company),
+    );
+    return {
+      dueDate: account.dueDate,
+      open: ["pending", "partial", "overdue"].includes(status) && balanceCents > 0,
+      balanceCents: converted === null ? null : Math.round(converted * 100),
+      account,
+    };
+  }), todayDateValue());
+  document.querySelector("#demo-payable-list").innerHTML = payableGroups.map((group) => `
+    <section class="finance-account-group" aria-label="${escapeHtml(group.label)}">
+      <header class="finance-group-heading">
+        <h3>${escapeHtml(group.label)}</h3>
+        <span>${group.count} ${group.count === 1 ? "conta" : "contas"} · <strong>${escapeHtml(formatCurrency(group.totalCents / 100))}</strong></span>
+      </header>
+      <div class="finance-account-cards">${group.items.map((item) => payableCard(item.account)).join("")}</div>
+    </section>`).join("");
   document.querySelector("#demo-payable-empty").hidden = visible.length > 0;
   const frequencies = { weekly: "Semanal", monthly: "Mensal", yearly: "Anual" };
   const statuses = { active: "Ativa", paused: "Pausada", cancelled: "Cancelada" };
@@ -7718,6 +7775,120 @@ function financeMarginAlert(balanceCents, payableCents) {
   };
 }
 
+// --- Reorganização do Financeiro -------------------------------------------
+// Funções puras (testáveis em Node): resumo e agrupamento de movimentações
+// por dia e de contas por vencimento. Não alteram nenhum cálculo existente;
+// só organizam a apresentação (resumo primeiro, conteúdo agrupado).
+
+function financeDayLabel(dateValue, today) {
+  const date = String(dateValue || "").slice(0, 10);
+  const reference = String(today || "").slice(0, 10);
+  if (!date) return "Sem data";
+  if (date === reference) return `Hoje · ${formatDate(date)}`;
+  if (date === financeAddDays(reference, -1)) return `Ontem · ${formatDate(date)}`;
+  if (date === financeAddDays(reference, 1)) return `Amanhã · ${formatDate(date)}`;
+  return formatDate(date);
+}
+
+// items: [{ date, signedCents, ... }] já convertidos para BRL.
+// Retorna grupos do dia mais recente para o mais antigo, com total do dia.
+function groupFinanceMovementsByDay(items, today) {
+  const groups = new Map();
+  (items || []).forEach((item) => {
+    if (!item) return;
+    const date = String(item.date || "").slice(0, 10);
+    if (!groups.has(date)) {
+      groups.set(date, {
+        date, label: financeDayLabel(date, today), totalCents: 0, count: 0, items: [],
+      });
+    }
+    const group = groups.get(date);
+    group.items.push(item);
+    group.count += 1;
+    if (Number.isFinite(item.signedCents)) group.totalCents += item.signedCents;
+  });
+  return Array.from(groups.values())
+    .sort((left, right) => right.date.localeCompare(left.date));
+}
+
+// items: [{ kind: "income"|"expense", amountCents, reversal }] em BRL.
+// Estorno de despesa reduz as saídas, como nos totais já existentes.
+function financeMovementTotals(items) {
+  const totals = {
+    incomeCents: 0, expenseCents: 0, resultCents: 0, incomeCount: 0, expenseCount: 0,
+  };
+  (items || []).forEach((item) => {
+    if (!item || !Number.isFinite(item.amountCents)) return;
+    if (item.kind === "income") {
+      totals.incomeCents += item.amountCents;
+      totals.incomeCount += 1;
+    } else {
+      totals.expenseCents += item.amountCents * (item.reversal ? -1 : 1);
+      totals.expenseCount += 1;
+    }
+  });
+  totals.resultCents = totals.incomeCents - totals.expenseCents;
+  return totals;
+}
+
+const FINANCE_MONTH_NAMES = [
+  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+];
+
+// Balde de vencimento para agrupar contas: vencidas, hoje, amanhã, esta
+// semana (2–7 dias), restante do mês, meses seguintes e encerradas.
+function financeDueBucket(dueDate, today, open = true) {
+  const due = String(dueDate || "").slice(0, 10);
+  const reference = String(today || "").slice(0, 10);
+  if (!open) return { key: "closed", label: "Encerradas", order: 90 };
+  if (!due) return { key: "nodate", label: "Sem vencimento", order: 80 };
+  const days = Math.round(
+    (new Date(`${due}T12:00:00Z`) - new Date(`${reference}T12:00:00Z`)) / 86400000,
+  );
+  if (!Number.isFinite(days)) return { key: "nodate", label: "Sem vencimento", order: 80 };
+  if (days < 0) return { key: "overdue", label: "Vencidas", order: 0 };
+  if (days === 0) return { key: "today", label: `Hoje · ${formatDate(due)}`, order: 1 };
+  if (days === 1) return { key: "tomorrow", label: `Amanhã · ${formatDate(due)}`, order: 2 };
+  if (days <= 7) return { key: "week", label: "Esta semana", order: 3 };
+  if (due.slice(0, 7) === reference.slice(0, 7)) {
+    return { key: "month", label: "Ainda este mês", order: 4 };
+  }
+  const monthIndex = Number(due.slice(5, 7)) - 1;
+  const sameYear = due.slice(0, 4) === reference.slice(0, 4);
+  const monthOffset = (Number(due.slice(0, 4)) - Number(reference.slice(0, 4))) * 12
+    + (monthIndex - (Number(reference.slice(5, 7)) - 1));
+  return {
+    key: `month-${due.slice(0, 7)}`,
+    label: sameYear ? FINANCE_MONTH_NAMES[monthIndex] : `${FINANCE_MONTH_NAMES[monthIndex]} de ${due.slice(0, 4)}`,
+    order: 10 + monthOffset,
+  };
+}
+
+// items: [{ dueDate, open, balanceCents, ... }]. Grupos ordenados por
+// urgência; dentro do grupo, vencimento mais próximo primeiro.
+function groupFinanceAccountsByDue(items, today) {
+  const groups = new Map();
+  (items || []).forEach((item) => {
+    if (!item) return;
+    const bucket = financeDueBucket(item.dueDate, today, item.open !== false);
+    if (!groups.has(bucket.key)) {
+      groups.set(bucket.key, { ...bucket, totalCents: 0, count: 0, items: [] });
+    }
+    const group = groups.get(bucket.key);
+    group.items.push(item);
+    group.count += 1;
+    if (Number.isFinite(item.balanceCents)) group.totalCents += item.balanceCents;
+  });
+  return Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      items: group.items.slice().sort((left, right) =>
+        String(left.dueDate || "9999").localeCompare(String(right.dueDate || "9999"))),
+    }))
+    .sort((left, right) => left.order - right.order);
+}
+
 function companyWalletBalanceCentsBRL(company) {
   const exchangeRate = currentExchangeRate(company);
   let totalCents = 0;
@@ -7779,6 +7950,116 @@ function financeDueBadge(dueDate, today) {
   if (days === 1) return { label: `amanhã · ${dateLabel}`, tone: "urgent" };
   if (days <= 7) return { label: `em ${days} dias · ${dateLabel}`, tone: "soon" };
   return { label: dateLabel, tone: "later" };
+}
+
+// Seletor segmentado de Contas (A pagar / A receber / Recorrências):
+// mostra só a área escolhida, com contadores e resumo de urgência.
+function updateFinanceAccountView() {
+  document.querySelectorAll("[data-finance-account-view]").forEach((button) => {
+    const isSelected = button.dataset.financeAccountView === activeFinanceAccountView;
+    button.classList.toggle("is-selected", isSelected);
+    button.setAttribute("aria-pressed", String(isSelected));
+  });
+  const payablesSection = document.querySelector("#demo-payables-section");
+  const showPayables = activeFinanceAccountView === "payable"
+    || activeFinanceAccountView === "recurrences";
+  payablesSection.classList.toggle("finance-account-view-hidden", !showPayables);
+  payablesSection.classList.toggle(
+    "is-recurrences-only", activeFinanceAccountView === "recurrences",
+  );
+  const showReceivables = activeFinanceAccountView === "receivable";
+  [elements.receivablesSection, elements.financialDeclarationsSection]
+    .forEach((section) => {
+      if (section) section.classList.toggle("finance-account-view-hidden", !showReceivables);
+    });
+  document.querySelectorAll(".finance-note[data-finance-tab-section=\"accounts\"]")
+    .forEach((note) => note.classList.toggle("finance-account-view-hidden", !showReceivables));
+}
+
+function financeOpenPayableEntries() {
+  const paidByPayable = payablePaidCentsById();
+  const today = todayDateValue();
+  return demoAccountsPayable.flatMap((account) => {
+    if (!hasCompanyAccess(account.company)) return [];
+    const paidCents = paidByPayable.get(account.id) || 0;
+    const status = window.AceguaAccountsPayableRules.status(
+      account, (paidCents / 100).toFixed(2), today,
+    );
+    const balanceCents = Math.max(0, Math.round(Number(account.amount) * 100) - paidCents);
+    if (!["pending", "partial", "overdue"].includes(status) || !balanceCents) return [];
+    const converted = amountInBRL(
+      balanceCents / 100, account.currency || "BRL", currentExchangeRate(account.company),
+    );
+    return [{
+      dueDate: account.dueDate,
+      balanceCents: converted === null ? null : Math.round(converted * 100),
+      unavailable: converted === null,
+    }];
+  });
+}
+
+function renderFinanceAccountsShell() {
+  const summary = document.querySelector("#finance-accounts-summary");
+  if (!summary) return;
+  const today = todayDateValue();
+  const payables = financeOpenPayableEntries();
+  const receivables = accountsReceivable
+    .filter((entry) => hasCompanyAccess(entry.company) && Number(entry.balanceDue) > 0)
+    .map((entry) => ({
+      dueDate: entry.dueDate,
+      balanceCents: Math.round(Number(entry.balanceDue) * 100),
+      unavailable: false,
+    }));
+  const recurrences = demoPayableRecurrences
+    .filter((entry) => hasCompanyAccess(entry.company) && entry.status !== "cancelled");
+  const setCount = (selector, value) => {
+    const element = document.querySelector(selector);
+    if (element) element.textContent = String(value);
+  };
+  setCount("#finance-accounts-count-payable", payables.length);
+  setCount("#finance-accounts-count-receivable", receivables.length);
+  setCount("#finance-accounts-count-recurrences", recurrences.length);
+
+  const urgencyCards = (entries, emptyLabel) => {
+    const bucketOf = (entry) => financeDueBucket(entry.dueDate, today, true).key;
+    const sum = (list) => list.reduce(
+      (total, entry) => total + (entry.balanceCents || 0), 0,
+    );
+    const overdue = entries.filter((entry) => bucketOf(entry) === "overdue");
+    const soon = entries.filter((entry) => ["today", "tomorrow"].includes(bucketOf(entry)));
+    const next30 = entries.filter((entry) => {
+      const days = Math.round(
+        (new Date(`${String(entry.dueDate || "").slice(0, 10)}T12:00:00Z`)
+          - new Date(`${today}T12:00:00Z`)) / 86400000,
+      );
+      return Number.isFinite(days) && days >= 0 && days <= 30;
+    });
+    const unavailable = entries.some((entry) => entry.unavailable);
+    const card = (label, list, tone) => `<article class="finance-accounts-summary-card${tone ? ` is-${tone}` : ""}">
+      <span>${label}</span>
+      <strong>${escapeHtml(formatCurrency(sum(list) / 100))}</strong>
+      <small>${list.length} ${list.length === 1 ? "conta" : "contas"}${unavailable ? " · parte em UYU sem cotação" : ""}</small>
+    </article>`;
+    if (!entries.length) {
+      return `<article class="finance-accounts-summary-card is-empty"><span>${emptyLabel}</span><strong>${escapeHtml(formatCurrency(0))}</strong><small>Nada em aberto</small></article>`;
+    }
+    return card("Vencidas", overdue, overdue.length ? "overdue" : "")
+      + card("Vence hoje ou amanhã", soon, soon.length ? "urgent" : "")
+      + card("Próximos 30 dias", next30, "");
+  };
+
+  if (activeFinanceAccountView === "payable") {
+    summary.innerHTML = urgencyCards(payables, "A pagar em aberto");
+  } else if (activeFinanceAccountView === "receivable") {
+    summary.innerHTML = urgencyCards(receivables, "A receber em aberto");
+  } else {
+    const active = recurrences.filter((entry) => entry.status === "active");
+    const paused = recurrences.filter((entry) => entry.status === "paused");
+    summary.innerHTML = `<article class="finance-accounts-summary-card"><span>Recorrências ativas</span><strong>${active.length}</strong><small>Geram ocorrências sob demanda</small></article>`
+      + `<article class="finance-accounts-summary-card"><span>Pausadas</span><strong>${paused.length}</strong><small>Retome quando quiser</small></article>`
+      + `<article class="finance-accounts-summary-card"><span>Contas a pagar em aberto</span><strong>${payables.length}</strong><small>Inclui ocorrências já geradas</small></article>`;
+  }
+  updateFinanceAccountView();
 }
 
 function renderFinanceOverviewHero() {
@@ -7912,9 +8193,22 @@ function renderFinance() {
   const selectedMonth = elements.financeMonth.value;
   const selectedKind = elements.financeKindFilter.value || "todos";
   const monthTransactions = financialTransactions.filter((transaction) => !selectedMonth || transaction.date.startsWith(selectedMonth));
-  const visibleTransactions = monthTransactions.filter((transaction) =>
-    (selectedKind === "todos" || (transaction.payableReversalOf ? "despesa" : transaction.kind) === selectedKind)
-    && (elements.financeCompanyFilter.value === "todas" || financeTransactionCompany(transaction) === elements.financeCompanyFilter.value));
+  const movementSearch = financeMovementSearch.trim().toLocaleLowerCase("pt-BR");
+  const matchesMovementSearch = (transaction) => {
+    if (!movementSearch) return true;
+    const linkedOrder = orders.find((order) => order.id === transaction.serviceOrderId);
+    const linkedClient = clients.find((client) => client.id === transaction.clientId);
+    return [transaction.description, transaction.category,
+      companyLabel(financeTransactionCompany(transaction)),
+      linkedOrder?.client, linkedClient?.name]
+      .some((value) => String(value || "").toLocaleLowerCase("pt-BR").includes(movementSearch));
+  };
+  const baseTransactions = monthTransactions.filter((transaction) =>
+    hasCompanyAccess(financeTransactionCompany(transaction))
+    && (elements.financeCompanyFilter.value === "todas" || financeTransactionCompany(transaction) === elements.financeCompanyFilter.value)
+    && matchesMovementSearch(transaction));
+  const visibleTransactions = baseTransactions.filter((transaction) =>
+    selectedKind === "todos" || (transaction.payableReversalOf ? "despesa" : transaction.kind) === selectedKind);
   const overviewChartGroups = new Map();
   monthTransactions.filter((transaction) => hasCompanyAccess(financeTransactionCompany(transaction))
     && (elements.financeCompanyFilter.value === "todas"
@@ -7998,7 +8292,37 @@ function renderFinance() {
     balanceElement.classList.toggle("finance-balance-negative", !missingRate.receita && !missingRate.despesa && balanceCents < 0);
   });
   elements.financeTransactionCount.textContent = `${visibleTransactions.length} ${visibleTransactions.length === 1 ? "lançamento" : "lançamentos"} no período`;
-  elements.financeTable.innerHTML = visibleTransactions.map((transaction) => {
+  document.querySelectorAll("[data-finance-kind-chip]").forEach((chip) => {
+    const isSelected = chip.dataset.financeKindChip === selectedKind;
+    chip.classList.toggle("is-selected", isSelected);
+    chip.setAttribute("aria-pressed", String(isSelected));
+  });
+  // Resumo do período (mês + empresa + busca; o chip de tipo não altera o
+  // resumo). Valores em BRL pelo snapshot de cotação de cada lançamento.
+  const toBRLCents = (transaction) => {
+    const rate = transaction.fxSnapshotRate ? { rate: transaction.fxSnapshotRate } : null;
+    const value = amountInBRL(transaction.amount, transaction.currency || "BRL", rate);
+    return value === null ? null : Math.round(value * 100);
+  };
+  let summaryUnavailable = 0;
+  const summaryEntries = baseTransactions.flatMap((transaction) => {
+    const amountCents = toBRLCents(transaction);
+    if (amountCents === null) { summaryUnavailable += 1; return []; }
+    return [{
+      kind: transaction.kind === "receita" && !transaction.payableReversalOf ? "income" : "expense",
+      amountCents,
+      reversal: Boolean(transaction.payableReversalOf),
+    }];
+  });
+  const movementTotals = financeMovementTotals(summaryEntries);
+  const periodLabel = selectedMonth
+    ? `${FINANCE_MONTH_NAMES[Number(selectedMonth.slice(5, 7)) - 1]} de ${selectedMonth.slice(0, 4)}`
+    : "Todos os períodos";
+  document.querySelector("#finance-movement-summary").innerHTML = `
+    <article class="finance-movement-summary-card is-income"><span>Entradas · ${escapeHtml(periodLabel)}</span><strong>${escapeHtml(formatCurrency(movementTotals.incomeCents / 100))}</strong><small>${movementTotals.incomeCount} ${movementTotals.incomeCount === 1 ? "lançamento" : "lançamentos"}</small></article>
+    <article class="finance-movement-summary-card is-expense"><span>Saídas · ${escapeHtml(periodLabel)}</span><strong>${escapeHtml(formatCurrency(movementTotals.expenseCents / 100))}</strong><small>${movementTotals.expenseCount} ${movementTotals.expenseCount === 1 ? "lançamento" : "lançamentos"}</small></article>
+    <article class="finance-movement-summary-card is-result"><span>Resultado · ${escapeHtml(periodLabel)}</span><strong class="${movementTotals.resultCents < 0 ? "is-negative" : ""}">${escapeHtml(formatCurrency(movementTotals.resultCents / 100))}</strong><small>${summaryUnavailable ? `${summaryUnavailable} lançamento(s) em UYU fora do resumo por falta de cotação histórica` : "Entradas menos saídas, em BRL"}</small></article>`;
+  const movementCard = (transaction) => {
     const linkedOrder = hasPermission("orders.view")
       ? orders.find((order) => order.id === transaction.serviceOrderId)
       : null;
@@ -8008,8 +8332,8 @@ function renderFinance() {
       ? linkedOrder.clientId
       : null;
     const orderLabel = linkedOrder
-      ? `<span>${clientProfileLinkMarkup(orderClientId, linkedOrder.client)}</span><small>${escapeHtml(linkedOrder.id)}</small>`
-      : '<span class="module-muted">—</span>';
+      ? ` · ${clientProfileLinkMarkup(orderClientId, linkedOrder.client)} · ${escapeHtml(linkedOrder.id)}`
+      : "";
     const managedPosting = transaction.financialTransferId || transaction.payablePaymentId || transaction.payableReversalOf
       || transaction.id.startsWith("OS-DECL-")
       || transaction.id.startsWith("OS-PAY-");
@@ -8019,25 +8343,51 @@ function renderFinance() {
         hasPermission("finance.edit") ? `<button class="row-action-text" type="button" data-edit-transaction="${escapeHtml(transaction.id)}">Editar</button>` : "",
         hasPermission("finance.delete") ? `<button class="row-action-text" type="button" data-delete-transaction="${escapeHtml(transaction.id)}">Excluir</button>` : "",
       ].filter(Boolean).join("");
-    const kindLabel = transaction.payableReversalOf ? "Estorno de despesa" : transaction.kind === "receita" ? "Receita recebida" : "Despesa";
+    const isIncome = transaction.kind === "receita" && !transaction.payableReversalOf;
+    const kindLabel = transaction.payableReversalOf ? "Estorno de despesa" : isIncome ? "Receita recebida" : "Despesa";
     const company = financeTransactionCompany(transaction);
     const wallet = financialWallets.find((entry) => entry.id === transaction.walletId);
-    return `<tr>
-      <td data-label="Data">${escapeHtml(formatDate(transaction.date))}</td>
-      <td data-label="Tipo"><span class="finance-kind ${transaction.kind === "receita" ? "finance-kind-income" : "finance-kind-expense"}">${kindLabel}</span></td>
-      <td data-label="Empresa"><span class="finance-company-badge">${escapeHtml(companyLabel(company))}</span></td>
-      <td data-label="Descrição / categoria"><strong class="finance-description">${escapeHtml(transaction.description)}</strong><small class="finance-category">${escapeHtml(transaction.category)}</small></td>
-      <td data-label="Ordem"><span class="finance-order-cell">${orderLabel}</span></td>
-      <td data-label="Valor" class="finance-amount ${transaction.kind === "receita" ? "is-income" : "is-expense"}">${transaction.kind === "receita" ? "+" : "−"}${escapeHtml(formatCurrency(Number(transaction.amount), transaction.currency || "BRL"))}<small>${escapeHtml(wallet ? wallet.name : "Sem carteira (registro antigo)")}</small></td>
-      <td data-label="Ações"><div class="module-row-actions">${actions || '<span class="module-muted">—</span>'}</div></td>
-    </tr>`;
-  }).join("");
+    return `<article class="finance-movement-card">
+      <span class="finance-movement-icon ${isIncome ? "is-income" : "is-expense"}" aria-hidden="true">${isIncome ? "↓" : "↑"}</span>
+      <div class="finance-movement-main">
+        <strong class="finance-description">${escapeHtml(transaction.description)}</strong>
+        <small class="finance-category">${escapeHtml(transaction.category || "Sem categoria")} · ${escapeHtml(wallet ? wallet.name : "Sem carteira (registro antigo)")} · ${kindLabel}${orderLabel}</small>
+      </div>
+      <span class="finance-company-badge">${escapeHtml(companyLabel(company))}</span>
+      <strong class="finance-movement-amount ${isIncome ? "is-income" : "is-expense"}">${isIncome ? "+" : "−"}${escapeHtml(formatCurrency(Number(transaction.amount), transaction.currency || "BRL"))}</strong>
+      <div class="module-row-actions">${actions || '<span class="module-muted">—</span>'}</div>
+    </article>`;
+  };
+  const groupedMovements = groupFinanceMovementsByDay(
+    visibleTransactions.slice()
+      .sort((left, right) => String(right.date).localeCompare(String(left.date)))
+      .map((transaction) => {
+        const cents = toBRLCents(transaction);
+        const isIncome = transaction.kind === "receita" && !transaction.payableReversalOf;
+        return {
+          date: transaction.date,
+          signedCents: cents === null ? null : cents * (isIncome || transaction.payableReversalOf ? 1 : -1),
+          unavailable: cents === null,
+          transaction,
+        };
+      }),
+    todayDateValue(),
+  );
+  elements.financeTable.innerHTML = groupedMovements.map((group) => `
+    <section class="finance-movement-day" aria-label="${escapeHtml(group.label)}">
+      <header class="finance-group-heading">
+        <h3>${escapeHtml(group.label)}</h3>
+        <span>${group.count} ${group.count === 1 ? "lançamento" : "lançamentos"} · <strong class="${group.totalCents < 0 ? "is-expense" : "is-income"}">${group.totalCents < 0 ? "−" : "+"}${escapeHtml(formatCurrency(Math.abs(group.totalCents) / 100))}</strong>${group.items.some((item) => item.unavailable) ? " (parcial, sem cotação)" : ""}</span>
+      </header>
+      <div class="finance-movement-cards">${group.items.map((item) => movementCard(item.transaction)).join("")}</div>
+    </section>`).join("");
 
   elements.financeEmpty.hidden = visibleTransactions.length > 0;
   elements.financeTableElement.hidden = visibleTransactions.length === 0;
   renderFinanceWalletOptions(elements.financeForm.elements.walletId.value);
   renderFinancialTransfers();
   renderFinancialWorkflow();
+  renderFinanceAccountsShell();
 }
 
 function renderFinanceOrderOptions(selectedId = "") {
@@ -11145,11 +11495,14 @@ function updateFinanceTabs() {
     section.classList.toggle("finance-tab-section-hidden", section.dataset.financeTabSection !== activeFinanceTab);
   });
   document.querySelector("#finance-tab-panel").setAttribute("aria-labelledby", activeButton.id);
+  updateFinanceAccountView();
 }
 
 function openFinanceAccountSection(type) {
   activeFinanceTab = "accounts";
+  activeFinanceAccountView = type === "payable" ? "payable" : "receivable";
   updateFinanceTabs();
+  renderFinanceAccountsShell();
   const section = type === "payable"
     ? document.querySelector("#demo-payables-section")
     : elements.receivablesSection;
@@ -11416,6 +11769,30 @@ document.querySelectorAll("[data-finance-tab-button]").forEach((button) => {
   button.addEventListener("click", () => {
     activeFinanceTab = button.dataset.financeTabButton;
     updateFinanceTabs();
+  });
+});
+document.querySelectorAll("[data-finance-account-view]").forEach((button) => {
+  button.addEventListener("click", () => {
+    activeFinanceAccountView = button.dataset.financeAccountView;
+    renderFinanceAccountsShell();
+  });
+});
+document.querySelectorAll("[data-finance-kind-chip]").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    elements.financeKindFilter.value = chip.dataset.financeKindChip;
+    renderFinance();
+  });
+});
+document.querySelector("#finance-movement-search").addEventListener("input", (event) => {
+  financeMovementSearch = event.target.value;
+  renderFinance();
+});
+document.querySelector("#new-finance-transaction-movements")
+  .addEventListener("click", () => openFinanceModal());
+document.querySelectorAll("[data-finance-analysis-target]").forEach((button) => {
+  button.addEventListener("click", () => {
+    document.getElementById(button.dataset.financeAnalysisTarget)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 });
 
