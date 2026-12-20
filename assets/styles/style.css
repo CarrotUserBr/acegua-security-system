@@ -2577,3 +2577,101 @@ html[data-theme="dark"] .sidebar-version { color: #7d8794; }
   .sidebar.is-open .account { justify-content: flex-start; }
   .main-content { margin-left: 0; }
 }
+
+/* ============================================================
+   Nova Visão geral (v1.15.0): hoje/amanhã, dinheiro, prioridades,
+   próximos dias e cadastro discreto. Blocos por permissão.
+   ============================================================ */
+.home-block { margin-bottom: 6px; }
+.home-block[hidden], .home-registry[hidden] { display: none; }
+.home-block-heading { align-items: center; }
+.home-block-heading span { margin-right: auto; }
+button.home-block-link { border: 0; background: transparent; font: inherit; font-size: 11.5px; cursor: pointer; min-height: 36px; }
+.home-day { margin-bottom: 12px; padding: 14px 16px; border: 1px solid #ece7e7; border-radius: 16px; background: #fff; box-shadow: 0 7px 22px rgba(19,27,38,.05); }
+.home-day.is-overdue { border-left: 3px solid #c40001; }
+.home-day-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.home-day-heading h3 { margin: 0; color: #131b26; font-family: "Manrope","Segoe UI",sans-serif; font-size: 14.5px; font-weight: 800; text-transform: capitalize; }
+.home-day-heading h3 span { color: #858b94; font-size: 11px; font-weight: 600; text-transform: none; }
+.home-weather-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 20px; background: #f0f1f3; color: #4a5058; font-size: 11px; font-weight: 600; }
+.home-weather-chip.has-warning { background: #fff3dc; color: #8a5a00; }
+.home-day-items { display: grid; }
+.home-appointment { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 0; border-top: 1px solid #f0ecec; }
+.home-appointment:first-child { border-top: 0; }
+.home-appointment-main { min-width: 0; display: grid; gap: 3px; }
+.home-appointment-main strong { color: #23272e; font-size: 13.5px; overflow-wrap: anywhere; }
+.home-appointment-main span { color: #858b94; font-size: 11.5px; overflow-wrap: anywhere; }
+.home-appointment-side { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; }
+.home-appointment-time { color: #131b26; font-family: "Manrope","Segoe UI",sans-serif; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.home-appointment-value { color: #1d7a43; font-family: "Manrope","Segoe UI",sans-serif; font-size: 14px; font-variant-numeric: tabular-nums; }
+.home-day-empty { margin: 4px 0; color: #858b94; font-size: 12px; }
+.home-next-note { margin: 2px 2px 12px; color: #4a5058; font-size: 12.5px; }
+.home-money-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(190px,1fr)); gap: 12px; margin-bottom: 12px; }
+.home-money-card { min-width: 0; padding: 16px; border: 1px solid #ece7e7; border-radius: 16px; background: #fff; box-shadow: 0 7px 22px rgba(19,27,38,.055); text-align: left; font: inherit; }
+button.home-money-card { cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+button.home-money-card:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(19,27,38,.09); }
+button.home-money-card:focus-visible, .home-priority:focus-visible, .home-registry-item:focus-visible { outline: 2px solid #c40001; outline-offset: 2px; }
+.home-money-card > span { display: block; color: #646a73; font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+.home-money-card > strong { display: block; margin-top: 7px; color: #131b26; font-family: "Manrope","Segoe UI",sans-serif; font-size: 24px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.home-money-card.is-payable > strong { color: #c40001; }
+.home-money-card.is-receivable > strong { color: #1d7a43; }
+.home-money-card > small { display: block; margin-top: 5px; color: #858b94; font-size: 11px; line-height: 1.45; }
+.home-margin-alert { margin: 0 0 12px; }
+.home-due-panel { margin-bottom: 12px; padding: 14px 16px; border: 1px solid #ece7e7; border-radius: 16px; background: #fff; box-shadow: 0 7px 22px rgba(19,27,38,.05); }
+.home-due-panel h3 { margin: 0 0 4px; color: #131b26; font-family: "Manrope","Segoe UI",sans-serif; font-size: 14.5px; font-weight: 800; }
+.home-due-meta { color: #858b94; font-size: 11px; }
+.home-priorities-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(260px,1fr)); gap: 12px; margin-bottom: 12px; }
+.home-priority { min-width: 0; min-height: 72px; display: grid; grid-template-columns: 38px minmax(0,1fr) auto; grid-template-rows: auto auto; align-items: center; gap: 2px 12px; padding: 13px 15px; border: 1px solid #ece7e7; border-left: 3px solid #c28a2b; border-radius: 16px; background: #fff; box-shadow: 0 7px 22px rgba(19,27,38,.05); text-align: left; font: inherit; cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+.home-priority:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(19,27,38,.09); }
+.home-priority.is-urgent { border-left-color: #c40001; }
+.home-priority.is-info { border-left-color: #4a76c2; }
+.home-priority-icon { width: 36px; height: 36px; grid-row: 1 / 3; display: grid; place-items: center; border-radius: 10px; background: #fff3dc; color: #8a5a00; font-size: 13px; font-weight: 800; }
+.home-priority.is-urgent .home-priority-icon { background: #fbe9ea; color: #a40a10; }
+.home-priority.is-info .home-priority-icon { background: #eef4ff; color: #416cb5; }
+.home-priority-copy { min-width: 0; }
+.home-priority-copy strong, .home-priority-copy small { display: block; overflow-wrap: anywhere; }
+.home-priority-copy strong { color: #23272e; font-size: 13px; }
+.home-priority-copy small { margin-top: 2px; color: #858b94; font-size: 11px; }
+.home-priority-count { grid-column: 3; grid-row: 1; color: #8a5a00; font-family: "Manrope","Segoe UI",sans-serif; font-size: 24px; font-weight: 800; line-height: 1; }
+.home-priority.is-urgent .home-priority-count { color: #c40001; }
+.home-priority.is-info .home-priority-count { color: #416cb5; }
+.home-priority-link { grid-column: 2 / 4; grid-row: 2; color: #a40a10; font-size: 11px; font-weight: 700; }
+.home-all-clear { margin: 0 0 12px; padding: 13px 16px; border: 1px solid #d8ecdf; border-radius: 16px; background: #f2faf5; color: #1d7a43; font-size: 12.5px; font-weight: 600; }
+.home-weather-status { margin: 2px 2px 4px; }
+.home-registry { margin: 18px 0 8px; padding-top: 14px; border-top: 1px solid #ece7e7; }
+.home-registry-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.home-registry-item { min-height: 40px; display: inline-flex; align-items: center; gap: 9px; padding: 8px 14px; border: 1px solid #e8e9ed; border-radius: 20px; background: #fff; color: #646a73; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.home-registry-item strong { color: #131b26; font-family: "Manrope","Segoe UI",sans-serif; font-size: 14px; }
+.home-registry-item:hover { border-color: #d8b9ba; color: #730101; }
+
+html[data-theme="dark"] .home-day, html[data-theme="dark"] .home-money-card,
+html[data-theme="dark"] .home-due-panel, html[data-theme="dark"] .home-priority { border-color: #343e49; background: #1c242d; }
+html[data-theme="dark"] .home-day.is-overdue { border-left-color: #e33138; }
+html[data-theme="dark"] .home-day-heading h3, html[data-theme="dark"] .home-appointment-main strong,
+html[data-theme="dark"] .home-appointment-time, html[data-theme="dark"] .home-money-card > strong,
+html[data-theme="dark"] .home-due-panel h3, html[data-theme="dark"] .home-priority-copy strong,
+html[data-theme="dark"] .home-registry-item strong { color: #edf0f3; }
+html[data-theme="dark"] .home-money-card.is-payable > strong { color: #ff858a; }
+html[data-theme="dark"] .home-money-card.is-receivable > strong, html[data-theme="dark"] .home-appointment-value { color: #5fd68b; }
+html[data-theme="dark"] .home-appointment { border-top-color: #2b333d; }
+html[data-theme="dark"] .home-weather-chip { background: #303943; color: #c4cbd3; }
+html[data-theme="dark"] .home-weather-chip.has-warning { background: #3c3323; color: #e9c16e; }
+html[data-theme="dark"] .home-priority-icon { background: #3c3323; color: #e9c16e; }
+html[data-theme="dark"] .home-priority.is-urgent .home-priority-icon { background: #3a2529; color: #ff858a; }
+html[data-theme="dark"] .home-priority.is-info .home-priority-icon { background: #27364d; color: #9eb9ec; }
+html[data-theme="dark"] .home-priority-count { color: #e9c16e; }
+html[data-theme="dark"] .home-priority.is-urgent .home-priority-count { color: #ff858a; }
+html[data-theme="dark"] .home-priority.is-info .home-priority-count { color: #9eb9ec; }
+html[data-theme="dark"] .home-all-clear { border-color: #274435; background: #1d2b23; color: #5fd68b; }
+html[data-theme="dark"] .home-registry { border-top-color: #343e49; }
+html[data-theme="dark"] .home-registry-item { border-color: #414b56; background: #1c242d; color: #a6adb6; }
+html[data-theme="dark"] .home-registry-item:hover { color: #ff858a; }
+html[data-theme="dark"] .home-next-note { color: #c4cbd3; }
+
+@media (max-width: 580px) {
+  .home-day, .home-due-panel { padding: 12px 13px; }
+  .home-appointment { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .home-appointment-side { width: 100%; justify-content: space-between; }
+  .home-appointment-side .reorg-primary-action { min-height: 44px; }
+  .home-money-cards, .home-priorities-list { grid-template-columns: 1fr; }
+  .home-block-heading span { display: none; }
+}
