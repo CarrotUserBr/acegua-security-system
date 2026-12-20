@@ -16,17 +16,17 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="assets/images/pwa/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/images/pwa/apple-touch-icon.png" />
-    <link rel="stylesheet" href="assets/styles/style.css?v=1.12.0" />
-    <script src="assets/scripts/supabase-config.js?v=1.12.0" defer></script>
-    <script src="assets/scripts/accounts-payable-rules.js?v=1.12.0" defer></script>
-    <script src="assets/scripts/financial-workflows.js?v=1.12.0" defer></script>
-    <script src="assets/scripts/client-import.js?v=1.12.0" defer></script>
-    <script src="assets/scripts/legacy-storage.js?v=1.12.0" defer></script>
-    <script src="assets/scripts/stock-rules.js?v=1.12.0" defer></script>
-    <script src="assets/scripts/stock-legacy.js?v=1.12.0" defer></script>
-    <script src="assets/scripts/demo-indexeddb.js?v=1.12.0" defer></script>
-    <script src="assets/scripts/demo-seed.js?v=1.12.0" defer></script>
-    <script src="assets/scripts/app.js?v=1.12.0" defer></script>
+    <link rel="stylesheet" href="assets/styles/style.css?v=1.13.0" />
+    <script src="assets/scripts/supabase-config.js?v=1.13.0" defer></script>
+    <script src="assets/scripts/accounts-payable-rules.js?v=1.13.0" defer></script>
+    <script src="assets/scripts/financial-workflows.js?v=1.13.0" defer></script>
+    <script src="assets/scripts/client-import.js?v=1.13.0" defer></script>
+    <script src="assets/scripts/legacy-storage.js?v=1.13.0" defer></script>
+    <script src="assets/scripts/stock-rules.js?v=1.13.0" defer></script>
+    <script src="assets/scripts/stock-legacy.js?v=1.13.0" defer></script>
+    <script src="assets/scripts/demo-indexeddb.js?v=1.13.0" defer></script>
+    <script src="assets/scripts/demo-seed.js?v=1.13.0" defer></script>
+    <script src="assets/scripts/app.js?v=1.13.0" defer></script>
   </head>
   <body>
     <section class="initialization-screen" id="initialization-screen" aria-live="polite" aria-busy="true">
@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.12.0</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.13.0</div>
         </div>
       </aside>
 
@@ -176,7 +176,7 @@
           </div>
         </header>
 
-        <div class="page-content app-page" data-page="inicio">
+        <div class="page-content app-page reorg-page home-page" data-page="inicio">
           <section class="page-heading">
             <div>
               <p class="date-line" id="today-date">SISTEMA DE GESTÃO</p>
@@ -207,6 +207,7 @@
             <span class="command-index" aria-hidden="true">AS <i>01</i></span>
           </section>
 
+          <div class="reorg-section-heading"><h2>Resumo</h2><span>Toque num cartão para abrir a lista</span></div>
           <section class="stats-grid" aria-label="Resumo operacional e cadastros">
             <a class="stat-card" href="#ordens/andamento" data-stat-permission="orders.view" data-dashboard-page="ordens" data-dashboard-filter="andamento">
               <div class="stat-top"><span>Em andamento</span><span class="stat-icon red-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5M12 7v5l3 2M16.5 3.8v4h4"/></svg></span></div>
@@ -241,6 +242,7 @@
           </section>
           <p class="stats-empty" id="home-stats-empty" role="status" hidden></p>
 
+          <div class="reorg-section-heading"><h2>Prioridades</h2><span>O que pede atenção primeiro</span></div>
           <section class="dashboard-attention" id="dashboard-attention" aria-label="Prioridades operacionais">
             <button class="attention-card attention-overdue" type="button" data-dashboard-page="ordens" data-dashboard-filter="atrasadas" data-dashboard-permission="orders.view">
               <span class="attention-icon" aria-hidden="true">!</span>
@@ -281,6 +283,7 @@
             <p class="agenda-weather-note">Indicativo para planejamento; não substitui alertas oficiais. Probabilidade de chuva aparece quando disponível. Dados adaptados de <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation" target="_blank" rel="noopener noreferrer">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
           </section>
 
+          <div class="reorg-section-heading"><h2>Hoje e próximos dias</h2><span>Atendimentos e acesso rápido</span></div>
           <section class="dashboard-grid dashboard-home-grid">
             <aside class="panel schedule-panel">
               <div class="panel-heading">
@@ -498,16 +501,17 @@
           </section>
         </section>
 
-        <section class="page-content app-page module-page" data-page="catalogo" hidden>
+        <section class="page-content app-page module-page reorg-page" data-page="catalogo" hidden>
           <div class="page-heading">
             <div><p class="date-line">PRODUTOS, MATERIAIS E SERVIÇOS</p><h1>Catálogo</h1><p class="heading-copy">Organize os itens de cada empresa e agilize os próximos orçamentos.</p></div>
             <button class="button button-primary" id="new-catalog-item-button" type="button"><span class="plus-icon" aria-hidden="true">+</span> Novo item</button>
           </div>
-          <section class="module-stats" aria-label="Resumo do catálogo">
-            <article class="module-stat"><span class="module-stat-icon red-icon">⌘</span><span><small>Itens no catálogo</small><strong id="catalog-total">0</strong></span></article>
-            <article class="module-stat"><span class="module-stat-icon blue-icon">⚙</span><span><small>Serviços</small><strong id="catalog-service-total">0</strong></span></article>
-            <article class="module-stat"><span class="module-stat-icon amber-icon">▤</span><span><small>Produtos</small><strong id="catalog-product-total">0</strong></span></article>
-            <article class="module-stat"><span class="module-stat-icon green-icon">▦</span><span><small>Materiais</small><strong id="catalog-material-total">0</strong></span></article>
+          <section class="reorg-summary" aria-label="Resumo do catálogo">
+            <button class="reorg-summary-card" type="button" data-catalog-summary-filter="todos"><span>Itens no catálogo</span><strong id="catalog-total">0</strong><small>Na situação selecionada</small></button>
+            <button class="reorg-summary-card" type="button" data-catalog-summary-filter="servico"><span>Serviços</span><strong id="catalog-service-total">0</strong><small>Mão de obra e atendimentos</small></button>
+            <button class="reorg-summary-card" type="button" data-catalog-summary-filter="produto"><span>Produtos</span><strong id="catalog-product-total">0</strong><small>Equipamentos para venda/instalação</small></button>
+            <button class="reorg-summary-card" type="button" data-catalog-summary-filter="material"><span>Materiais</span><strong id="catalog-material-total">0</strong><small>Itens de instalação</small></button>
+            <article class="reorg-summary-card"><span>Inativos</span><strong id="catalog-inactive-total">0</strong><small>Fora de uso no momento</small></article>
           </section>
           <section class="panel directory-panel">
             <div class="catalog-toolbar">
@@ -533,10 +537,16 @@
             <div class="table-footer"><span id="catalog-summary">0 itens</span><span class="demo-footnote">A movimentação de estoque é realizada na seção Estoque.</span></div>
           </section>
         </section>
-        <section class="page-content app-page module-page" data-page="estoque" hidden>
+        <section class="page-content app-page module-page reorg-page" data-page="estoque" hidden>
           <div class="page-heading">
             <div><p class="date-line">PRODUTOS, MATERIAIS E FERRAMENTAS</p><h1>Estoque</h1><p class="heading-copy">Consulte saldos e registre entradas e saídas manuais por empresa.</p></div>
             <button class="button button-secondary" id="stock-refresh" type="button">Atualizar</button>
+          </div>
+          <section class="reorg-summary" id="stock-summary" aria-label="Resumo do estoque"></section>
+          <div class="filter-tabs reorg-anchor-nav" role="group" aria-label="Áreas do estoque">
+            <button class="filter-tab" type="button" data-reorg-scroll="stock-balances-panel">Saldos</button>
+            <button class="filter-tab" type="button" data-reorg-scroll="purchase-list-section">Lista de compras</button>
+            <button class="filter-tab" type="button" data-reorg-scroll="stock-history-panel">Movimentações</button>
           </div>
           <p id="stock-message" role="status" aria-live="polite"></p>
           <div class="client-filters">
@@ -579,9 +589,9 @@
             <button type="button" class="team-tab" data-stock-tab="products" aria-pressed="false">Produtos</button>
             <button type="button" class="team-tab" data-stock-tab="tools" aria-pressed="false">Ferramentas</button>
           </div>
-          <section class="panel directory-panel">
+          <section class="panel directory-panel" id="stock-balances-panel">
             <div class="panel-heading"><div><h2>Saldos por item</h2><p>Defina o mínimo no catálogo. Itens inativos não geram alertas nem aceitam movimentos.</p></div><button class="button button-secondary" id="stock-open-catalog" type="button" data-dashboard-page="catalogo" hidden>Abrir catálogo</button></div>
-            <div class="module-table-wrap"><table class="module-table"><thead><tr><th>ITEM</th><th>EMPRESA</th><th>SITUAÇÃO</th><th>SALDO</th><th>MÍNIMO</th><th>ALERTA</th></tr></thead><tbody id="stock-balances"></tbody></table></div>
+            <div class="module-table-wrap"><table class="module-table stock-table"><thead><tr><th>ITEM</th><th>SALDO</th><th>MÍNIMO</th><th>ALERTA</th></tr></thead><tbody id="stock-balances"></tbody></table></div>
             <div class="table-footer"><span id="stock-balance-summary"></span></div>
           </section>
           <section class="panel directory-panel" id="stock-movement-panel" hidden>
@@ -597,7 +607,7 @@
               <div class="form-actions"><button class="button button-primary" type="submit">Registrar movimentação</button><button class="button button-secondary" id="stock-discard-attempt" type="button" hidden>Descartar tentativa</button></div>
             </form>
           </section>
-          <section class="panel directory-panel">
+          <section class="panel directory-panel" id="stock-history-panel">
             <div class="panel-heading"><div><h2>Histórico de movimentações</h2><p>Consulte entradas, saídas e o custo unitário registrado em cada recebimento.</p></div></div>
             <div class="client-filters">
               <label>Tipo <select id="stock-kind-filter"><option value="">Todos</option><option value="entrada">Entrada</option><option value="saida">Saída</option></select></label>
@@ -1067,12 +1077,13 @@
           </section>
           </div>
         </section>
-        <section class="page-content app-page module-page team-page" data-page="equipe" hidden>
+        <section class="page-content app-page module-page team-page reorg-page" data-page="equipe" hidden>
           <div class="page-heading">
             <div><p class="date-line">ACESSO E ORGANIZAÇÃO</p><h1>Equipe</h1><p class="heading-copy">Gerencie os usuários, cargos e permissões da Acegua Security.</p></div>
             <button class="button button-primary" id="new-team-user-button" type="button" hidden><span class="plus-icon" aria-hidden="true">+</span> Novo usuário</button>
             <button class="button button-primary" id="new-role-button" type="button" hidden><span class="plus-icon" aria-hidden="true">+</span> Novo cargo</button>
           </div>
+          <section class="reorg-summary" id="team-summary" aria-label="Resumo da equipe"></section>
           <div class="team-tabs" role="tablist" aria-label="Gerenciamento da equipe">
             <button class="team-tab is-selected" id="team-users-tab" type="button" role="tab" aria-selected="true" aria-controls="team-users-panel" data-team-tab="users">Usuários</button>
             <button class="team-tab" id="team-roles-tab" type="button" role="tab" aria-selected="false" aria-controls="team-roles-panel" data-team-tab="roles">Cargos e permissões</button>
@@ -1080,7 +1091,7 @@
           <section class="panel team-panel" id="team-users-panel" role="tabpanel" aria-labelledby="team-users-tab">
             <div class="panel-heading"><div><h2>Usuários cadastrados</h2><p>Atribua o cargo e as empresas autorizadas para cada pessoa.</p><p class="form-hint" id="team-demo-user-notice" hidden>Contas reais não podem ser criadas no DEMO. Selecione um dos perfis fictícios disponíveis no topo da tela.</p></div><span class="team-count" id="team-user-count">0 usuários</span></div>
             <div class="team-table-wrap">
-              <table class="team-table">
+              <table class="team-table reorg-card-table">
                 <thead><tr><th>USUÁRIO</th><th>CARGO</th><th>EMPRESAS</th><th>EXCEÇÃO OS</th><th><span class="sr-only">Ações</span></th></tr></thead>
                 <tbody id="team-users-table"></tbody>
               </table>

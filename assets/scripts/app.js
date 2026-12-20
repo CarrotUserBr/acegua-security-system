@@ -1954,6 +1954,26 @@ function orderPaymentStatusMarkup(order) {
 function renderOrdersSummary() {
   const summaryElement = document.querySelector("#orders-summary");
   if (!summaryElement) return;
+  if (["orcamento", "orcamento_pendente"].includes(activeFilter)) {
+    const quotes = orders.filter(isQuoteRecord).map((order) => ({
+      ...order, converted: Boolean(generatedOrderForQuote(order.id)),
+    }));
+    const quoteSummary = quotesReorgSummary(quotes, todayDateValue());
+    const quoteCard = (label, value, small, filter, tone = "") => `
+    <button class="reorg-summary-card${tone ? ` is-${tone}` : ""}" type="button"
+      data-summary-filter="${filter}" aria-label="${label}: ${value}. Ver lista">
+      <span>${label}</span><strong>${value}</strong><small>${small}</small>
+    </button>`;
+    summaryElement.innerHTML = quoteCard("Aguardando aprovação", quoteSummary.pending,
+      `${escapeHtml(formatCurrency(quoteSummary.pendingValue))} em propostas abertas`, "orcamento_pendente",
+      quoteSummary.expired ? "urgent" : "")
+      + quoteCard("Aprovados", quoteSummary.approved, "Prontos para gerar ordem de serviço", "orcamento", "positive")
+      + quoteCard("Já viraram OS", quoteSummary.converted, "Orçamentos convertidos em atendimento", "orcamento")
+      + quoteCard("Validade vencida", quoteSummary.expired,
+        quoteSummary.expired ? "Propostas abertas fora da validade" : "Nenhuma proposta vencida",
+        "orcamento_pendente", quoteSummary.expired ? "urgent" : "");
+    return;
+  }
   const summary = ordersReorgSummary(
     orders.filter((order) => !isQuoteRecord(order)), todayDateValue(),
   );
@@ -2005,7 +2025,7 @@ function renderOrders() {
     const statusLabel = isApprovedQuote(order) ? "Orçamento aprovado" : statusLabels[order.status] || "Indefinido";
     return `<tr>
       <td data-label="Cliente e serviço"><div class="client-cell"><span class="client-avatar tone-${index % 5}">${escapeHtml(initials(order.client))}</span><span class="client-info"><strong>${clientProfileLinkMarkup(order.clientId, order.client)}</strong><small>${escapeHtml(order.service)}</small><small class="order-company-label">${escapeHtml(companyLabel(order.company))}</small></span></div></td>
-      <td class="order-date" data-label="Data">${escapeHtml(formatOrderDateTime(order))}</td>
+      <td class="order-date" data-label="Data">${escapeHtml(formatOrderDateTime(order))}${isQuote && order.status === "orcamento" ? (() => { const validity = quoteValidityInfo(order, todayDateValue()); return validity ? `<small class="quote-validity${validity.expired ? " is-expired" : ""}">${validity.expired ? `Validade vencida em ${escapeHtml(formatDate(validity.expires))}` : `Válido até ${escapeHtml(formatDate(validity.expires))}`}</small>` : ""; })() : ""}</td>
       <td class="order-value" data-label="Valor">${escapeHtml(formatCurrency(order.value))}</td>
       <td data-label="Status"><span class="status-pill ${statusClasses[order.status] || ""}">${escapeHtml(statusLabel)}</span>${orderPaymentStatusMarkup(order)}</td>
       <td data-label="Ação"><div class="order-row-actions">${actions}</div></td>
@@ -4042,7 +4062,11 @@ function renderCatalog() {
     return matchesType && matchesStatus && searchable.includes(query);
   });
 
-  elements.catalogGrid.innerHTML = visibleItems.map((item) => {
+  const catalogKindLabels = {
+    servico: "Serviços", produto: "Produtos e equipamentos",
+    material: "Materiais de instalação", ferramenta: "Ferramentas",
+  };
+  const catalogCard = (item) => {
     const itemType = {
       produto: "Produto / equipamento",
       material: "Material de instalação",
@@ -4053,7 +4077,7 @@ function renderCatalog() {
       ? `<img class="catalog-thumbnail-image" src="${escapeHtml(item.image)}" alt="" loading="lazy" />`
       : `<span class="catalog-placeholder-icon">${catalogIcon(item)}</span>`;
     const actions = [
-      hasPermission("catalog.edit") ? `<button class="row-action-text" type="button" data-edit-item="${escapeHtml(item.id)}">Editar</button>` : "",
+      hasPermission("catalog.edit") ? `<button class="row-action-text reorg-primary-action" type="button" data-edit-item="${escapeHtml(item.id)}">Editar</button>` : "",
       item.isActive && hasPermission("catalog.delete")
         ? `<button class="row-action-text" type="button" data-toggle-catalog-status="${escapeHtml(item.id)}" data-next-active="false">Inativar</button>`
         : !item.isActive && hasPermission("catalog.edit")
@@ -4088,12 +4112,18 @@ function renderCatalog() {
         </div>
       </div>
     </article>`;
-  }).join("");
+  };
+  elements.catalogGrid.innerHTML = groupCatalogForList(visibleItems, catalogKindLabels)
+    .map((group) => `
+      <div class="reorg-group-heading catalog-group-heading"><h3>${escapeHtml(group.label)}</h3>
+      <span>${group.count} ${group.count === 1 ? "item" : "itens"}</span></div>`
+      + group.items.map(catalogCard).join("")).join("");
 
   elements.catalogEmpty.hidden = visibleItems.length > 0;
   elements.catalogGrid.hidden = visibleItems.length === 0;
   document.querySelector("#catalog-summary").textContent = `Mostrando ${visibleItems.length} ${visibleItems.length === 1 ? "item" : "itens"}`;
   document.querySelector("#catalog-total").textContent = statisticItems.length;
+  document.querySelector("#catalog-inactive-total").textContent = companyItems.filter((item) => !item.isActive).length;
   document.querySelector("#catalog-service-total").textContent = statisticItems.filter((item) => item.kind === "servico").length;
   document.querySelector("#catalog-product-total").textContent = statisticItems.filter((item) => item.kind === "produto").length;
   document.querySelector("#catalog-material-total").textContent = statisticItems.filter((item) => item.kind === "material").length;
@@ -4115,7 +4145,18 @@ function revealCatalogItem(item) {
   activeCatalogStatus = "todos";
   elements.catalogCompanyFilter.value = item.company;
   elements.catalogSearch.value = "";
-  document.querySelectorAll("[data-catalog-filter]").forEach((button) => {
+  document.querySelectorAll("[data-catalog-summary-filter]").forEach((card) => {
+  card.addEventListener("click", () => {
+    document.querySelector(`[data-catalog-filter="${card.dataset.catalogSummaryFilter}"]`)?.click();
+  });
+});
+document.querySelectorAll("[data-reorg-scroll]").forEach((button) => {
+  button.addEventListener("click", () => {
+    document.getElementById(button.dataset.reorgScroll)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+});
+document.querySelectorAll("[data-catalog-filter]").forEach((button) => {
     button.classList.toggle("is-selected", button.dataset.catalogFilter === activeCatalogFilter);
   });
   document.querySelectorAll("[data-catalog-status]").forEach((button) => {
@@ -5930,15 +5971,33 @@ function renderStockWorkspace() {
   const items = stockBalances.filter((item) => !item.isDeleted && stockTabMatches(item) && (!company || item.company === company)
     && item.name.toLocaleLowerCase("pt-BR").includes(search));
   const itemById = new Map(stockBalances.map((item) => [item.catalogItemId, item]));
-  document.querySelector("#stock-balances").innerHTML = items.map((item) => {
-    const level = item.isActive ? window.AceguaStockRules.stockLevel(item.quantity, item.minimumStock) : null;
+  const stockLevelOf = (item) => window.AceguaStockRules.stockLevel(item.quantity, item.minimumStock);
+  const catalogById = new Map(catalogItems.map((entry) => [entry.id, entry]));
+  const stockSummary = stockReorgSummary(items, stockLevelOf,
+    (item) => catalogById.get(item.catalogItemId)?.costPrice);
+  const canSeeStockValue = hasPermission("finance.view");
+  document.querySelector("#stock-summary").innerHTML = `
+    <article class="reorg-summary-card"><span>Itens em estoque</span><strong>${stockSummary.total}</strong><small>Na empresa e aba selecionadas</small></article>
+    <article class="reorg-summary-card${stockSummary.low ? " is-urgent" : ""}"><span>No mínimo ou abaixo</span><strong>${stockSummary.low}</strong><small>${stockSummary.low ? "Precisam de reposição" : "Nenhum item crítico"}</small></article>
+    <article class="reorg-summary-card"><span>Próximo do mínimo</span><strong>${stockSummary.near}</strong><small>Até 30% acima do mínimo</small></article>
+    ${canSeeStockValue
+      ? `<article class="reorg-summary-card is-positive"><span>Valor em estoque</span><strong>${escapeHtml(formatCurrency(stockSummary.totalValue))}</strong><small>Saldo × custo do catálogo</small></article>`
+      : `<article class="reorg-summary-card"><span>Unidades em saldo</span><strong>${escapeHtml(stockQuantity(stockSummary.units))}</strong><small>Soma dos saldos exibidos</small></article>`}`;
+  const stockRow = (item) => {
+    const level = item.isActive ? stockLevelOf(item) : null;
     const alert = level === "low" ? '<span class="stock-level stock-level-low">No mínimo ou abaixo</span>'
       : level === "near" ? '<span class="stock-level stock-level-near">Próximo do mínimo</span>'
         : level === "ok" ? "Normal" : "—";
     const minimum = item.minimumStock === null || item.minimumStock === undefined
       ? "Não definido" : `${escapeHtml(stockQuantity(item.minimumStock))} ${escapeHtml(item.unit)}`;
-    return `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(companyLabels[item.company])}</td><td>${item.isActive ? "Ativo" : "Inativo"}</td><td>${escapeHtml(stockQuantity(item.quantity))} ${escapeHtml(item.unit)}</td><td>${minimum}</td><td>${alert}</td></tr>`;
-  }).join("");
+    return `<tr><td data-label="Item"><div class="client-info"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(companyLabels[item.company])} · ${item.isActive ? "Ativo" : "Inativo"}</small></div></td><td class="order-value" data-label="Saldo">${escapeHtml(stockQuantity(item.quantity))} ${escapeHtml(item.unit)}</td><td data-label="Mínimo">Mínimo: ${minimum}</td><td data-label="Alerta">${alert}</td></tr>`;
+  };
+  document.querySelector("#stock-balances").innerHTML = groupStockForList(items, stockLevelOf)
+    .map((group) => `
+      <tr class="reorg-group-row"><td colspan="4">
+        <div class="reorg-group-heading"><h3>${escapeHtml(group.label)}</h3>
+        <span>${group.count} ${group.count === 1 ? "item" : "itens"}</span></div>
+      </td></tr>` + group.items.map(stockRow).join("")).join("");
   document.querySelector("#stock-balance-summary").textContent = `${items.length} item(ns) encontrado(s).`;
 
   const panel = document.querySelector("#stock-movement-panel");
@@ -8097,6 +8156,141 @@ function groupClientsForList(items, activeStatus, labels) {
         String(left.name || "").localeCompare(String(right.name || ""), "pt-BR")),
     }))
     .sort((left, right) => left.label.localeCompare(right.label, "pt-BR"));
+}
+
+// Orçamentos: validade a partir da data + dias de validade (padrão 15).
+function quoteValidityInfo(order, today) {
+  const date = String(order?.date || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const validityDays = Number(order?.quoteValidityDays) > 0 ? Number(order.quoteValidityDays) : 15;
+  const expires = new Date(new Date(`${date}T12:00:00Z`).getTime() + validityDays * 86400000)
+    .toISOString().slice(0, 10);
+  const daysLeft = reorgDayDiff(expires, today);
+  return { expires, daysLeft, expired: daysLeft !== null && daysLeft < 0 };
+}
+
+// Resumo de orçamentos por situação (itens já com `converted` resolvido).
+function quotesReorgSummary(items, today) {
+  const summary = { pending: 0, pendingValue: 0, approved: 0, converted: 0, expired: 0, total: 0 };
+  (items || []).forEach((item) => {
+    if (!item) return;
+    summary.total += 1;
+    if (item.converted) summary.converted += 1;
+    if (item.status === "orcamento") {
+      summary.pending += 1;
+      if (Number.isFinite(Number(item.value))) summary.pendingValue += Number(item.value);
+      if (quoteValidityInfo(item, today)?.expired) summary.expired += 1;
+    } else if (item.status === "agendada" && !item.converted) {
+      summary.approved += 1;
+    }
+  });
+  return summary;
+}
+
+// Catálogo agrupado por tipo, na ordem de uso: serviços, produtos,
+// materiais, ferramentas. Dentro do grupo, por categoria e nome.
+const CATALOG_KIND_ORDER = { servico: 0, produto: 1, material: 2, ferramenta: 3 };
+function groupCatalogForList(items, labels) {
+  const groups = new Map();
+  (items || []).forEach((item) => {
+    if (!item) return;
+    const key = item.kind || "outro";
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key, label: labels?.[key] || key, count: 0, items: [],
+        order: CATALOG_KIND_ORDER[key] ?? 9,
+      });
+    }
+    const group = groups.get(key);
+    group.items.push(item);
+    group.count += 1;
+  });
+  return Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      items: group.items.slice().sort((left, right) =>
+        String(left.category || "").localeCompare(String(right.category || ""), "pt-BR")
+        || String(left.name || "").localeCompare(String(right.name || ""), "pt-BR")),
+    }))
+    .sort((left, right) => left.order - right.order);
+}
+
+// Estoque: nível de cada item (mesma regra de alerta existente) e resumo.
+// `levelOf(item)` devolve "low" | "near" | "ok" | null (sem mínimo/inativo).
+function stockReorgSummary(items, levelOf, costOf) {
+  const summary = { total: 0, low: 0, near: 0, inactive: 0, totalValue: 0, units: 0 };
+  (items || []).forEach((item) => {
+    if (!item) return;
+    summary.total += 1;
+    if (!item.isActive) summary.inactive += 1;
+    const level = item.isActive ? levelOf(item) : null;
+    if (level === "low") summary.low += 1;
+    if (level === "near") summary.near += 1;
+    const quantity = Number(item.quantity) || 0;
+    summary.units += quantity;
+    const cost = Number(costOf ? costOf(item) : 0) || 0;
+    summary.totalValue += quantity * cost;
+  });
+  return summary;
+}
+
+// Saldos agrupados por situação: atenção primeiro, inativos por último.
+function groupStockForList(items, levelOf) {
+  const buckets = [
+    { key: "low", label: "No mínimo ou abaixo", order: 0 },
+    { key: "near", label: "Próximo do mínimo", order: 1 },
+    { key: "ok", label: "Saldo normal", order: 2 },
+    { key: "nomin", label: "Sem mínimo definido", order: 3 },
+    { key: "inactive", label: "Inativos", order: 4 },
+  ];
+  const groups = new Map(buckets.map((bucket) => [bucket.key, { ...bucket, count: 0, items: [] }]));
+  (items || []).forEach((item) => {
+    if (!item) return;
+    const key = !item.isActive ? "inactive" : (levelOf(item) || "nomin");
+    const group = groups.get(key) || groups.get("nomin");
+    group.items.push(item);
+    group.count += 1;
+  });
+  return Array.from(groups.values())
+    .filter((group) => group.count > 0)
+    .map((group) => ({
+      ...group,
+      items: group.items.slice().sort((left, right) =>
+        String(left.name || "").localeCompare(String(right.name || ""), "pt-BR")),
+    }))
+    .sort((left, right) => left.order - right.order);
+}
+
+// Equipe: resumo e usuários agrupados por cargo.
+function teamReorgSummary(users, roles) {
+  const roleIds = new Set((users || []).map((user) => user?.role_id).filter(Boolean));
+  return {
+    users: (users || []).length,
+    roles: (roles || []).length,
+    rolesInUse: roleIds.size,
+    withoutRole: (users || []).filter((user) => !user?.role_id).length,
+  };
+}
+
+function groupTeamUsersForList(users, roleNameOf) {
+  const groups = new Map();
+  (users || []).forEach((user) => {
+    if (!user) return;
+    const label = roleNameOf(user) || "Sem cargo";
+    const key = user.role_id || "sem-cargo";
+    if (!groups.has(key)) groups.set(key, { key, label, count: 0, items: [] });
+    const group = groups.get(key);
+    group.items.push(user);
+    group.count += 1;
+  });
+  return Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      items: group.items.slice().sort((left, right) =>
+        String(left.full_name || "").localeCompare(String(right.full_name || ""), "pt-BR")),
+    }))
+    .sort((left, right) => (left.key === "sem-cargo") - (right.key === "sem-cargo")
+      || left.label.localeCompare(right.label, "pt-BR"));
 }
 
 function companyWalletBalanceCentsBRL(company) {
@@ -11821,7 +12015,12 @@ function renderTeam() {
     ? teamUsers.filter((user) => canSeeDeveloper || user.role_id !== DEVELOPER_ROLE_ID)
     : [];
   const visibleRoles = teamRoles.filter((role) => canSeeDeveloper || role.id !== DEVELOPER_ROLE_ID);
-  elements.teamUsersTable.innerHTML = userRows.map((user) => {
+  const teamSummary = teamReorgSummary(userRows, visibleRoles);
+  document.querySelector("#team-summary").innerHTML = `
+    <article class="reorg-summary-card"><span>Usuários</span><strong>${teamSummary.users}</strong><small>Pessoas com acesso ao sistema</small></article>
+    <article class="reorg-summary-card"><span>Cargos</span><strong>${teamSummary.roles}</strong><small>${teamSummary.rolesInUse} em uso pela equipe</small></article>
+    <article class="reorg-summary-card${teamSummary.withoutRole ? " is-urgent" : ""}"><span>Sem cargo</span><strong>${teamSummary.withoutRole}</strong><small>${teamSummary.withoutRole ? "Precisam de um cargo atribuído" : "Todos com cargo atribuído"}</small></article>`;
+  const teamUserRow = (user) => {
     const role = Array.isArray(user.roles) ? user.roles[0] : user.roles;
     const canEdit = canManageUsers && user.user_id !== currentProfileUserId();
     const canResetPassword = !isDemoEnvironment() && canEdit && role && !role.is_system && canAssignRole(role);
@@ -11841,7 +12040,7 @@ function renderTeam() {
       ? user.email.slice(0, -(TEAM_AUTH_DOMAIN.length + 1))
       : user.email;
     const userActions = [
-      canEdit ? `<button class="row-action-text" type="button" data-edit-team-user="${escapeHtml(user.user_id)}">Alterar acesso</button>` : "",
+      canEdit ? `<button class="row-action-text reorg-primary-action" type="button" data-edit-team-user="${escapeHtml(user.user_id)}">Alterar acesso</button>` : "",
       canResetPassword ? `<button class="row-action-text" type="button" data-reset-team-user="${escapeHtml(user.user_id)}">Redefinir senha</button>` : "",
       canDelete ? `<button class="row-action-text" type="button" data-delete-team-user="${escapeHtml(user.user_id)}">Excluir usuário</button>` : "",
     ].filter(Boolean).join("");
@@ -11852,7 +12051,15 @@ function renderTeam() {
       <td data-label="Exceção OS">${escapeHtml(exceptionAccess)}</td>
       <td data-label="Ações">${userActions ? `<div class="team-user-actions">${userActions}</div>` : '<span class="module-muted">—</span>'}</td>
     </tr>`;
-  }).join("");
+  };
+  elements.teamUsersTable.innerHTML = groupTeamUsersForList(userRows, (user) => {
+    const role = Array.isArray(user.roles) ? user.roles[0] : user.roles;
+    return role && role.name ? role.name : "";
+  }).map((group) => `
+    <tr class="reorg-group-row"><td colspan="5">
+      <div class="reorg-group-heading"><h3>${escapeHtml(group.label)}</h3>
+      <span>${group.count} ${group.count === 1 ? "usuário" : "usuários"}</span></div>
+    </td></tr>` + group.items.map(teamUserRow).join("")).join("");
   elements.teamUsersEmpty.hidden = userRows.length > 0;
   document.querySelector("#team-user-count").textContent = `${userRows.length} ${userRows.length === 1 ? "usuário" : "usuários"}`;
 
