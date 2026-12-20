@@ -16,17 +16,17 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="assets/images/pwa/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/images/pwa/apple-touch-icon.png" />
-    <link rel="stylesheet" href="assets/styles/style.css?v=1.14.1" />
-    <script src="assets/scripts/supabase-config.js?v=1.14.1" defer></script>
-    <script src="assets/scripts/accounts-payable-rules.js?v=1.14.1" defer></script>
-    <script src="assets/scripts/financial-workflows.js?v=1.14.1" defer></script>
-    <script src="assets/scripts/client-import.js?v=1.14.1" defer></script>
-    <script src="assets/scripts/legacy-storage.js?v=1.14.1" defer></script>
-    <script src="assets/scripts/stock-rules.js?v=1.14.1" defer></script>
-    <script src="assets/scripts/stock-legacy.js?v=1.14.1" defer></script>
-    <script src="assets/scripts/demo-indexeddb.js?v=1.14.1" defer></script>
-    <script src="assets/scripts/demo-seed.js?v=1.14.1" defer></script>
-    <script src="assets/scripts/app.js?v=1.14.1" defer></script>
+    <link rel="stylesheet" href="assets/styles/style.css?v=1.15.0" />
+    <script src="assets/scripts/supabase-config.js?v=1.15.0" defer></script>
+    <script src="assets/scripts/accounts-payable-rules.js?v=1.15.0" defer></script>
+    <script src="assets/scripts/financial-workflows.js?v=1.15.0" defer></script>
+    <script src="assets/scripts/client-import.js?v=1.15.0" defer></script>
+    <script src="assets/scripts/legacy-storage.js?v=1.15.0" defer></script>
+    <script src="assets/scripts/stock-rules.js?v=1.15.0" defer></script>
+    <script src="assets/scripts/stock-legacy.js?v=1.15.0" defer></script>
+    <script src="assets/scripts/demo-indexeddb.js?v=1.15.0" defer></script>
+    <script src="assets/scripts/demo-seed.js?v=1.15.0" defer></script>
+    <script src="assets/scripts/app.js?v=1.15.0" defer></script>
   </head>
   <body>
     <section class="initialization-screen" id="initialization-screen" aria-live="polite" aria-busy="true">
@@ -155,7 +155,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.14.1</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.15.0</div>
         </div>
       </aside>
 
@@ -211,125 +211,47 @@
             <span class="command-index" aria-hidden="true">AS <i>01</i></span>
           </section>
 
-          <div class="reorg-section-heading"><h2>Resumo</h2><span>Toque num cartão para abrir a lista</span></div>
-          <section class="stats-grid" aria-label="Resumo operacional e cadastros">
-            <a class="stat-card" href="#ordens/andamento" data-stat-permission="orders.view" data-dashboard-page="ordens" data-dashboard-filter="andamento">
-              <div class="stat-top"><span>Em andamento</span><span class="stat-icon red-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5M12 7v5l3 2M16.5 3.8v4h4"/></svg></span></div>
-              <strong class="stat-number" id="stat-progress">0</strong>
-              <span class="stat-caption"><i class="status-dot dot-progress"></i> Serviços em execução</span>
-            </a>
-            <a class="stat-card" href="#ordens/agendada" data-stat-permission="orders.view" data-dashboard-page="ordens" data-dashboard-filter="agendada">
-              <div class="stat-top"><span>Agendadas</span><span class="stat-icon amber-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16M8 14h2M14 14h2"/></svg></span></div>
-              <strong class="stat-number" id="stat-scheduled">0</strong>
-              <span class="stat-caption"><i class="status-dot dot-scheduled"></i> Aguardando atendimento</span>
-            </a>
-            <a class="stat-card" href="#orcamentos/pendentes" data-stat-permission="orders.view" data-dashboard-page="orcamentos" data-dashboard-filter="orcamento_pendente">
-              <div class="stat-top"><span>Orçamentos</span><span class="stat-icon blue-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4v13H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"/><path d="M14 3.5v5h5M8.5 13h7M8.5 16.5h5"/></svg></span></div>
-              <strong class="stat-number" id="stat-quotes">0</strong>
-              <span class="stat-caption"><i class="status-dot dot-quote"></i> Aguardando aprovação</span>
-            </a>
-            <a class="stat-card" href="#ordens/concluida" data-stat-permission="orders.view" data-dashboard-page="ordens" data-dashboard-filter="concluida">
-              <div class="stat-top"><span>Concluídas</span><span class="stat-icon green-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.3 2.3 4.8-5"/></svg></span></div>
-              <strong class="stat-number" id="stat-completed">0</strong>
-              <span class="stat-caption"><i class="status-dot dot-completed"></i> Serviços finalizados</span>
-            </a>
-            <a class="stat-card" href="#clientes" data-stat-permission="clients.view" data-dashboard-page="clientes">
-              <div class="stat-top"><span>Clientes</span><span class="stat-icon amber-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 20v-1a5.5 5.5 0 0 1 11 0v1M16 11a3 3 0 0 0 0-6m1 9a5 5 0 0 1 3.5 5"/></svg></span></div>
-              <strong class="stat-number" id="stat-clients">0</strong>
-              <span class="stat-caption">Clientes cadastrados</span>
-            </a>
-            <a class="stat-card" href="#catalogo" data-stat-permission="catalog.view" data-dashboard-page="catalogo">
-              <div class="stat-top"><span>Catálogo</span><span class="stat-icon green-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></span></div>
-              <strong class="stat-number" id="stat-catalog">0</strong>
-              <span class="stat-caption">Serviços e produtos</span>
-            </a>
-          </section>
-          <p class="stats-empty" id="home-stats-empty" role="status" hidden></p>
-
-          <div class="reorg-section-heading"><h2>Prioridades</h2><span>O que pede atenção primeiro</span></div>
-          <section class="dashboard-attention" id="dashboard-attention" aria-label="Prioridades operacionais">
-            <button class="attention-card attention-overdue" type="button" data-dashboard-page="ordens" data-dashboard-filter="atrasadas" data-dashboard-permission="orders.view">
-              <span class="attention-icon" aria-hidden="true">!</span>
-              <span class="attention-copy"><small>Requer atenção</small><strong>Ordens atrasadas</strong></span>
-              <strong class="attention-count" id="home-overdue-count">0</strong>
-              <span class="attention-link">Ver ordens <span aria-hidden="true">→</span></span>
-            </button>
-            <button class="attention-card attention-today" type="button" data-dashboard-page="agenda" data-dashboard-today="true" data-dashboard-permission="orders.view">
-              <span class="attention-icon" aria-hidden="true">◷</span>
-              <span class="attention-copy"><small>Prioridade do dia</small><strong>Atendimentos hoje</strong></span>
-              <strong class="attention-count" id="home-today-count">0</strong>
-              <span class="attention-link">Ver agenda <span aria-hidden="true">→</span></span>
-            </button>
-            <button class="attention-card attention-pending" type="button" data-dashboard-page="orcamentos" data-dashboard-filter="orcamento_pendente" data-dashboard-permission="orders.view">
-              <span class="attention-icon" aria-hidden="true">…</span>
-              <span class="attention-copy"><small>Aguardando aprovação</small><strong>Orçamentos pendentes</strong></span>
-              <strong class="attention-count" id="home-pending-count">0</strong>
-              <span class="attention-link">Ver pendências <span aria-hidden="true">→</span></span>
-            </button>
-          </section>
-
-          <section class="panel stock-alert-panel" id="home-stock-panel" hidden>
-            <div class="panel-heading">
-              <div><h2>Alertas de estoque</h2><p id="home-stock-status" role="status" aria-live="polite">Carregando estoque...</p></div>
-              <button class="button button-secondary" type="button" data-dashboard-page="estoque">Ver estoque</button>
+          <section class="home-block" id="home-today-block" aria-labelledby="home-today-heading" hidden>
+            <div class="reorg-section-heading home-block-heading">
+              <h2 id="home-today-heading">Hoje e amanhã</h2>
+              <span>Atendimentos com horário e clima do dia</span>
+              <button class="panel-link home-block-link" type="button" data-home-nav="agenda">Ver agenda <span aria-hidden="true">→</span></button>
             </div>
+            <div class="home-today-list" id="home-today-list"></div>
           </section>
 
-          <section class="panel dashboard-weather-panel" aria-labelledby="dashboard-weather-heading">
-            <div class="dashboard-weather-heading">
-              <div><p class="date-line">ACEGUÁ · RIO GRANDE DO SUL</p><h2 id="dashboard-weather-heading">Previsão dos próximos 7 dias</h2></div>
-              <div class="dashboard-weather-actions">
-                <p class="agenda-weather-status" id="dashboard-weather-status" role="status" aria-live="polite">A previsão será carregada ao abrir o dashboard.</p>
-                <a class="panel-link" href="#agenda" data-dashboard-page="agenda" data-dashboard-permission="orders.view">Ver detalhes por horário <span aria-hidden="true">→</span></a>
-              </div>
+          <section class="home-block" id="home-money-block" aria-labelledby="home-money-heading" hidden>
+            <div class="reorg-section-heading home-block-heading">
+              <h2 id="home-money-heading">Dinheiro</h2>
+              <span>Saldo e vencimentos da semana</span>
+              <button class="panel-link home-block-link" type="button" data-home-finance="overview">Abrir financeiro <span aria-hidden="true">→</span></button>
             </div>
-            <div class="agenda-weather-days dashboard-weather-days" id="dashboard-weather-days" aria-label="Previsão dos próximos sete dias"></div>
-            <p class="agenda-weather-note">Indicativo para planejamento; não substitui alertas oficiais. Probabilidade de chuva aparece quando disponível. Dados adaptados de <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation" target="_blank" rel="noopener noreferrer">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
+            <div id="home-money-body"></div>
           </section>
 
-          <div class="reorg-section-heading"><h2>Hoje e próximos dias</h2><span>Atendimentos e acesso rápido</span></div>
-          <section class="dashboard-grid dashboard-home-grid">
-            <aside class="panel schedule-panel">
-              <div class="panel-heading">
-                <div><h2>Próximos atendimentos</h2><p>Ordens em atraso e serviços previstos para hoje e os próximos dias.</p></div>
-                <div class="schedule-heading-actions">
-                  <a class="panel-link" href="#agenda" data-dashboard-page="agenda" data-dashboard-permission="orders.view">Ver agenda <span aria-hidden="true">→</span></a>
-                  <span class="calendar-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg></span>
-                </div>
-              </div>
-              <div class="schedule-list" id="schedule-list"></div>
-              <div class="schedule-note"><span class="note-check" aria-hidden="true">✓</span><span>Ordens atrasadas e atendimentos de hoje aparecem primeiro; os indicadores mostram o total.</span></div>
-            </aside>
-
-            <section class="panel home-shortcuts-panel" id="home-shortcuts-panel">
-              <div class="panel-heading">
-                <div><h2>Acesso rápido</h2><p>Resumo das áreas principais do sistema.</p></div>
-                <span class="quick-access-icon" aria-hidden="true">↗</span>
-              </div>
-              <div class="home-shortcuts">
-                <button class="home-shortcut" type="button" data-dashboard-page="ordens" data-dashboard-permission="orders.view">
-                  <span class="home-shortcut-icon red-icon">OS</span>
-                  <span class="home-shortcut-copy"><strong>Ordens de serviço</strong><small>Atendimentos cadastrados</small></span>
-                  <strong class="home-shortcut-count" id="home-orders-count">0</strong>
-                </button>
-                <button class="home-shortcut" type="button" data-dashboard-page="orcamentos" data-dashboard-permission="orders.view">
-                  <span class="home-shortcut-icon blue-icon">OR</span>
-                  <span class="home-shortcut-copy"><strong>Orçamentos</strong><small>Aguardando aprovação</small></span>
-                  <strong class="home-shortcut-count" id="home-quotes-count">0</strong>
-                </button>
-                <button class="home-shortcut" type="button" data-dashboard-page="clientes" data-dashboard-permission="clients.view">
-                  <span class="home-shortcut-icon amber-icon">CL</span>
-                  <span class="home-shortcut-copy"><strong>Clientes</strong><small>Cadastros ativos</small></span>
-                  <strong class="home-shortcut-count" id="home-clients-count">0</strong>
-                </button>
-                <button class="home-shortcut" type="button" data-dashboard-page="catalogo" data-dashboard-permission="catalog.view">
-                  <span class="home-shortcut-icon green-icon">CT</span>
-                  <span class="home-shortcut-copy"><strong>Catálogo</strong><small>Serviços e produtos</small></span>
-                  <strong class="home-shortcut-count" id="home-catalog-count">0</strong>
-                </button>
-              </div>
-            </section>
+          <section class="home-block" id="home-priorities-block" aria-labelledby="home-priorities-heading" hidden>
+            <div class="reorg-section-heading home-block-heading">
+              <h2 id="home-priorities-heading">Prioridades</h2>
+              <span>O que pede atenção primeiro</span>
+            </div>
+            <div class="home-priorities-list" id="home-priorities-list"></div>
           </section>
+
+          <section class="home-block" id="home-upcoming-block" aria-labelledby="home-upcoming-heading" hidden>
+            <div class="reorg-section-heading home-block-heading">
+              <h2 id="home-upcoming-heading">Próximos dias</h2>
+              <span>Atendimentos seguintes, agrupados por dia</span>
+              <button class="panel-link home-block-link" type="button" data-home-nav="agenda">Ver agenda <span aria-hidden="true">→</span></button>
+            </div>
+            <div class="home-upcoming-list" id="home-upcoming-list"></div>
+            <p class="agenda-weather-status home-weather-status" id="dashboard-weather-status" role="status" aria-live="polite"></p>
+            <p class="agenda-weather-note">Clima de Aceguá · RS, indicativo para planejamento; não substitui alertas oficiais. Dados adaptados de <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation" target="_blank" rel="noopener noreferrer">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
+          </section>
+
+          <footer class="home-registry" id="home-registry" aria-label="Resumo de cadastros" hidden>
+            <div class="home-registry-list" id="home-registry-list"></div>
+          </footer>
+          <p class="stats-empty" id="home-empty" role="status" hidden></p>
 
         </div>
 

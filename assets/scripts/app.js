@@ -197,17 +197,18 @@ const elements = {
   summary: document.querySelector("#table-summary"),
   countAll: document.querySelector("#count-all"),
   navOpenCount: document.querySelector("#nav-open-count"),
-  homeOrdersCount: document.querySelector("#home-orders-count"),
-  homeQuotesCount: document.querySelector("#home-quotes-count"),
-  homeClientsCount: document.querySelector("#home-clients-count"),
-  homeCatalogCount: document.querySelector("#home-catalog-count"),
-  homeStatsEmpty: document.querySelector("#home-stats-empty"),
-  homeOverdueCount: document.querySelector("#home-overdue-count"),
-  homeTodayCount: document.querySelector("#home-today-count"),
-  homePendingCount: document.querySelector("#home-pending-count"),
-  schedule: document.querySelector("#schedule-list"),
+  homeTodayBlock: document.querySelector("#home-today-block"),
+  homeTodayList: document.querySelector("#home-today-list"),
+  homeMoneyBlock: document.querySelector("#home-money-block"),
+  homeMoneyBody: document.querySelector("#home-money-body"),
+  homePrioritiesBlock: document.querySelector("#home-priorities-block"),
+  homePrioritiesList: document.querySelector("#home-priorities-list"),
+  homeUpcomingBlock: document.querySelector("#home-upcoming-block"),
+  homeUpcomingList: document.querySelector("#home-upcoming-list"),
+  homeRegistry: document.querySelector("#home-registry"),
+  homeRegistryList: document.querySelector("#home-registry-list"),
+  homeEmpty: document.querySelector("#home-empty"),
   dashboardWeatherStatus: document.querySelector("#dashboard-weather-status"),
-  dashboardWeatherDays: document.querySelector("#dashboard-weather-days"),
   agendaGrid: document.querySelector("#agenda-grid"),
   agendaMonthLabel: document.querySelector("#agenda-month-label"),
   agendaMonthCount: document.querySelector("#agenda-month-count"),
@@ -2087,70 +2088,287 @@ function isOverdueAppointment(order) {
     && /^\d{4}-\d{2}-\d{2}$/.test(order.date) && order.date < todayDateValue();
 }
 
-function renderStats() {
-  const count = (status) => orders.filter((order) => order.status === status
-    && (status === "orcamento" ? !isConvertedQuote(order) : !isQuoteRecord(order))).length;
-  const today = todayDateValue();
-  const activeOrders = orders.filter(isPendingAppointment);
-  const activeCatalogItems = catalogItems.filter((item) => item.isActive);
-  document.querySelector("#stat-progress").textContent = count("andamento");
-  document.querySelector("#stat-scheduled").textContent = count("agendada");
-  document.querySelector("#stat-quotes").textContent = count("orcamento");
-  elements.homeOverdueCount.textContent = activeOrders.filter(isOverdueAppointment).length;
-  elements.homeTodayCount.textContent = activeOrders.filter((order) => order.date === today).length;
-  elements.homePendingCount.textContent = count("orcamento");
-  document.querySelector("#stat-quotes").closest(".stat-card").classList.toggle("has-pending", count("orcamento") > 0);
-  document.querySelector("#stat-completed").textContent = count("concluida");
-  document.querySelector("#stat-clients").textContent = clients.length;
-  document.querySelector("#stat-catalog").textContent = activeCatalogItems.length;
-  elements.homeOrdersCount.textContent = orders.filter((order) => !isQuoteRecord(order)).length;
-  elements.homeQuotesCount.textContent = count("orcamento");
+// --- Nova Visão geral -------------------------------------------------------
+// Tela inicial orientada ao dia: hoje/amanhã, dinheiro, prioridades,
+// próximos dias e cadastro discreto. Permissões mandam: cada bloco só é
+// montado com a permissão efetiva do módulo; sem finance.view não há
+// saldo, vencimento nem valor de atendimento na tela.
 
-  const canViewAnyStats = ["orders.view", "clients.view", "catalog.view"].some(hasPermission);
-  const hasVisibleData = (
-    hasPermission("orders.view") && orders.length > 0
-    || hasPermission("clients.view") && clients.length > 0
-    || hasPermission("catalog.view") && activeCatalogItems.length > 0
+let homeStockCounts = null; // { low, near } após loadStockAlerts()
+
+function homePermissions() {
+  return {
+    dashboard: hasPermission("dashboard.view"),
+    orders: hasPermission("orders.view"),
+    clients: hasPermission("clients.view"),
+    catalog: hasPermission("catalog.view"),
+    stock: hasPermission("stock.view"),
+    finance: hasPermission("finance.view"),
+  };
+}
+
+function homeWeatherFor(date) {
+  return weatherForecast?.days?.find((day) => day.date === date) || null;
+}
+
+function homeWeatherChip(date) {
+  const day = homeWeatherFor(date);
+  if (!day?.condition) return "";
+  const temps = day.minTemperature === null || day.maxTemperature === null
+    ? "" : ` ${Math.round(day.minTemperature)}°/${Math.round(day.maxTemperature)}°`;
+  const warning = day.warnings.length ? ` · ${day.warnings.join(" · ")}` : "";
+  return `<span class="home-weather-chip${day.warnings.length ? " has-warning" : ""}"><span aria-hidden="true">${day.condition.icon}</span> ${escapeHtml(day.condition.label)}${temps}${escapeHtml(warning)}</span>`;
+}
+
+function homeAppointmentCard(order, permissions) {
+  const time = normalizeScheduledTime(order.scheduledTime);
+  const value = permissions.finance && Number.isFinite(Number(order.value))
+    ? `<strong class="home-appointment-value">${escapeHtml(formatCurrency(order.value))}</strong>` : "";
+  return `<article class="home-appointment">
+    <div class="home-appointment-main">
+      <strong>${escapeHtml(order.service)}</strong>
+      <span>${escapeHtml(order.client)} · ${escapeHtml(companyLabel(order.company))} · ${escapeHtml(order.id)}</span>
+    </div>
+    <div class="home-appointment-side">
+      <span class="home-appointment-time">${time ? escapeHtml(time) : "Sem horário"}</span>
+      ${value}
+      <button class="row-action-text reorg-primary-action" type="button" data-home-open-order="${escapeHtml(order.id)}">Abrir</button>
+    </div>
+  </article>`;
+}
+
+function renderHomeAppointments() {
+  const permissions = homePermissions();
+  const show = permissions.dashboard && permissions.orders;
+  elements.homeTodayBlock.hidden = !show;
+  elements.homeUpcomingBlock.hidden = !show;
+  if (!show) {
+    elements.homeTodayList.innerHTML = "";
+    elements.homeUpcomingList.innerHTML = "";
+    return;
+  }
+  const today = todayDateValue();
+  const groups = homeAppointmentGroups(
+    orders.filter((order) => !isQuoteRecord(order)), today,
   );
-  elements.homeStatsEmpty.textContent = canViewAnyStats
-    ? "Ainda não há ordens, clientes ou itens no catálogo para resumir. Cadastre o primeiro registro para começar."
-    : "Seu cargo não tem acesso às ordens, clientes ou catálogo para exibir estatísticas.";
-  elements.homeStatsEmpty.hidden = !hasPermission("dashboard.view") || hasVisibleData;
+  const daySection = (label, date, items, emptyText) => `
+    <section class="home-day" aria-label="${escapeHtml(label)}">
+      <header class="home-day-heading">
+        <h3>${escapeHtml(label)} <span>${escapeHtml(formatDate(date))}</span></h3>
+        ${homeWeatherChip(date)}
+      </header>
+      ${items.length
+        ? `<div class="home-day-items">${items.map((order) => homeAppointmentCard(order, permissions)).join("")}</div>`
+        : `<p class="home-day-empty">${escapeHtml(emptyText)}</p>`}
+    </section>`;
+  const tomorrow = financeAddDays(today, 1);
+  let todayHtml = "";
+  if (groups.overdue.length) {
+    todayHtml += `<section class="home-day is-overdue" aria-label="Atrasadas">
+      <header class="home-day-heading"><h3>Atrasadas <span>${groups.overdue.length} ${groups.overdue.length === 1 ? "atendimento" : "atendimentos"}</span></h3></header>
+      <div class="home-day-items">${groups.overdue.map((order) => homeAppointmentCard(order, permissions)).join("")}</div>
+    </section>`;
+  }
+  todayHtml += daySection("Hoje", today, groups.today, "Nenhum atendimento hoje.");
+  todayHtml += daySection("Amanhã", tomorrow, groups.tomorrow, "Nenhum atendimento amanhã.");
+  if (!groups.today.length && !groups.tomorrow.length && groups.next) {
+    todayHtml += `<p class="home-next-note">Próximo compromisso: <strong>${escapeHtml(groups.next.client)}</strong> · ${escapeHtml(groups.next.service)} · ${escapeHtml(formatDate(groups.next.date))}${normalizeScheduledTime(groups.next.scheduledTime) ? ` às ${escapeHtml(normalizeScheduledTime(groups.next.scheduledTime))}` : ""}.</p>`;
+  }
+  elements.homeTodayList.innerHTML = todayHtml;
+
+  elements.homeUpcomingList.innerHTML = groups.upcoming.length
+    ? groups.upcoming.slice(0, 4).map((group) => daySection(
+      formatAgendaDate(group.date, { weekday: "long" }), group.date, group.items, "",
+    )).join("")
+    : '<p class="home-day-empty">Nenhum atendimento depois de amanhã.</p>';
+}
+
+function homeMoneyData() {
+  const companies = accessibleFinancialCompanies();
+  const today = todayDateValue();
+  const companyRows = companies.map((company) => {
+    const balance = companyWalletBalanceCentsBRL(company);
+    const exchangeRate = currentExchangeRate(company);
+    const payables = openPayablesForCompany(company).map((account) => {
+      const converted = amountInBRL(account.balanceCents / 100, account.currency, exchangeRate);
+      return {
+        kind: "payable", company, description: account.description,
+        dueDate: account.dueDate,
+        balanceCents: converted === null ? null : Math.round(converted * 100),
+        unavailable: converted === null,
+      };
+    });
+    const receivables = accountsReceivable
+      .filter((entry) => entry.company === company && Number(entry.balanceDue) > 0)
+      .map((entry) => {
+        const linkedOrder = orders.find((order) => order.id === entry.serviceOrderReference);
+        return {
+          kind: "receivable", company,
+          description: linkedOrder ? linkedOrder.client : `OS ${entry.serviceOrderReference}`,
+          dueDate: entry.dueDate,
+          balanceCents: Math.round(Number(entry.balanceDue) * 100),
+          unavailable: false,
+        };
+      });
+    return { company, balance, payables, receivables };
+  });
+  const entries = companyRows.flatMap((row) => [...row.payables, ...row.receivables]);
+  return { companies, companyRows, entries, summary: homeMoneySummary(entries, today), today };
+}
+
+function renderHomeMoney() {
+  const permissions = homePermissions();
+  const show = permissions.dashboard && permissions.finance;
+  elements.homeMoneyBlock.hidden = !show;
+  if (!show) {
+    elements.homeMoneyBody.innerHTML = "";
+    return;
+  }
+  const { companyRows, summary, today } = homeMoneyData();
+  if (!companyRows.length) {
+    elements.homeMoneyBlock.hidden = true;
+    elements.homeMoneyBody.innerHTML = "";
+    return;
+  }
+  const weekCard = (label, cents, count, view, tone) => `
+    <button class="home-money-card${tone ? ` is-${tone}` : ""}" type="button" data-home-finance="${view}">
+      <span>${label}</span>
+      <strong>${escapeHtml(formatCurrency(cents / 100))}</strong>
+      <small>${count} ${count === 1 ? "conta" : "contas"} vencendo em até 7 dias</small>
+    </button>`;
+  const balanceCards = companyRows.map((row) => `
+    <article class="home-money-card is-balance">
+      <span>Saldo · ${escapeHtml(companyLabel(row.company))}</span>
+      <strong>${row.balance.unavailable ? "Indisponível" : escapeHtml(formatCurrency(row.balance.totalCents / 100))}</strong>
+      <small>${row.balance.unavailable ? "Configure a cotação para converter UYU" : "Total das carteiras"}</small>
+    </article>`).join("");
+  const alerts = companyRows.flatMap((row) => {
+    const payableCents = row.payables.reduce(
+      (total, entry) => total + (entry.balanceCents || 0), 0,
+    );
+    const unavailable = row.balance.unavailable || row.payables.some((entry) => entry.unavailable);
+    const margin = financeMarginAlert(row.balance.totalCents, payableCents);
+    if (unavailable || !margin.show) return [];
+    const text = margin.differenceCents >= 0
+      ? `Margem apertada em ${companyLabel(row.company)}: saldo apenas ${formatCurrency(margin.differenceCents / 100)} acima do total a pagar (${formatCurrency(payableCents / 100)}).`
+      : `Margem negativa em ${companyLabel(row.company)}: saldo ${formatCurrency(Math.abs(margin.differenceCents) / 100)} abaixo do total a pagar (${formatCurrency(payableCents / 100)}).`;
+    return [`<p class="finance-margin-alert home-margin-alert">⚠️ ${escapeHtml(text)}</p>`];
+  }).join("");
+  const dueItems = summary.nextDues.map((entry) => {
+    const badge = financeDueBadge(entry.dueDate, today);
+    return `<li class="finance-hero-due-item">
+      <div><strong>${escapeHtml(entry.description)}</strong>
+      <span class="home-due-meta">${entry.kind === "payable" ? "A pagar" : "A receber"} · ${escapeHtml(companyLabel(entry.company))}</span>
+      <span class="finance-hero-due-badge is-${badge.tone}">${escapeHtml(badge.label)}</span></div>
+      <strong class="finance-hero-due-amount">${entry.balanceCents === null ? "—" : escapeHtml(formatCurrency(entry.balanceCents / 100))}</strong>
+    </li>`;
+  }).join("");
+  elements.homeMoneyBody.innerHTML = `
+    <div class="home-money-cards">
+      ${balanceCards}
+      ${weekCard("A pagar na semana", summary.payableWeekCents, summary.payableWeekCount, "payable", "payable")}
+      ${weekCard("A receber na semana", summary.receivableWeekCents, summary.receivableWeekCount, "receivable", "receivable")}
+    </div>
+    ${alerts}
+    ${dueItems ? `<div class="home-due-panel"><h3>Vencimentos próximos</h3><ul class="finance-hero-due-list">${dueItems}</ul></div>` : '<p class="home-day-empty">Nenhum vencimento próximo.</p>'}`;
+}
+
+function renderHomePriorities() {
+  const permissions = homePermissions();
+  const today = todayDateValue();
+  const pending = orders.filter(isPendingAppointment);
+  const quotes = orders.filter((order) => order.status === "orcamento" && !isConvertedQuote(order));
+  const quoteSummary = quotesReorgSummary(
+    quotes.map((order) => ({ ...order, converted: false })), today,
+  );
+  const allowed = isDemoEnvironment() && demoViewCompany ? [demoViewCompany] : accessibleCompanies();
+  const recovery = clients.filter((client) => allowed.includes(client.company)
+    && !client.isActive
+    && ["nao_contatado", "aguardando_resposta", "sem_resposta"].includes(client.recoveryStatus)).length;
+  let dueSoon = 0;
+  let dueOverdue = 0;
+  if (permissions.finance) {
+    const { summary } = homeMoneyData();
+    dueSoon = summary.dueSoonCount;
+    dueOverdue = summary.dueOverdueCount;
+  }
+  const items = homePriorities({
+    overdueOrders: pending.filter(isOverdueAppointment).length,
+    dueOverdue,
+    dueSoon,
+    recovery,
+    quotesPending: quoteSummary.pending,
+    quotesExpired: quoteSummary.expired,
+    stockLow: homeStockCounts?.low || 0,
+    stockNear: homeStockCounts?.near || 0,
+  }, permissions);
+  const show = permissions.dashboard
+    && (permissions.orders || permissions.clients || permissions.stock || permissions.finance);
+  elements.homePrioritiesBlock.hidden = !show;
+  if (!show) {
+    elements.homePrioritiesList.innerHTML = "";
+    return;
+  }
+  elements.homePrioritiesList.innerHTML = items.length
+    ? items.map((item) => `
+      <button class="home-priority is-${item.tone}" type="button" data-home-priority="${item.key}">
+        <span class="home-priority-icon" aria-hidden="true">${item.icon}</span>
+        <span class="home-priority-copy"><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.detail)}</small></span>
+        <strong class="home-priority-count">${item.count}</strong>
+        <span class="home-priority-link">Ver <span aria-hidden="true">→</span></span>
+      </button>`).join("")
+    : '<p class="home-all-clear">✓ Tudo em dia por aqui.</p>';
+}
+
+function renderHomeRegistry() {
+  const permissions = homePermissions();
+  const items = [];
+  if (permissions.orders) {
+    const completed = orders.filter((order) => order.status === "concluida" && !isQuoteRecord(order)).length;
+    const scheduled = orders.filter((order) => order.status === "agendada" && !isQuoteRecord(order)).length;
+    const inProgress = orders.filter((order) => order.status === "andamento" && !isQuoteRecord(order)).length;
+    items.push(
+      { label: "Em andamento", value: inProgress, nav: "ordens", filter: "andamento" },
+      { label: "Agendadas", value: scheduled, nav: "ordens", filter: "agendada" },
+      { label: "Concluídas", value: completed, nav: "ordens", filter: "concluida" },
+    );
+  }
+  if (permissions.clients) {
+    items.push({ label: "Clientes ativos", value: clients.filter((client) => client.isActive).length, nav: "clientes" });
+  }
+  if (permissions.catalog) {
+    items.push({ label: "Catálogo", value: catalogItems.filter((item) => item.isActive).length, nav: "catalogo" });
+  }
+  const show = permissions.dashboard && items.length > 0;
+  elements.homeRegistry.hidden = !show;
+  elements.homeRegistryList.innerHTML = show
+    ? items.map((item) => `
+      <button class="home-registry-item" type="button" data-home-nav="${item.nav}"${item.filter ? ` data-home-filter="${item.filter}"` : ""}>
+        <span>${escapeHtml(item.label)}</span><strong>${item.value}</strong>
+      </button>`).join("")
+    : "";
+}
+
+function renderHome() {
+  const permissions = homePermissions();
+  renderHomeAppointments();
+  renderHomeMoney();
+  renderHomePriorities();
+  renderHomeRegistry();
+  const anyBlock = homeBlocksForPermissions(permissions).length > 0;
+  elements.homeEmpty.hidden = !permissions.dashboard || anyBlock;
+  elements.homeEmpty.textContent = anyBlock
+    ? ""
+    : "Seu cargo não tem acesso aos módulos exibidos na visão geral.";
+}
+
+// Compatibilidade: os renders existentes chamam renderStats/renderSchedule.
+function renderStats() {
+  renderHome();
 }
 
 function renderSchedule() {
-  const today = todayDateValue();
-  const activeOrders = orders
-    .filter(isPendingAppointment)
-    .sort(compareOrdersBySchedule);
-  const overdue = activeOrders.filter(isOverdueAppointment);
-  const todayOrders = activeOrders.filter((order) => order.date === today);
-  const upcoming = activeOrders.filter((order) => order.date > today);
-  const priorities = [
-    overdue[0],
-    ...todayOrders.slice(0, 2),
-    overdue[1],
-    ...upcoming,
-  ].filter(Boolean).slice(0, 4);
-
-  if (priorities.length === 0) {
-    elements.schedule.innerHTML = '<div class="schedule-empty">Nenhum atendimento pendente ou previsto.<br>As próximas ordens aparecerão aqui.</div>';
-    return;
-  }
-
-  elements.schedule.innerHTML = priorities.map((order) => {
-    const date = new Date(`${order.date}T12:00:00`);
-    const offset = Math.round((date - new Date(`${today}T12:00:00`)) / 86400000);
-    const isOverdue = order.date < today;
-    const isToday = order.date === today;
-    const dayLabel = isOverdue ? "Atrasada" : isToday ? "Hoje" : offset === 1 ? "Amanhã" : new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(date).replace(".", "");
-    const priorityLabel = isOverdue ? "Atrasada" : isToday ? "Hoje" : "";
-    const scheduledTime = normalizeScheduledTime(order.scheduledTime);
-    return `<article class="schedule-item${isOverdue ? " is-overdue" : isToday ? " is-today" : ""}">
-      <span class="schedule-date${isOverdue ? " is-overdue" : isToday ? " is-today" : ""}"><strong>${date.getDate().toString().padStart(2, "0")}</strong><small>${escapeHtml(dayLabel)}</small></span>
-      <span class="schedule-copy">${priorityLabel ? `<span class="schedule-priority${isOverdue ? " is-overdue" : " is-today"}">${escapeHtml(priorityLabel)}</span>` : ""}<strong>${escapeHtml(order.service)}</strong><span>${clientProfileLinkMarkup(order.clientId, order.client)} · ${escapeHtml(order.id)}${scheduledTime ? ` · ${escapeHtml(scheduledTime)}` : ""}</span></span>
-    </article>`;
-  }).join("");
+  renderHomeAppointments();
 }
 
 function dateToIsoString(date) {
@@ -2451,9 +2669,8 @@ function weatherStatusMessage(forecast) {
 function renderDashboardWeatherForecast() {
   elements.dashboardWeatherStatus.textContent = weatherStatusMessage(weatherForecast);
   elements.dashboardWeatherStatus.classList.toggle("is-error", Boolean(weatherForecastError));
-  elements.dashboardWeatherDays.innerHTML = weatherForecast
-    ? weatherForecast.days.map((day) => weatherDayCardMarkup(day)).join("")
-    : "";
+  // O clima aparece junto de cada dia de atendimento na tela inicial.
+  renderHomeAppointments();
 }
 
 function renderWeatherForecast() {
@@ -3944,7 +4161,6 @@ function renderClients() {
   document.querySelector("#client-total").textContent = companyClients.length;
   document.querySelector("#client-individual-total").textContent = companyClients.filter((client) => client.kind === "pf").length;
   document.querySelector("#client-business-total").textContent = companyClients.filter((client) => client.kind === "pj").length;
-  elements.homeClientsCount.textContent = clients.filter((client) => client.isActive).length;
   document.querySelector("#client-options").innerHTML = clients.filter((client) => client.isActive && allowed.includes(client.company)).map((client) => `<option value="${escapeHtml(client.name)}"></option>`).join("");
   renderClientSelectors();
   renderStats();
@@ -4152,7 +4368,6 @@ function renderCatalog() {
   document.querySelector("#catalog-service-total").textContent = statisticItems.filter((item) => item.kind === "servico").length;
   document.querySelector("#catalog-product-total").textContent = statisticItems.filter((item) => item.kind === "produto").length;
   document.querySelector("#catalog-material-total").textContent = statisticItems.filter((item) => item.kind === "material").length;
-  elements.homeCatalogCount.textContent = companyItems.filter((item) => item.isActive).length;
   renderCatalogOptions(activeCatalogCompany === "all" ? defaultCompany() : activeCatalogCompany);
   renderStats();
 }
@@ -5283,7 +5498,7 @@ function clearStockWorkspace() {
   stockLoadSequence += 1;
   stockAlertSequence += 1;
   catalogRefreshRequired = false;
-  document.querySelector("#home-stock-status").textContent = "Carregando estoque...";
+  homeStockCounts = null;
   stockBalances = [];
   stockMovements = [];
   stockAttempt = null;
@@ -5903,10 +6118,6 @@ async function loadStockAlerts() {
   const epoch = stockEpoch;
   const sequence = ++stockAlertSequence;
   const scope = stockScope();
-  const status = document.querySelector("#home-stock-status");
-  const panel = document.querySelector("#home-stock-panel");
-  panel.dataset.level = "";
-  status.textContent = "Carregando estoque...";
   try {
     const balances = await fetchStockBalances(scope);
     if (epoch !== stockEpoch || sequence !== stockAlertSequence || !hasPermission("stock.view")) return;
@@ -5916,13 +6127,12 @@ async function loadStockAlerts() {
         const level = window.AceguaStockRules.stockLevel(item.quantity, item.minimumStock);
         if (level === "low" || level === "near") counts[level] += 1;
       });
-    status.textContent = `${counts.low} no mínimo ou abaixo · ${counts.near} próximo(s) do mínimo (até 30% acima).`;
-    panel.dataset.level = counts.low ? "low" : counts.near ? "near" : "";
+    homeStockCounts = counts;
+    renderHomePriorities();
   } catch (error) {
     if (epoch !== stockEpoch || sequence !== stockAlertSequence) return;
     console.error("Não foi possível carregar os alertas de estoque.", error);
-    panel.dataset.level = "error";
-    status.textContent = `Não foi possível carregar os alertas de estoque: ${error.message || "erro desconhecido"}.`;
+    homeStockCounts = null;
   }
 }
 
@@ -8318,6 +8528,135 @@ function groupTeamUsersForList(users, roleNameOf) {
       || left.label.localeCompare(right.label, "pt-BR"));
 }
 
+// --- Nova Visão geral (funções puras, testáveis) ---------------------------
+// Agrupamento de atendimentos, prioridades por permissão e resumo de
+// vencimentos da semana. Permissões mandam: sem finance.view, nenhum item
+// financeiro entra nas prioridades nem nos blocos da tela inicial.
+
+function homeBlocksForPermissions(permissions) {
+  if (!permissions?.dashboard) return [];
+  const blocks = [];
+  if (permissions.orders) blocks.push("today");
+  if (permissions.finance) blocks.push("money");
+  if (permissions.orders || permissions.clients || permissions.stock || permissions.finance) {
+    blocks.push("priorities");
+  }
+  if (permissions.orders) blocks.push("upcoming");
+  if (permissions.orders || permissions.clients || permissions.catalog) blocks.push("registry");
+  return blocks;
+}
+
+// items: atendimentos (sem orçamentos). Pendentes agrupados em atrasadas,
+// hoje, amanhã e próximos dias (por data); `next` é o próximo compromisso
+// depois de amanhã, para o estado vazio de hoje/amanhã.
+function homeAppointmentGroups(items, today) {
+  const pending = (items || [])
+    .filter((item) => item && ["agendada", "andamento"].includes(item.status)
+      && /^\d{4}-\d{2}-\d{2}$/.test(String(item.date || "").slice(0, 10)))
+    .slice()
+    .sort((left, right) => String(left.date).localeCompare(String(right.date))
+      || String(left.scheduledTime || "99:99").localeCompare(String(right.scheduledTime || "99:99"))
+      || String(left.id || "").localeCompare(String(right.id || "")));
+  const groups = { overdue: [], today: [], tomorrow: [], upcoming: [], next: null };
+  const upcomingByDate = new Map();
+  pending.forEach((item) => {
+    const days = reorgDayDiff(item.date, today);
+    if (days === null) return;
+    if (days < 0) groups.overdue.push(item);
+    else if (days === 0) groups.today.push(item);
+    else if (days === 1) groups.tomorrow.push(item);
+    else {
+      if (!groups.next) groups.next = item;
+      if (!upcomingByDate.has(item.date)) {
+        upcomingByDate.set(item.date, { date: item.date, items: [] });
+      }
+      upcomingByDate.get(item.date).items.push(item);
+    }
+  });
+  groups.upcoming = Array.from(upcomingByDate.values())
+    .sort((left, right) => left.date.localeCompare(right.date));
+  return groups;
+}
+
+// counts: contagens já calculadas; permissions: permissões efetivas.
+// Retorna só prioridades com quantidade > 0 e permissão correspondente.
+function homePriorities(counts, permissions) {
+  const items = [
+    {
+      key: "overdue-orders", permission: "orders", tone: "urgent", icon: "!",
+      count: counts?.overdueOrders || 0,
+      label: "Ordens atrasadas", detail: "Atendimentos pendentes fora da data",
+    },
+    {
+      key: "due-overdue", permission: "finance", tone: "urgent", icon: "R$",
+      count: counts?.dueOverdue || 0,
+      label: "Contas vencidas", detail: "Vencimentos em aberto já passados",
+    },
+    {
+      key: "due-soon", permission: "finance", tone: "soon", icon: "R$",
+      count: counts?.dueSoon || 0,
+      label: "Vence hoje ou amanhã", detail: "Contas a pagar e a receber",
+    },
+    {
+      key: "quotes-expired", permission: "orders", tone: "urgent", icon: "…",
+      count: counts?.quotesExpired || 0,
+      label: "Orçamentos fora da validade", detail: "Propostas abertas vencidas",
+    },
+    {
+      key: "quotes-pending", permission: "orders", tone: "info", icon: "…",
+      count: counts?.quotesPending || 0,
+      label: "Orçamentos aguardando aprovação", detail: "Propostas esperando retorno",
+    },
+    {
+      key: "recovery", permission: "clients", tone: "soon", icon: "☎",
+      count: counts?.recovery || 0,
+      label: "Clientes a recuperar", detail: "Inativos aguardando contato",
+    },
+    {
+      key: "stock-low", permission: "stock", tone: "urgent", icon: "▦",
+      count: counts?.stockLow || 0,
+      label: "Estoque no mínimo ou abaixo", detail: "Itens que precisam de reposição",
+    },
+    {
+      key: "stock-near", permission: "stock", tone: "soon", icon: "▦",
+      count: counts?.stockNear || 0,
+      label: "Estoque próximo do mínimo", detail: "Até 30% acima do mínimo",
+    },
+  ];
+  return items.filter((item) => item.count > 0 && permissions?.[item.permission]);
+}
+
+// entries: [{ kind: "payable"|"receivable", dueDate, balanceCents|null }]
+// já convertidas para BRL (null = sem cotação, fora dos totais).
+// Semana = vencendo de hoje até +6 dias; vencidas contam à parte.
+function homeMoneySummary(entries, today) {
+  const summary = {
+    payableWeekCents: 0, payableWeekCount: 0,
+    receivableWeekCents: 0, receivableWeekCount: 0,
+    dueSoonCount: 0, dueOverdueCount: 0, nextDues: [],
+  };
+  const dated = (entries || [])
+    .filter((entry) => entry && reorgDayDiff(entry.dueDate, today) !== null)
+    .slice()
+    .sort((left, right) => String(left.dueDate).localeCompare(String(right.dueDate)));
+  dated.forEach((entry) => {
+    const days = reorgDayDiff(entry.dueDate, today);
+    if (days < 0) summary.dueOverdueCount += 1;
+    if (days === 0 || days === 1) summary.dueSoonCount += 1;
+    if (days >= 0 && days <= 6) {
+      if (entry.kind === "payable") {
+        summary.payableWeekCount += 1;
+        if (Number.isFinite(entry.balanceCents)) summary.payableWeekCents += entry.balanceCents;
+      } else {
+        summary.receivableWeekCount += 1;
+        if (Number.isFinite(entry.balanceCents)) summary.receivableWeekCents += entry.balanceCents;
+      }
+    }
+  });
+  summary.nextDues = dated.filter((entry) => reorgDayDiff(entry.dueDate, today) <= 7).slice(0, 4);
+  return summary;
+}
+
 function companyWalletBalanceCentsBRL(company) {
   const exchangeRate = currentExchangeRate(company);
   let totalCents = 0;
@@ -8817,6 +9156,8 @@ function renderFinance() {
   renderFinancialTransfers();
   renderFinancialWorkflow();
   renderFinanceAccountsShell();
+  renderHomeMoney();
+  renderHomePriorities();
 }
 
 function renderFinanceOrderOptions(selectedId = "") {
@@ -9625,14 +9966,7 @@ function applyPermissionsToInterface() {
   elements.agendaNewOrder.hidden = !hasPermission("orders.create");
   elements.newQuoteButton.hidden = !hasPermission("orders.create");
   elements.newQuoteFromList.hidden = true;
-  document.querySelectorAll("[data-dashboard-permission]").forEach((shortcut) => {
-    shortcut.hidden = !hasPermission(shortcut.dataset.dashboardPermission);
-  });
-  document.querySelector("#home-stock-panel").hidden = !hasPermission("stock.view");
   document.querySelector("#stock-open-catalog").hidden = !hasPermission("catalog.view");
-  const dashboardShortcuts = Array.from(document.querySelectorAll("[data-dashboard-permission]"));
-  document.querySelector("#home-shortcuts-panel").hidden = !dashboardShortcuts.some((shortcut) => !shortcut.hidden);
-  document.querySelector("#dashboard-attention").hidden = !hasPermission("orders.view");
   document.querySelector("#new-client-button").hidden = !hasPermission("clients.create");
   document.querySelector("#import-clients-button").hidden = !hasPermission("clients.create") || !hasPermission("clients.view");
   document.querySelector("#new-catalog-item-button").hidden = !hasPermission("catalog.create");
@@ -9644,13 +9978,8 @@ function applyPermissionsToInterface() {
   document.querySelector("#new-team-user-button").hidden = isDemoEnvironment() || !hasPermission("users.manage");
   document.querySelector("#new-role-button").hidden = !hasPermission("roles.manage");
   document.querySelector(".command-banner").hidden = !hasPermission("dashboard.view");
-  const statCards = Array.from(document.querySelectorAll("[data-stat-permission]"));
-  statCards.forEach((card) => {
-    card.hidden = !hasPermission(card.dataset.statPermission);
-  });
-  document.querySelector(".stats-grid").hidden = !hasPermission("dashboard.view") || !statCards.some((card) => !card.hidden);
   document.querySelector(".orders-panel").hidden = !hasPermission("orders.view");
-  document.querySelector(".schedule-panel").hidden = !hasPermission("orders.view");
+  renderHome();
   const importAllowed = !isDemoEnvironment()
     && ["orders.create", "clients.create", "catalog.create", "finance.create"].every(hasPermission);
   elements.importLocalData.hidden = !importAllowed
@@ -10736,6 +11065,75 @@ document.querySelectorAll("[data-dashboard-page]").forEach((shortcut) => {
         : filter ? `${page}/${filter}` : page;
     replaceLocationHash(hash);
   });
+});
+
+// Nova Visão geral: cliques dos blocos (conteúdo dinâmico, delegação).
+document.querySelector('.app-page[data-page="inicio"]').addEventListener("click", (event) => {
+  const openButton = event.target.closest("[data-home-open-order]");
+  if (openButton) {
+    const order = orders.find((item) => item.id === openButton.dataset.homeOpenOrder);
+    if (order && hasPermission("orders.view")) openOrderDetails(order);
+    return;
+  }
+  const financeButton = event.target.closest("[data-home-finance]");
+  if (financeButton) {
+    if (!hasPermission("finance.view")) return;
+    if (!navigateToPage("financeiro", document.querySelector('.nav-link[data-page="financeiro"]'))) return;
+    replaceLocationHash("financeiro");
+    if (financeButton.dataset.homeFinance === "overview") {
+      activeFinanceTab = "overview";
+      updateFinanceTabs();
+      renderFinance();
+    } else {
+      openFinanceAccountSection(financeButton.dataset.homeFinance);
+    }
+    return;
+  }
+  const priorityButton = event.target.closest("[data-home-priority]");
+  if (priorityButton) {
+    const key = priorityButton.dataset.homePriority;
+    if (key === "overdue-orders") {
+      if (navigateToPage("ordens", null, null, { filter: "atrasadas" })) replaceLocationHash("ordens/atrasadas");
+    } else if (key === "due-overdue" || key === "due-soon") {
+      if (!hasPermission("finance.view")) return;
+      if (navigateToPage("financeiro", null)) {
+        replaceLocationHash("financeiro");
+        openFinanceAccountSection("payable");
+      }
+    } else if (key === "quotes-expired" || key === "quotes-pending") {
+      if (navigateToPage("orcamentos", null, null, { filter: "orcamento_pendente" })) replaceLocationHash("orcamentos/pendentes");
+    } else if (key === "recovery") {
+      activeClientStatus = "inactive";
+      document.querySelectorAll("[data-client-status]").forEach((tab) =>
+        tab.classList.toggle("is-selected", tab.dataset.clientStatus === "inactive"));
+      if (navigateToPage("clientes", null)) {
+        replaceLocationHash("clientes");
+        renderClients();
+      }
+    } else if (key === "stock-low" || key === "stock-near") {
+      if (navigateToPage("estoque", null)) replaceLocationHash("estoque");
+    }
+    return;
+  }
+  const navButton = event.target.closest("[data-home-nav]");
+  if (navButton) {
+    const page = navButton.dataset.homeNav;
+    const filter = navButton.dataset.homeFilter;
+    if (page === "catalogo") {
+      activeCatalogFilter = "todos";
+      activeCatalogStatus = "ativos";
+      if (Array.from(elements.catalogCompanyFilter.options).some((option) => option.value === "all")) {
+        activeCatalogCompany = "all";
+        elements.catalogCompanyFilter.value = "all";
+      }
+      elements.catalogSearch.value = "";
+    }
+    if (page === "clientes") elements.clientSearch.value = "";
+    if (!navigateToPage(page, null, null, { filter })) return;
+    replaceLocationHash(filter ? `${page}/${filter}` : page);
+    if (page === "clientes") renderClients();
+    if (page === "catalogo") renderCatalog();
+  }
 });
 document.querySelector("#close-modal").addEventListener("click", closeModal);
 document.querySelector("#cancel-modal").addEventListener("click", closeModal);
