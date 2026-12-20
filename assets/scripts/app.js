@@ -1951,23 +1951,54 @@ function orderPaymentStatusMarkup(order) {
   return status ? `<span class="finance-review-status order-payment-tag ${status.style}">${escapeHtml(status.label)}</span>` : "";
 }
 
+function renderOrdersSummary() {
+  const summaryElement = document.querySelector("#orders-summary");
+  if (!summaryElement) return;
+  const summary = ordersReorgSummary(
+    orders.filter((order) => !isQuoteRecord(order)), todayDateValue(),
+  );
+  const card = (label, value, small, filter, tone = "") => `
+    <button class="reorg-summary-card${tone ? ` is-${tone}` : ""}" type="button"
+      data-summary-filter="${filter}" aria-label="${label}: ${value}. Ver lista">
+      <span>${label}</span><strong>${value}</strong><small>${small}</small>
+    </button>`;
+  let receivableCard = "";
+  if (hasPermission("finance.view")) {
+    const openReceivables = accountsReceivable.filter((entry) =>
+      hasCompanyAccess(entry.company) && Number(entry.balanceDue) > 0);
+    const receivableTotal = openReceivables
+      .reduce((total, entry) => total + Number(entry.balanceDue), 0);
+    receivableCard = `
+    <article class="reorg-summary-card is-positive">
+      <span>A receber</span><strong>${escapeHtml(formatCurrency(receivableTotal))}</strong>
+      <small>${openReceivables.length} ${openReceivables.length === 1 ? "saldo em aberto" : "saldos em aberto"}</small>
+    </article>`;
+  }
+  summaryElement.innerHTML = card("Atendimentos hoje", summary.today, "Agendados ou em andamento", "agendada")
+    + card("Agendadas", summary.scheduled, "Aguardando atendimento", "agendada")
+    + card("Em andamento", summary.inProgress, "Serviços em execução", "andamento")
+    + card("Atrasadas", summary.overdue, summary.overdue ? "Precisam de atenção" : "Nenhuma em atraso", "atrasadas", summary.overdue ? "urgent" : "")
+    + card("Concluídas no mês", summary.completedMonth, "Finalizadas neste mês", "concluida")
+    + receivableCard;
+}
+
 function renderOrders() {
   const visibleOrders = getVisibleOrders();
-  elements.table.innerHTML = visibleOrders.map((order, index) => {
+  const orderRow = (order, index) => {
     const hasQuote = isQuoteRecord(order) || (Array.isArray(order.quoteItems) && order.quoteItems.length > 0);
     const isQuote = isQuoteRecord(order);
     const generatedOrder = isQuote ? generatedOrderForQuote(order.id) : null;
     const actions = [
-      `<button class="row-action-text order-open-button" type="button" data-open-order="${escapeHtml(order.id)}" aria-label="Abrir ordem ${escapeHtml(order.id)}">Abrir</button>`,
+      `<button class="row-action-text order-open-button reorg-primary-action" type="button" data-open-order="${escapeHtml(order.id)}" aria-label="Abrir ordem ${escapeHtml(order.id)}">Abrir</button>`,
       order.status === "agendada" && !isQuote && hasPermission("orders.edit")
-        ? `<button class="row-action-text" type="button" data-start-order="${escapeHtml(order.id)}" aria-label="Iniciar serviço da ordem ${escapeHtml(order.id)}">Iniciar serviço</button>`
+        ? `<button class="row-action-text reorg-primary-action" type="button" data-start-order="${escapeHtml(order.id)}" aria-label="Iniciar serviço da ordem ${escapeHtml(order.id)}">Iniciar serviço</button>`
         : "",
       hasQuote ? `<button class="row-action-text" type="button" data-print-quote="${escapeHtml(order.id)}">PDF</button>` : "",
       order.status === "orcamento" && !generatedOrder && hasPermission("orders.edit") ? `<button class="row-action-text" type="button" data-edit-quote="${escapeHtml(order.id)}">Editar orçamento</button>` : "",
       isApprovedQuote(order) && generatedOrder
         ? `<button class="row-action-text" type="button" data-open-order="${escapeHtml(generatedOrder.id)}">OS ${escapeHtml(generatedOrder.id)}</button>`
         : isApprovedQuote(order) && canConvertQuote(order)
-          ? `<button class="row-action-text" type="button" data-convert-quote="${escapeHtml(order.id)}">Gerar ordem de serviço</button>`
+          ? `<button class="row-action-text reorg-primary-action" type="button" data-convert-quote="${escapeHtml(order.id)}">Gerar ordem de serviço</button>`
           : "",
       !order.sourceQuoteId && !generatedOrder && hasPermission("orders.delete") ? `<button class="row-action-text" type="button" data-delete-order="${escapeHtml(order.id)}" aria-label="Excluir ordem ${escapeHtml(order.id)}">Excluir</button>` : "",
     ].filter(Boolean).join("");
@@ -1979,7 +2010,23 @@ function renderOrders() {
       <td data-label="Status"><span class="status-pill ${statusClasses[order.status] || ""}">${escapeHtml(statusLabel)}</span>${orderPaymentStatusMarkup(order)}</td>
       <td data-label="Ação"><div class="order-row-actions">${actions}</div></td>
     </tr>`;
-  }).join("");
+  };
+  const groupedOrders = groupOrdersForList(
+    visibleOrders.map((order) => ({
+      ...order,
+      converted: isQuoteRecord(order) ? Boolean(generatedOrderForQuote(order.id)) : false,
+      _record: order,
+    })),
+    todayDateValue(),
+  );
+  let rowIndex = 0;
+  elements.table.innerHTML = groupedOrders.map((group) => `
+    <tr class="reorg-group-row"><td colspan="5">
+      <div class="reorg-group-heading"><h3>${escapeHtml(group.label)}</h3>
+      <span>${group.count} ${group.count === 1 ? "registro" : "registros"} · ${escapeHtml(formatCurrency(group.totalValue))}</span></div>
+    </td></tr>`
+    + group.items.map((item) => orderRow(item._record, rowIndex++)).join("")).join("");
+  renderOrdersSummary();
 
   elements.empty.hidden = visibleOrders.length > 0;
   elements.table.closest(".table-wrap").querySelector("table").hidden = visibleOrders.length === 0;
@@ -2439,6 +2486,24 @@ function renderAgenda() {
   });
   eventsByDate.forEach((dateOrders) => dateOrders.sort(compareOrdersBySchedule));
 
+  const agendaSummaryElement = document.querySelector("#agenda-summary");
+  if (agendaSummaryElement) {
+    const summary = agendaReorgSummary(appointments, todayDateValue());
+    const tomorrow = financeAddDays(todayDateValue(), 1);
+    agendaSummaryElement.innerHTML = `
+      <button class="reorg-summary-card" type="button" data-agenda-summary-date="${todayDateValue()}">
+        <span>Hoje</span><strong>${summary.today}</strong><small>${summary.today === 1 ? "atendimento pendente" : "atendimentos pendentes"}</small>
+      </button>
+      <button class="reorg-summary-card" type="button" data-agenda-summary-date="${tomorrow}">
+        <span>Amanhã</span><strong>${summary.tomorrow}</strong><small>${summary.tomorrow === 1 ? "atendimento pendente" : "atendimentos pendentes"}</small>
+      </button>
+      <article class="reorg-summary-card">
+        <span>Próximos 7 dias</span><strong>${summary.nextSevenDays}</strong><small>Incluindo hoje</small>
+      </article>
+      <article class="reorg-summary-card${summary.overdue ? " is-urgent" : ""}">
+        <span>Atrasadas</span><strong>${summary.overdue}</strong><small>${summary.overdue ? "Pendentes de dias anteriores" : "Nenhuma em atraso"}</small>
+      </article>`;
+  }
   elements.agendaMonthLabel.textContent = formatAgendaDate(firstDate, { month: "long", year: "numeric" });
   elements.agendaMonthCount.textContent = `${appointments.filter((order) => order.date >= firstDate && order.date <= lastDate).length} atendimentos`;
   elements.agendaGrid.innerHTML = Array.from({ length: 42 }, (_, index) => {
@@ -2493,11 +2558,10 @@ function renderAgenda() {
       const scheduledTime = normalizeScheduledTime(order.scheduledTime);
       return `<div class="agenda-appointment-row">
         <button class="agenda-appointment status-${status}" type="button" data-agenda-order="${escapeHtml(order.id)}">
-          <span class="agenda-appointment-status status-${status}">${escapeHtml(statusLabels[order.status] || "Agendada")}</span>
+          <span class="agenda-appointment-top"><span class="agenda-appointment-time">${scheduledTime ? escapeHtml(scheduledTime) : "Sem horário"}</span><span class="agenda-appointment-status status-${status}">${escapeHtml(statusLabels[order.status] || "Agendada")}</span></span>
           <strong>${escapeHtml(order.service)}</strong>
           <span>${escapeHtml(order.client)}</span>
-          <small>Ordem ${escapeHtml(order.id)}</small>
-          <small>${scheduledTime ? escapeHtml(scheduledTime) : "Horário não informado"}</small>
+          <small>Ordem ${escapeHtml(order.id)} · ${escapeHtml(formatCurrency(order.value))}</small>
         </button>
         ${clientProfileLinkMarkup(order.clientId, order.client, { label: "↗", className: "agenda-appointment-profile-link", accessibleName: `Abrir ficha central de ${order.client}`, compact: true })}
       </div>`;
@@ -3796,10 +3860,10 @@ function renderClients() {
   const visibleClients = scopedClients.filter((client) => (!recoveryFilter.value || activeClientStatus === "active" || client.recoveryStatus === recoveryFilter.value)
     && `${client.name} ${client.phone} ${client.email} ${client.address} ${client.documentNumber} ${client.city}`.toLocaleLowerCase("pt-BR").includes(query));
 
-  elements.clientTable.innerHTML = visibleClients.map((client, index) => {
+  const clientRow = (client, index) => {
     const actions = [
       hasPermission("clients.edit") ? `<button class="row-action-text" type="button" data-edit-client="${escapeHtml(client.id)}">Editar</button>` : "",
-      hasPermission("clients.edit") && !client.isActive ? `<button class="row-action-text" type="button" data-reactivate-client="${escapeHtml(client.id)}">Reativar cliente</button>` : "",
+      hasPermission("clients.edit") && !client.isActive ? `<button class="row-action-text reorg-primary-action" type="button" data-reactivate-client="${escapeHtml(client.id)}">Reativar cliente</button>` : "",
       hasPermission("clients.delete") ? `<button class="row-action-text" type="button" data-delete-client="${escapeHtml(client.id)}">Excluir</button>` : "",
     ].filter(Boolean).join("");
     return `<tr>
@@ -3810,14 +3874,31 @@ function renderClients() {
     <td data-label="Situação">${client.isActive ? "Ativo" : escapeHtml(recoveryLabels[client.recoveryStatus] || client.recoveryStatus)}<br><small>${escapeHtml(companyLabels[client.company] || client.company)}</small></td>
     <td data-label="Ações">${actions ? `<div class="module-row-actions">${actions}</div>` : '<span class="module-muted">Sem ações</span>'}</td>
   </tr>`;
-  }).join("");
+  };
+  const groupedClients = groupClientsForList(visibleClients, activeClientStatus, {
+    companies: companyLabels, recovery: recoveryLabels,
+  });
+  let clientRowIndex = 0;
+  elements.clientTable.innerHTML = groupedClients.map((group) => `
+    <tr class="reorg-group-row"><td colspan="6">
+      <div class="reorg-group-heading"><h3>${escapeHtml(group.label)}</h3>
+      <span>${group.count} ${group.count === 1 ? "cliente" : "clientes"}</span></div>
+    </td></tr>`
+    + group.items.map((client) => clientRow(client, clientRowIndex++)).join("")).join("");
 
   elements.clientsEmpty.hidden = visibleClients.length > 0;
   elements.clientTable.closest("table").hidden = visibleClients.length === 0;
   document.querySelector("#clients-summary").textContent = `Mostrando ${visibleClients.length} ${visibleClients.length === 1 ? "cliente" : "clientes"}`;
-  document.querySelector("#client-total").textContent = scopedClients.length;
-  document.querySelector("#client-individual-total").textContent = scopedClients.filter((client) => client.kind === "pf").length;
-  document.querySelector("#client-business-total").textContent = scopedClients.filter((client) => client.kind === "pj").length;
+  const companyClients = clients.filter((client) => allowed.includes(client.company)
+    && (companyFilter.value === "all" || client.company === companyFilter.value));
+  document.querySelector("#client-active-total").textContent = companyClients.filter((client) => client.isActive).length;
+  document.querySelector("#client-inactive-total").textContent = companyClients.filter((client) => !client.isActive).length;
+  document.querySelector("#client-recovery-total").textContent = companyClients
+    .filter((client) => !client.isActive
+      && ["nao_contatado", "aguardando_resposta", "sem_resposta"].includes(client.recoveryStatus)).length;
+  document.querySelector("#client-total").textContent = companyClients.length;
+  document.querySelector("#client-individual-total").textContent = companyClients.filter((client) => client.kind === "pf").length;
+  document.querySelector("#client-business-total").textContent = companyClients.filter((client) => client.kind === "pj").length;
   elements.homeClientsCount.textContent = clients.filter((client) => client.isActive).length;
   document.querySelector("#client-options").innerHTML = clients.filter((client) => client.isActive && allowed.includes(client.company)).map((client) => `<option value="${escapeHtml(client.name)}"></option>`).join("");
   renderClientSelectors();
@@ -7889,6 +7970,135 @@ function groupFinanceAccountsByDue(items, today) {
     .sort((left, right) => left.order - right.order);
 }
 
+
+// --- Reorganização dos módulos (padrão do Financeiro) ---------------------
+// Funções puras de resumo/agrupamento para OS, Agenda e Clientes. Só
+// organizam a apresentação; nenhum cálculo de negócio muda.
+
+function reorgDayDiff(dateValue, today) {
+  const date = String(dateValue || "").slice(0, 10);
+  const reference = String(today || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{4}-\d{2}-\d{2}$/.test(reference)) return null;
+  const days = Math.round(
+    (new Date(`${date}T12:00:00Z`) - new Date(`${reference}T12:00:00Z`)) / 86400000,
+  );
+  return Number.isFinite(days) ? days : null;
+}
+
+function orderListBucket(order, today) {
+  const date = String(order?.date || "").slice(0, 10);
+  if (order?.status === "orcamento") {
+    return order.converted
+      ? { key: "quote-approved", label: "Aprovados", order: 1 }
+      : { key: "quote-pending", label: "Aguardando aprovação", order: 0 };
+  }
+  if (order?.status === "concluida") {
+    return { key: "completed", label: "Concluídas", order: 60 };
+  }
+  const days = reorgDayDiff(date, today);
+  if (days === null) return { key: "nodate", label: "Sem data", order: 70 };
+  if (days < 0) return { key: "overdue", label: "Atrasadas", order: 0 };
+  if (days === 0) return { key: "today", label: `Hoje · ${formatDate(date)}`, order: 10 };
+  if (days === 1) return { key: "tomorrow", label: `Amanhã · ${formatDate(date)}`, order: 20 };
+  if (days <= 7) return { key: "week", label: "Esta semana", order: 30 };
+  return { key: "upcoming", label: "Próximas", order: 40 };
+}
+
+// items: ordens/orçamentos visíveis (com `converted` já resolvido quando
+// orçamento). Pendentes sobem por urgência e data; concluídas, recentes
+// primeiro. Retorna grupos com contagem e soma de valores.
+function groupOrdersForList(items, today) {
+  const groups = new Map();
+  (items || []).forEach((item) => {
+    if (!item) return;
+    const bucket = orderListBucket(item, today);
+    if (!groups.has(bucket.key)) {
+      groups.set(bucket.key, { ...bucket, count: 0, totalValue: 0, items: [] });
+    }
+    const group = groups.get(bucket.key);
+    group.items.push(item);
+    group.count += 1;
+    if (Number.isFinite(Number(item.value))) group.totalValue += Number(item.value);
+  });
+  return Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      items: group.items.slice().sort((left, right) => {
+        const byDate = group.key === "completed"
+          ? String(right.date || "").localeCompare(String(left.date || ""))
+          : String(left.date || "9999").localeCompare(String(right.date || "9999"));
+        if (byDate) return byDate;
+        const leftTime = String(left.scheduledTime || "99:99");
+        const rightTime = String(right.scheduledTime || "99:99");
+        return leftTime.localeCompare(rightTime)
+          || String(left.id || "").localeCompare(String(right.id || ""));
+      }),
+    }))
+    .sort((left, right) => left.order - right.order);
+}
+
+// Resumo de OS (sem orçamentos): hoje, agendadas, em andamento, atrasadas e
+// concluídas no mês corrente.
+function ordersReorgSummary(items, today) {
+  const summary = {
+    today: 0, scheduled: 0, inProgress: 0, overdue: 0, completedMonth: 0,
+  };
+  const month = String(today || "").slice(0, 7);
+  (items || []).forEach((item) => {
+    if (!item || item.status === "orcamento") return;
+    const date = String(item.date || "").slice(0, 10);
+    const pending = item.status === "agendada" || item.status === "andamento";
+    if (pending && date === today) summary.today += 1;
+    if (item.status === "agendada") summary.scheduled += 1;
+    if (item.status === "andamento") summary.inProgress += 1;
+    if (pending && reorgDayDiff(date, today) < 0) summary.overdue += 1;
+    if (item.status === "concluida" && date.slice(0, 7) === month) summary.completedMonth += 1;
+  });
+  return summary;
+}
+
+// Resumo da agenda: atendimentos pendentes de hoje, amanhã, próximos 7 dias
+// (hoje a +6) e atrasados.
+function agendaReorgSummary(items, today) {
+  const summary = { today: 0, tomorrow: 0, nextSevenDays: 0, overdue: 0 };
+  (items || []).forEach((item) => {
+    if (!item || !["agendada", "andamento"].includes(item.status)) return;
+    const days = reorgDayDiff(item.date, today);
+    if (days === null) return;
+    if (days < 0) summary.overdue += 1;
+    if (days === 0) summary.today += 1;
+    if (days === 1) summary.tomorrow += 1;
+    if (days >= 0 && days <= 6) summary.nextSevenDays += 1;
+  });
+  return summary;
+}
+
+// Clientes agrupados: ativos por empresa; inativos por situação de
+// recuperação. labels: { companies: {...}, recovery: {...} }.
+function groupClientsForList(items, activeStatus, labels) {
+  const groups = new Map();
+  (items || []).forEach((client) => {
+    if (!client) return;
+    const key = activeStatus === "inactive"
+      ? `recovery-${client.recoveryStatus || "nao_contatado"}`
+      : `company-${client.company || ""}`;
+    const label = activeStatus === "inactive"
+      ? (labels?.recovery?.[client.recoveryStatus] || client.recoveryStatus || "Não contatado")
+      : (labels?.companies?.[client.company] || client.company || "Sem empresa");
+    if (!groups.has(key)) groups.set(key, { key, label, count: 0, items: [] });
+    const group = groups.get(key);
+    group.items.push(client);
+    group.count += 1;
+  });
+  return Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      items: group.items.slice().sort((left, right) =>
+        String(left.name || "").localeCompare(String(right.name || ""), "pt-BR")),
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label, "pt-BR"));
+}
+
 function companyWalletBalanceCentsBRL(company) {
   const exchangeRate = currentExchangeRate(company);
   let totalCents = 0;
@@ -10154,6 +10364,11 @@ document.querySelectorAll(".filter-tab[data-filter]").forEach((button) => {
 });
 
 elements.search.addEventListener("input", renderOrders);
+document.querySelector("#orders-summary")?.addEventListener("click", (event) => {
+  const card = event.target.closest("[data-summary-filter]");
+  if (!card) return;
+  document.querySelector(`.filter-tab[data-filter="${card.dataset.summaryFilter}"]`)?.click();
+});
 document.querySelector("#new-order-button").addEventListener("click", () => openModal());
 elements.newOrderFromList.addEventListener("click", () => openModal());
 elements.agendaNewOrder.addEventListener("click", () => {
@@ -10265,6 +10480,10 @@ elements.agendaGrid.addEventListener("click", (event) => {
   }
   const dateButton = event.target.closest("[data-agenda-date]");
   if (dateButton) selectAgendaDate(dateButton.dataset.agendaDate);
+});
+document.querySelector("#agenda-summary")?.addEventListener("click", (event) => {
+  const card = event.target.closest("[data-agenda-summary-date]");
+  if (card) selectAgendaDate(card.dataset.agendaSummaryDate);
 });
 elements.agendaDayList.addEventListener("click", (event) => {
   const orderButton = event.target.closest("[data-agenda-order]");

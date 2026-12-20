@@ -16,17 +16,17 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="assets/images/pwa/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/images/pwa/apple-touch-icon.png" />
-    <link rel="stylesheet" href="assets/styles/style.css?v=1.11.0" />
-    <script src="assets/scripts/supabase-config.js?v=1.11.0" defer></script>
-    <script src="assets/scripts/accounts-payable-rules.js?v=1.11.0" defer></script>
-    <script src="assets/scripts/financial-workflows.js?v=1.11.0" defer></script>
-    <script src="assets/scripts/client-import.js?v=1.11.0" defer></script>
-    <script src="assets/scripts/legacy-storage.js?v=1.11.0" defer></script>
-    <script src="assets/scripts/stock-rules.js?v=1.11.0" defer></script>
-    <script src="assets/scripts/stock-legacy.js?v=1.11.0" defer></script>
-    <script src="assets/scripts/demo-indexeddb.js?v=1.11.0" defer></script>
-    <script src="assets/scripts/demo-seed.js?v=1.11.0" defer></script>
-    <script src="assets/scripts/app.js?v=1.11.0" defer></script>
+    <link rel="stylesheet" href="assets/styles/style.css?v=1.12.0" />
+    <script src="assets/scripts/supabase-config.js?v=1.12.0" defer></script>
+    <script src="assets/scripts/accounts-payable-rules.js?v=1.12.0" defer></script>
+    <script src="assets/scripts/financial-workflows.js?v=1.12.0" defer></script>
+    <script src="assets/scripts/client-import.js?v=1.12.0" defer></script>
+    <script src="assets/scripts/legacy-storage.js?v=1.12.0" defer></script>
+    <script src="assets/scripts/stock-rules.js?v=1.12.0" defer></script>
+    <script src="assets/scripts/stock-legacy.js?v=1.12.0" defer></script>
+    <script src="assets/scripts/demo-indexeddb.js?v=1.12.0" defer></script>
+    <script src="assets/scripts/demo-seed.js?v=1.12.0" defer></script>
+    <script src="assets/scripts/app.js?v=1.12.0" defer></script>
   </head>
   <body>
     <section class="initialization-screen" id="initialization-screen" aria-live="polite" aria-busy="true">
@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.11.0</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.12.0</div>
         </div>
       </aside>
 
@@ -326,7 +326,7 @@
 
         </div>
 
-        <section class="page-content app-page module-page agenda-page" id="agenda" data-page="agenda" hidden>
+        <section class="page-content app-page module-page agenda-page reorg-page" id="agenda" data-page="agenda" hidden>
           <div class="page-heading">
             <div><p class="date-line">PLANEJAMENTO</p><h1>Agenda de serviços</h1><p class="heading-copy">Visualize os atendimentos por data e abra uma ordem para consultar os detalhes.</p></div>
             <button class="button button-primary" id="agenda-new-order" type="button"><span class="plus-icon" aria-hidden="true">+</span> Nova ordem de serviço</button>
@@ -335,6 +335,7 @@
             <span>Exibindo somente os atendimentos pendentes de hoje.</span>
             <button class="button button-secondary" id="agenda-show-all" type="button">Ver agenda completa</button>
           </div>
+          <section class="reorg-summary" id="agenda-summary" aria-label="Resumo da agenda"></section>
           <section class="panel agenda-weather-panel" aria-labelledby="agenda-weather-heading">
             <div class="agenda-weather-heading">
               <div><p class="date-line">ACEGUÁ · RIO GRANDE DO SUL</p><h2 id="agenda-weather-heading">Previsão do tempo</h2></div>
@@ -373,13 +374,14 @@
           </div>
         </section>
 
-        <section class="page-content app-page module-page orders-page" id="ordens" data-page="ordens" hidden>
+        <section class="page-content app-page module-page orders-page reorg-page" id="ordens" data-page="ordens" hidden>
           <div class="page-heading">
             <div><p class="date-line orders-page-kicker">ATENDIMENTOS</p><h1>Ordens de serviço</h1><p class="heading-copy">Consulte e acompanhe os atendimentos da equipe.</p></div>
             <div class="page-heading-actions">
               <button class="button button-primary" id="new-order-from-list" type="button"><span class="plus-icon" aria-hidden="true">+</span> Nova ordem de serviço</button>
             </div>
           </div>
+          <section class="reorg-summary" id="orders-summary" aria-label="Resumo das ordens de serviço"></section>
           <div class="panel orders-panel">
             <div class="panel-heading">
               <div>
@@ -422,16 +424,17 @@
           </div>
         </section>
 
-        <section class="page-content app-page module-page" data-page="clientes" hidden>
+        <section class="page-content app-page module-page reorg-page" data-page="clientes" hidden>
           <div id="clients-directory-view">
           <div class="page-heading">
             <div><p class="date-line">RELACIONAMENTO</p><h1>Clientes</h1><p class="heading-copy">Mantenha os contatos e dados dos seus clientes organizados.</p></div>
             <div class="form-actions"><button class="button button-secondary" id="import-clients-button" type="button">Importar inativos (CSV)</button><button class="button button-primary" id="new-client-button" type="button"><span class="plus-icon" aria-hidden="true">+</span> Novo cliente</button></div>
           </div>
-          <section class="module-stats" aria-label="Resumo de clientes">
-            <article class="module-stat"><span class="module-stat-icon red-icon">♙</span><span><small>Clientes cadastrados</small><strong id="client-total">0</strong></span></article>
-            <article class="module-stat"><span class="module-stat-icon blue-icon">◉</span><span><small>Pessoas físicas</small><strong id="client-individual-total">0</strong></span></article>
-            <article class="module-stat"><span class="module-stat-icon amber-icon">▦</span><span><small>Pessoas jurídicas</small><strong id="client-business-total">0</strong></span></article>
+          <section class="reorg-summary" aria-label="Resumo de clientes">
+            <article class="reorg-summary-card is-positive"><span>Clientes ativos</span><strong id="client-active-total">0</strong><small>Em atendimento ou prontos para atender</small></article>
+            <article class="reorg-summary-card"><span>Clientes inativos</span><strong id="client-inactive-total">0</strong><small>Fora da base ativa</small></article>
+            <article class="reorg-summary-card is-urgent"><span>A recuperar</span><strong id="client-recovery-total">0</strong><small>Inativos aguardando contato ou resposta</small></article>
+            <article class="reorg-summary-card"><span>Cadastrados</span><strong id="client-total">0</strong><small><span id="client-individual-total">0</span> pessoas físicas · <span id="client-business-total">0</span> jurídicas</small></article>
           </section>
           <section class="panel directory-panel">
             <div class="panel-heading"><div><h2>Cadastro de clientes</h2><p>Consulte e atualize os contatos cadastrados.</p></div><label class="search-box module-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="client-search" type="search" placeholder="Buscar cliente..." aria-label="Buscar cliente" /></label></div>
