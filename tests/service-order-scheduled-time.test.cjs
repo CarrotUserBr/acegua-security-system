@@ -115,6 +115,55 @@ const migration = fs.readFileSync(
 assert.match(migration, /add column if not exists scheduled_time time/);
 assert.match(fs.readFileSync("supabase/schema.sql", "utf8"), /scheduled_time time/);
 
+// Persistência DEMO/local: prepareOrder/hydrateOrders do provider IndexedDB
+// preservam o horário (criar, editar e limpar), sem descartar o campo.
+const demoSource = fs.readFileSync("assets/scripts/demo-indexeddb.js", "utf8");
+function extractDemoFunction(name) {
+  const start = demoSource.indexOf(`function ${name}(`);
+  assert.notEqual(start, -1, `função ${name} não encontrada em demo-indexeddb.js`);
+  let depth = 0;
+  for (let index = demoSource.indexOf("{", start); index < demoSource.length; index += 1) {
+    if (demoSource[index] === "{") depth += 1;
+    if (demoSource[index] === "}") {
+      depth -= 1;
+      if (depth === 0) return demoSource.slice(start, index + 1);
+    }
+  }
+  throw new Error(`função ${name} sem fechamento`);
+}
+const demoContext = { assertDemoId: () => {}, assertCompany: () => {} };
+vm.createContext(demoContext);
+["prepareOrder", "hydrateOrders"].forEach((name) =>
+  vm.runInContext(extractDemoFunction(name), demoContext));
+const demoOrder = {
+  id: "demo-order-1", client: "Cliente DEMO", service: "Configurar câmera",
+  date: "2026-12-23", scheduledTime: "09:30", value: 30,
+  status: "agendada", company: "cenoura_tech_solutions", serviceOrderItems: [],
+};
+const preparedDemo = demoContext.prepareOrder(demoOrder);
+assert.equal(preparedDemo.storedOrder.scheduledTime, "09:30");
+const hydratedDemo = demoContext.hydrateOrders({
+  orders: [preparedDemo.storedOrder], orderItems: preparedDemo.orderItems,
+});
+assert.equal(hydratedDemo[0].scheduledTime, "09:30");
+assert.equal(normalizeServiceOrder(hydratedDemo[0]).scheduledTime, "09:30");
+const clearedDemo = demoContext.prepareOrder({ ...demoOrder, scheduledTime: null });
+assert.equal(clearedDemo.storedOrder.scheduledTime, null);
+
+// HTML e JS/CSS precisam ser da mesma versão: assets versionados no
+// index.html e no service worker, para nunca rodar HTML novo (com o campo
+// de horário) com app.js antigo de cache/CDN descartando o valor.
+const assetVersions = [...indexHtml.matchAll(/(?:src|href)="assets\/(?:scripts|styles)\/[^"]+\?v=([0-9.]+)"/g)]
+  .map((match) => match[1]);
+assert.ok(assetVersions.length >= 10, "assets do shell devem estar versionados");
+assert.ok(assetVersions.every((version) => version === assetVersions[0]));
+assert.match(indexHtml, new RegExp(`Versão ${assetVersions[0].replaceAll(".", "\\.")}`));
+const serviceWorker = fs.readFileSync("service-worker.js", "utf8");
+assert.ok(serviceWorker.includes(`?v=${assetVersions[0]}`),
+  "service worker deve precachear os mesmos assets versionados");
+assert.doesNotMatch(indexHtml, /(?:src|href)="assets\/(?:scripts|styles)\/[^"?]+"/,
+  "nenhum JS/CSS do shell sem versão");
+
 (async () => {
   // Gravação normal envia o horário uma única vez.
   writes.length = 0;
@@ -153,7 +202,7 @@ assert.match(fs.readFileSync("supabase/schema.sql", "utf8"), /scheduled_time tim
   assert.equal(writes.length, 2);
   assert.ok(!("scheduled_time" in writes[1].data[0]));
 
-  console.log("PASS: horário opcional da OS (normalização, ordenação, mapeamento e tolerância à migration)");
+  console.log("PASS: horário opcional da OS (normalização, ordenação, mapeamento, persistência DEMO, assets versionados e tolerância à migration)");
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;
