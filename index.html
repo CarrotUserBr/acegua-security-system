@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.7.0</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.8.0</div>
         </div>
       </aside>
 
@@ -733,6 +733,31 @@
             </div>
             <h3>Histórico de fechamentos e reaberturas</h3>
             <div id="period-closures-history"></div>
+          </section>
+          <section class="panel directory-panel finance-workflow-panel" id="order-margin-section" data-finance-tab-section="analysis" hidden>
+            <div class="panel-heading"><div><h2>Margem das ordens de serviço</h2><p>Receita é o valor da OS concluída (já líquido de desconto). Custo é a soma dos itens executados com custo cadastrado; mão de obra sem custo cadastrado não entra no custo, então a margem é sobre os custos conhecidos.</p></div></div>
+            <div class="form-grid finance-filter-grid">
+              <label class="form-field">De<input id="margin-from" type="date" /></label>
+              <label class="form-field">Até<input id="margin-to" type="date" /></label>
+              <label class="form-field">Empresa<select id="margin-company"><option value="todas">Todas</option><option value="cenoura_tech_solutions">Cenoura Tech Solutions</option><option value="acegua_security">Aceguá Security</option></select></label>
+            </div>
+            <p class="form-hint" id="order-margin-notice" aria-live="polite"></p>
+            <div id="order-margin-summary" class="finance-reconciliation-summary"></div>
+            <h3>Clientes por margem</h3>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table"><thead><tr><th>CLIENTE</th><th>EMPRESA</th><th>OS</th><th>RECEITA</th><th>CUSTO CADASTRADO</th><th>MARGEM</th><th>MARGEM %</th></tr></thead><tbody id="order-margin-clients"></tbody></table>
+              <p class="module-muted" id="order-margin-clients-empty" hidden>Nenhuma OS concluída no período.</p>
+            </div>
+            <h3>Itens e serviços por margem</h3>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table"><thead><tr><th>ITEM</th><th>TIPO</th><th>QTD. EXECUTADA</th><th>VENDA</th><th>CUSTO CADASTRADO</th><th>MARGEM</th><th>MARGEM %</th></tr></thead><tbody id="order-margin-items"></tbody></table>
+              <p class="module-muted" id="order-margin-items-empty" hidden>Nenhum item executado nas OS concluídas do período.</p>
+            </div>
+            <h3>Ordens concluídas no período</h3>
+            <div class="module-table-wrap finance-table-wrap">
+              <table class="module-table finance-table"><thead><tr><th>DATA</th><th>OS</th><th>CLIENTE</th><th>RECEITA</th><th>CUSTO CADASTRADO</th><th>MARGEM</th><th>MARGEM %</th></tr></thead><tbody id="order-margin-orders"></tbody></table>
+              <p class="module-muted" id="order-margin-orders-empty" hidden>Nenhuma OS concluída no período.</p>
+            </div>
           </section>
           <section class="panel directory-panel finance-workflow-panel" id="financial-reports-section" data-finance-tab-section="analysis" hidden>
             <div class="panel-heading"><div><h2>Relatórios financeiros</h2><p>Valores são agrupados por moeda; conversões para BRL usam o snapshot de cada lançamento.</p></div><button class="button button-secondary" type="button" id="export-financial-report">Exportar CSV</button></div>

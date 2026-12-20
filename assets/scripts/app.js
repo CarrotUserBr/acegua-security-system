@@ -2613,6 +2613,166 @@ function serviceOrderItemTotals(items) {
   }, { plannedCost: 0, executedCost: 0, plannedSale: 0, executedSale: 0, itemsWithoutCost: 0 });
 }
 
+// Margem bruta da OS: receita é o valor da OS (já líquido de desconto) e o
+// custo soma apenas itens executados com custo cadastrado maior que zero.
+// Item executado sem custo (nulo ou zerado, ex.: mão de obra sem custo no
+// catálogo) não vira custo zero silencioso: ele é contado em itemsWithoutCost
+// e a margem deve ser lida como "sobre os custos cadastrados".
+function orderMargin(order) {
+  const revenue = Number(order && order.value) || 0;
+  const items = order && Array.isArray(order.serviceOrderItems) ? order.serviceOrderItems : [];
+  let materialCost = 0;
+  let serviceCost = 0;
+  let itemsWithoutCost = 0;
+  let pendingItems = 0;
+  items.forEach((item) => {
+    const executedQuantity = Number(item.executedQuantity) || 0;
+    if (["pending", "in_progress"].includes(item.status) && (Number(item.plannedQuantity) || 0) > 0) {
+      pendingItems += 1;
+    }
+    if (executedQuantity <= 0) return;
+    const costUnitPrice = item.costUnitPrice === null || item.costUnitPrice === undefined
+      ? null
+      : Number(item.costUnitPrice);
+    if (!Number.isFinite(costUnitPrice) || costUnitPrice <= 0) {
+      itemsWithoutCost += 1;
+      return;
+    }
+    if (item.kind === "servico" && !item.isInternalUse) {
+      serviceCost += executedQuantity * costUnitPrice;
+    } else {
+      materialCost += executedQuantity * costUnitPrice;
+    }
+  });
+  const cost = materialCost + serviceCost;
+  const margin = revenue - cost;
+  return {
+    revenue,
+    materialCost,
+    serviceCost,
+    cost,
+    margin,
+    marginPercent: revenue > 0 ? (margin / revenue) * 100 : null,
+    itemsWithoutCost,
+    pendingItems,
+    hasItems: items.length > 0,
+    costIncomplete: items.length === 0 || itemsWithoutCost > 0 || pendingItems > 0,
+  };
+}
+
+function marginOrdersInPeriod(orderList, from, to, company) {
+  return (Array.isArray(orderList) ? orderList : []).filter((order) =>
+    order.status === "concluida"
+    && (!from || String(order.date) >= from)
+    && (!to || String(order.date) <= to)
+    && (!company || company === "todas" || normalizeCompany(order.company) === company));
+}
+
+function summarizeOrderMargins(orderList) {
+  const totals = {
+    orders: 0, revenue: 0, materialCost: 0, serviceCost: 0, cost: 0,
+    margin: 0, marginPercent: null, ordersWithIncompleteCost: 0,
+  };
+  const byClient = new Map();
+  const byItem = new Map();
+  (Array.isArray(orderList) ? orderList : []).forEach((order) => {
+    const result = orderMargin(order);
+    totals.orders += 1;
+    totals.revenue += result.revenue;
+    totals.materialCost += result.materialCost;
+    totals.serviceCost += result.serviceCost;
+    totals.cost += result.cost;
+    totals.margin += result.margin;
+    if (result.costIncomplete) totals.ordersWithIncompleteCost += 1;
+
+    const clientKey = `${normalizeCompany(order.company)}|${order.clientId || order.client || ""}`;
+    const clientEntry = byClient.get(clientKey) || {
+      client: order.client || "Cliente não informado",
+      company: normalizeCompany(order.company),
+      orders: 0, revenue: 0, cost: 0, margin: 0, marginPercent: null,
+    };
+    clientEntry.orders += 1;
+    clientEntry.revenue += result.revenue;
+    clientEntry.cost += result.cost;
+    clientEntry.margin += result.margin;
+    byClient.set(clientKey, clientEntry);
+
+    (Array.isArray(order.serviceOrderItems) ? order.serviceOrderItems : []).forEach((item) => {
+      const executedQuantity = Number(item.executedQuantity) || 0;
+      if (executedQuantity <= 0 || item.isInternalUse) return;
+      const itemKey = item.catalogItemId || `${item.kind || ""}|${item.name || ""}`;
+      const itemEntry = byItem.get(itemKey) || {
+        name: item.name || "Item sem nome",
+        kind: item.kind || "",
+        quantity: 0, revenue: 0, cost: 0, margin: 0, marginPercent: null, itemsWithoutCost: 0,
+      };
+      const costUnitPrice = item.costUnitPrice === null || item.costUnitPrice === undefined
+        ? null
+        : Number(item.costUnitPrice);
+      itemEntry.quantity += executedQuantity;
+      itemEntry.revenue += executedQuantity * (Number(item.saleUnitPrice) || 0);
+      if (Number.isFinite(costUnitPrice) && costUnitPrice > 0) {
+        itemEntry.cost += executedQuantity * costUnitPrice;
+      } else {
+        itemEntry.itemsWithoutCost += 1;
+      }
+      byItem.set(itemKey, itemEntry);
+    });
+  });
+  totals.marginPercent = totals.revenue > 0 ? (totals.margin / totals.revenue) * 100 : null;
+  const finish = (entry) => {
+    entry.margin = entry.revenue - entry.cost;
+    entry.marginPercent = entry.revenue > 0 ? (entry.margin / entry.revenue) * 100 : null;
+    return entry;
+  };
+  return {
+    totals,
+    byClient: [...byClient.values()].map(finish).sort((a, b) => b.margin - a.margin),
+    byItem: [...byItem.values()].map(finish).sort((a, b) => b.margin - a.margin),
+  };
+}
+
+function formatMarginPercent(value) {
+  return value === null || value === undefined || !Number.isFinite(Number(value))
+    ? "—"
+    : `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+}
+
+function renderOrderMargins() {
+  const section = document.querySelector("#order-margin-section");
+  if (!section) return;
+  section.hidden = !hasPermission("finance.view");
+  if (section.hidden) return;
+  const from = document.querySelector("#margin-from").value;
+  const to = document.querySelector("#margin-to").value;
+  const company = document.querySelector("#margin-company").value;
+  const periodOrders = marginOrdersInPeriod(orders, from, to, company)
+    .filter((order) => hasCompanyAccess(order.company))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.id).localeCompare(String(b.id)));
+  const summary = summarizeOrderMargins(periodOrders);
+  const totals = summary.totals;
+  document.querySelector("#order-margin-notice").textContent = totals.ordersWithIncompleteCost
+    ? `${totals.ordersWithIncompleteCost} de ${totals.orders} OS têm custo incompleto (sem itens, item executado sem custo cadastrado ou item pendente): a margem real pode ser menor.`
+    : "Custos completos nas OS do período, conforme os custos cadastrados nos itens executados.";
+  document.querySelector("#order-margin-summary").innerHTML = `
+    <span>OS concluídas <strong>${totals.orders}</strong></span>
+    <span>Receita <strong>${escapeHtml(formatCurrency(totals.revenue))}</strong></span>
+    <span>Custo de materiais/produtos <strong>${escapeHtml(formatCurrency(totals.materialCost))}</strong></span>
+    <span>Custo de serviços <strong>${escapeHtml(formatCurrency(totals.serviceCost))}</strong></span>
+    <span>Margem sobre custos cadastrados <strong>${escapeHtml(formatCurrency(totals.margin))} (${escapeHtml(formatMarginPercent(totals.marginPercent))})</strong></span>`;
+  document.querySelector("#order-margin-clients").innerHTML = summary.byClient.map((entry) => `
+    <tr><td>${escapeHtml(entry.client)}</td><td>${escapeHtml(companyLabel(entry.company))}</td><td>${entry.orders}</td><td>${escapeHtml(formatCurrency(entry.revenue))}</td><td>${escapeHtml(formatCurrency(entry.cost))}</td><td><strong>${escapeHtml(formatCurrency(entry.margin))}</strong></td><td>${escapeHtml(formatMarginPercent(entry.marginPercent))}</td></tr>`).join("");
+  document.querySelector("#order-margin-clients-empty").hidden = summary.byClient.length > 0;
+  document.querySelector("#order-margin-items").innerHTML = summary.byItem.map((entry) => `
+    <tr><td>${escapeHtml(entry.name)}${entry.itemsWithoutCost ? " (custo não cadastrado)" : ""}</td><td>${escapeHtml(entry.kind)}</td><td>${entry.quantity.toLocaleString("pt-BR", { maximumFractionDigits: 3 })}</td><td>${escapeHtml(formatCurrency(entry.revenue))}</td><td>${escapeHtml(formatCurrency(entry.cost))}</td><td><strong>${escapeHtml(formatCurrency(entry.margin))}</strong></td><td>${escapeHtml(formatMarginPercent(entry.marginPercent))}</td></tr>`).join("");
+  document.querySelector("#order-margin-items-empty").hidden = summary.byItem.length > 0;
+  document.querySelector("#order-margin-orders").innerHTML = periodOrders.map((order) => {
+    const result = orderMargin(order);
+    return `<tr><td>${escapeHtml(formatDate(order.date))}</td><td>${escapeHtml(order.id)}</td><td>${escapeHtml(order.client)}</td><td>${escapeHtml(formatCurrency(result.revenue))}</td><td>${escapeHtml(formatCurrency(result.cost))}${result.costIncomplete ? " *" : ""}</td><td><strong>${escapeHtml(formatCurrency(result.margin))}</strong></td><td>${escapeHtml(formatMarginPercent(result.marginPercent))}</td></tr>`;
+  }).join("");
+  document.querySelector("#order-margin-orders-empty").hidden = periodOrders.length > 0;
+}
+
 async function loadServiceOrderItems() {
   if (!isCloudEnvironment()) return;
   if (!hasPermission("orders.view")) return;
@@ -2727,12 +2887,18 @@ function renderServiceOrderItems(order) {
   const costNote = totals.itemsWithoutCost
     ? `<span>Custo não informado em ${totals.itemsWithoutCost} item(ns)</span>`
     : "";
+  const margin = order.status === "concluida" ? orderMargin(order) : null;
+  const marginNote = margin
+    ? `<span>Margem sobre custos cadastrados <strong>${escapeHtml(formatCurrency(margin.margin))} (${escapeHtml(formatMarginPercent(margin.marginPercent))})</strong></span>`
+      + (margin.costIncomplete ? "<span>Custo incompleto: margem real pode ser menor</span>" : "")
+    : "";
   elements.orderItemsSummary.innerHTML = `
     <span>Venda prevista <strong>${escapeHtml(formatCurrency(totals.plannedSale))}</strong></span>
     <span>Venda executada <strong>${escapeHtml(formatCurrency(totals.executedSale))}</strong></span>
     <span>Custo previsto <strong>${escapeHtml(formatCurrency(totals.plannedCost))}</strong></span>
     <span>Custo executado <strong>${escapeHtml(formatCurrency(totals.executedCost))}</strong></span>
     <span>Diferença previsto/realizado <strong>${escapeHtml(formatCurrency(totals.executedSale - totals.plannedSale))}</strong></span>
+    ${marginNote}
     ${costNote}`;
 }
 
@@ -7502,6 +7668,7 @@ function renderFinance() {
   renderFinancialReconciliation();
   renderFinancialPeriodClosures();
   renderFinancialReports();
+  renderOrderMargins();
   const selectedMonth = elements.financeMonth.value;
   const selectedKind = elements.financeKindFilter.value || "todos";
   const monthTransactions = financialTransactions.filter((transaction) => !selectedMonth || transaction.date.startsWith(selectedMonth));
@@ -8171,6 +8338,8 @@ function clearSessionUserState() {
   document.querySelector("#reconciliation-to").value = todayDateValue();
   document.querySelector("#report-from").value = `${currentMonthValue()}-01`;
   document.querySelector("#report-to").value = todayDateValue();
+  document.querySelector("#margin-from").value = `${currentMonthValue()}-01`;
+  document.querySelector("#margin-to").value = todayDateValue();
   elements.financeKindFilter.value = "todos";
   elements.financeCompanyFilter.value = "todas";
   elements.passwordChangeError.hidden = true;
@@ -8979,6 +9148,8 @@ async function initializeApp() {
   document.querySelector("#reconciliation-to").value = todayDateValue();
   document.querySelector("#report-from").value = `${currentMonthValue()}-01`;
   document.querySelector("#report-to").value = todayDateValue();
+  document.querySelector("#margin-from").value = `${currentMonthValue()}-01`;
+  document.querySelector("#margin-to").value = todayDateValue();
   elements.financeExchangeRateForm.elements.effectiveAt.value = todayDateValue();
   const config = window.ACEGUA_SUPABASE_CONFIG || {};
   const projectUrl = String(config.projectUrl || "").trim();
@@ -12068,6 +12239,9 @@ document.querySelector("#period-closures-history").addEventListener("click", asy
   document.querySelector(selector).addEventListener("change", renderFinancialReports);
 });
 document.querySelector("#export-financial-report").addEventListener("click", exportFinancialReport);
+["#margin-from", "#margin-to", "#margin-company"].forEach((selector) => {
+  document.querySelector(selector).addEventListener("change", renderOrderMargins);
+});
 ["#payable-filter-from", "#payable-filter-to", "#payable-filter-company", "#payable-filter-status",
   "#payable-filter-supplier", "#payable-filter-wallet", "#payable-filter-currency"].forEach((selector) => {
   document.querySelector(selector).addEventListener("change", renderDemoPayables);
