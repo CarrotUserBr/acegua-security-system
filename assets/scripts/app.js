@@ -37,9 +37,12 @@ const WEATHER_API_URL = "https://api.met.no/weatherapi/locationforecast/2.0/comp
 const COMPANY_CENOURA_TECH = "cenoura_tech_solutions";
 const COMPANY_ACEGUA_SECURITY = "acegua_security";
 const ORDER_PHOTO_BUCKET = "service-order-photos";
+const CATALOG_PHOTO_BUCKET = "catalog-item-photos";
 const ORDER_PHOTO_STORAGE_PREFIX = "storage:";
 const ORDER_PHOTO_PLACEHOLDER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='120'%3E%3Crect width='160' height='120' fill='%23e8e8e8'/%3E%3C/svg%3E";
 const orderPhotoSignedUrlCache = new Map();
+const catalogPhotoSignedUrlCache = new Map();
+let catalogPhotoMigrationStarted = false;
 const DEVELOPER_ROLE_ID = "00000000-0000-4000-8000-000000000001";
 const THEME_STORAGE_KEY = "acegua-theme";
 const TEAM_AUTH_DOMAIN = "users.acegua.invalid";
@@ -3615,12 +3618,28 @@ async function uploadOrderPhotos(order, photosByType) {
   return { photos: result, uploadedPaths };
 }
 
-async function deleteStoragePhotos(paths) {
+async function deleteStoragePhotos(paths, bucket = ORDER_PHOTO_BUCKET) {
   const unique = [...new Set((paths || []).filter(Boolean))];
   if (!unique.length || !isCloudEnvironment() || !supabaseClient) return;
-  unique.forEach((path) => orderPhotoSignedUrlCache.delete(path));
-  const { error } = await supabaseClient.storage.from(ORDER_PHOTO_BUCKET).remove(unique);
+  const cache = bucket === CATALOG_PHOTO_BUCKET ? catalogPhotoSignedUrlCache : orderPhotoSignedUrlCache;
+  unique.forEach((path) => cache.delete(path));
+  const { error } = await supabaseClient.storage.from(bucket).remove(unique);
   if (error) console.error("Não foi possível remover fotos do Storage.", error);
+}
+
+async function signedStoragePhotoUrl(bucket, cache, path) {
+  let signedUrl = cache.get(path);
+  if (!signedUrl) {
+    const { data, error } = await supabaseClient.storage.from(bucket)
+      .createSignedUrl(path, 3600);
+    if (error || !data?.signedUrl) {
+      console.error("Não foi possível gerar o link da foto.", error);
+      return "";
+    }
+    signedUrl = data.signedUrl;
+    cache.set(path, signedUrl);
+  }
+  return signedUrl;
 }
 
 async function resolveOrderPhotoUrls(gallery) {
@@ -3628,18 +3647,8 @@ async function resolveOrderPhotoUrls(gallery) {
   const images = [...gallery.querySelectorAll("img[data-storage-path]")];
   for (const image of images) {
     const path = image.dataset.storagePath;
-    let signedUrl = orderPhotoSignedUrlCache.get(path);
-    if (!signedUrl) {
-      const { data, error } = await supabaseClient.storage.from(ORDER_PHOTO_BUCKET)
-        .createSignedUrl(path, 3600);
-      if (error || !data?.signedUrl) {
-        console.error("Não foi possível gerar o link da foto da ordem.", error);
-        continue;
-      }
-      signedUrl = data.signedUrl;
-      orderPhotoSignedUrlCache.set(path, signedUrl);
-    }
-    if (image.isConnected) image.src = signedUrl;
+    const signedUrl = await signedStoragePhotoUrl(ORDER_PHOTO_BUCKET, orderPhotoSignedUrlCache, path);
+    if (signedUrl && image.isConnected) image.src = signedUrl;
   }
 }
 
@@ -3654,6 +3663,70 @@ function renderOrderPhotoGallery(type) {
   </figure>`).join("");
   gallery.hidden = photos.length === 0;
   resolveOrderPhotoUrls(gallery);
+}
+
+// Fotos do catálogo/estoque: mesmo padrão das fotos de OS — referência
+// "storage:<empresa>/<item>/<arquivo>" no campo image, arquivo no bucket
+// privado catalog-item-photos. Base64 antigo continua exibindo e migra
+// automaticamente no primeiro acesso de quem tem catalog.edit.
+function catalogPhotoStoragePath(company, itemId, fileName) {
+  return `${company}/${itemId}/${fileName}`;
+}
+
+async function uploadCatalogImage(item) {
+  if (!isCloudEnvironment() || !supabaseClient
+    || isStoragePhotoRef(item.image) || !String(item.image || "").startsWith("data:")) {
+    return { image: item.image || "", uploadedPath: "" };
+  }
+  const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
+  const path = catalogPhotoStoragePath(item.company, item.id, fileName);
+  const { error } = await supabaseClient.storage.from(CATALOG_PHOTO_BUCKET)
+    .upload(path, dataUrlToBlob(item.image), { contentType: "image/jpeg", upsert: false });
+  if (error) {
+    throw new Error(`Não foi possível enviar a foto do item (${error.message}). Nada foi salvo; tente novamente.`);
+  }
+  return { image: `${ORDER_PHOTO_STORAGE_PREFIX}${path}`, uploadedPath: path };
+}
+
+async function resolveCatalogPhotoUrls(root) {
+  if (!isCloudEnvironment() || !supabaseClient || !root) return;
+  const images = [...root.querySelectorAll("img[data-catalog-storage-path]")];
+  for (const image of images) {
+    const signedUrl = await signedStoragePhotoUrl(
+      CATALOG_PHOTO_BUCKET, catalogPhotoSignedUrlCache, image.dataset.catalogStoragePath);
+    if (signedUrl && image.isConnected) image.src = signedUrl;
+  }
+}
+
+// Migração idempotente das fotos antigas em base64: sobe o arquivo, troca a
+// referência no banco e só então a foto deixa de ser base64. Falha em um item
+// não bloqueia os demais nem o uso do sistema; tenta de novo no próximo acesso.
+async function migrateCatalogPhotosToStorage() {
+  if (catalogPhotoMigrationStarted || !isCloudEnvironment() || !supabaseClient
+    || !hasPermission("catalog.edit")) return;
+  const pending = catalogItems.filter((item) => String(item.image || "").startsWith("data:")
+    && hasCompanyAccess(item.company));
+  if (!pending.length) return;
+  catalogPhotoMigrationStarted = true;
+  let migrated = 0;
+  for (const item of pending) {
+    try {
+      const { image, uploadedPath } = await uploadCatalogImage(item);
+      const updated = { ...item, image };
+      const saved = await saveCollection(CATALOG_STORAGE_KEY,
+        catalogItems.map((record) => record.id === item.id ? updated : record),
+        "a foto do item do catálogo", { record: updated, isUpdate: true });
+      if (!saved) {
+        await deleteStoragePhotos([uploadedPath], CATALOG_PHOTO_BUCKET);
+        continue;
+      }
+      catalogItems = catalogItems.map((record) => record.id === item.id ? updated : record);
+      migrated += 1;
+    } catch (error) {
+      console.error("Não foi possível migrar a foto do item do catálogo.", error);
+    }
+  }
+  if (migrated) renderCatalog();
 }
 
 function renderCompletionOverrideHistory(orderId) {
@@ -4427,7 +4500,7 @@ function renderCatalog() {
       servico: "Serviço",
     }[item.kind] || "Item";
     const thumbnail = item.image
-      ? `<img class="catalog-thumbnail-image" src="${escapeHtml(item.image)}" alt="" loading="lazy" />`
+      ? `<img class="catalog-thumbnail-image" src="${escapeHtml(isStoragePhotoRef(item.image) ? (catalogPhotoSignedUrlCache.get(storagePhotoPath(item.image)) || ORDER_PHOTO_PLACEHOLDER) : item.image)}"${isStoragePhotoRef(item.image) ? ` data-catalog-storage-path="${escapeHtml(storagePhotoPath(item.image))}"` : ""} alt="" loading="lazy" />`
       : `<span class="catalog-placeholder-icon">${catalogIcon(item)}</span>`;
     const actions = [
       hasPermission("catalog.edit") ? `<button class="row-action-text reorg-primary-action" type="button" data-edit-item="${escapeHtml(item.id)}">Editar</button>` : "",
@@ -4480,6 +4553,7 @@ function renderCatalog() {
   document.querySelector("#catalog-service-total").textContent = statisticItems.filter((item) => item.kind === "servico").length;
   document.querySelector("#catalog-product-total").textContent = statisticItems.filter((item) => item.kind === "produto").length;
   document.querySelector("#catalog-material-total").textContent = statisticItems.filter((item) => item.kind === "material").length;
+  resolveCatalogPhotoUrls(elements.catalogGrid);
   renderCatalogOptions(activeCatalogCompany === "all" ? defaultCompany() : activeCatalogCompany);
   renderStats();
 }
@@ -9535,8 +9609,24 @@ function catalogIcon(item) {
 
 function showCatalogImagePreview(image) {
   elements.catalogImagePreview.hidden = !image;
-  if (image) elements.catalogImagePreviewImage.src = image;
-  else elements.catalogImagePreviewImage.removeAttribute("src");
+  if (!image) {
+    elements.catalogImagePreviewImage.removeAttribute("src");
+    return;
+  }
+  if (isStoragePhotoRef(image)) {
+    const path = storagePhotoPath(image);
+    elements.catalogImagePreviewImage.src = catalogPhotoSignedUrlCache.get(path) || ORDER_PHOTO_PLACEHOLDER;
+    if (isCloudEnvironment() && supabaseClient) {
+      signedStoragePhotoUrl(CATALOG_PHOTO_BUCKET, catalogPhotoSignedUrlCache, path)
+        .then((signedUrl) => {
+          if (signedUrl && selectedCatalogImage === image) {
+            elements.catalogImagePreviewImage.src = signedUrl;
+          }
+        });
+    }
+    return;
+  }
+  elements.catalogImagePreviewImage.src = image;
 }
 
 function createCatalogThumbnail(file) {
@@ -10263,6 +10353,7 @@ async function loadCloudData(user) {
   renderClients();
   renderCatalog();
   renderFinance();
+  migrateCatalogPhotosToStorage();
 }
 
 async function loadDemoWorkspace(profileId, generation, selectedCompany = null) {
@@ -14258,13 +14349,29 @@ elements.catalogForm.addEventListener("submit", async (event) => {
       }
     }
 
+    let uploadedCatalogPhotoPath = "";
+    try {
+      const uploaded = await uploadCatalogImage(item);
+      item.image = uploaded.image;
+      uploadedCatalogPhotoPath = uploaded.uploadedPath;
+    } catch (error) {
+      announce(error.message || "Não foi possível enviar a foto do item. Nada foi salvo.");
+      return;
+    }
     const previousItems = catalogItems;
     catalogItems = existingId
       ? catalogItems.map((record) => record.id === existingId ? item : record)
       : [item, ...catalogItems];
     if (!await saveCollection(CATALOG_STORAGE_KEY, catalogItems, "o item do catálogo", { record: item, isUpdate: Boolean(existingId) })) {
       catalogItems = previousItems;
+      if (uploadedCatalogPhotoPath) {
+        await deleteStoragePhotos([uploadedCatalogPhotoPath], CATALOG_PHOTO_BUCKET);
+      }
       return;
+    }
+    if (existingItem && isStoragePhotoRef(existingItem.image)
+      && existingItem.image !== item.image) {
+      await deleteStoragePhotos([storagePhotoPath(existingItem.image)], CATALOG_PHOTO_BUCKET);
     }
 
     closeEntityModal(elements.catalogModal, elements.catalogForm);
@@ -14574,6 +14681,9 @@ elements.catalogGrid.addEventListener("click", async (event) => {
         const { error } = await supabaseClient.rpc("archive_catalog_item", { p_id: item.id });
         if (error) throw error;
         catalogItems = catalogItems.filter((record) => record.id !== item.id);
+        if (isStoragePhotoRef(item.image)) {
+          await deleteStoragePhotos([storagePhotoPath(item.image)], CATALOG_PHOTO_BUCKET);
+        }
       } else {
         throw new Error("A exclusão está disponível apenas para Developer no Cloud ou no DEMO.");
       }
