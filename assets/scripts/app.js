@@ -9214,7 +9214,7 @@ function renderAccountProfile(user = null, profile = null) {
   const displayName = metadataName ? metadataName.trim() : email || "Usuário conectado";
   const secondaryText = isDemoProfile
     ? `Perfil fictício · ${profile.roles && profile.roles.name || "DEMO"}`
-    : user ? (loginLabel && loginLabel !== displayName ? loginLabel : "Conta conectada") : "Modo local";
+    : user ? (loginLabel && loginLabel !== displayName ? loginLabel : "Conta conectada") : "Neste dispositivo";
   const avatarSource = metadataName || (email ? email.split("@")[0] : "AS");
   const initials = avatarSource
     .split(/[\s._-]+/)
@@ -9546,6 +9546,7 @@ function applyPermissionsToInterface() {
       link.hidden = !hasPermission(permission);
     }
   });
+  syncNavSections();
 
   if (!elements.teamPasswordForm.dataset.handlerBound) {
     elements.teamPasswordForm.addEventListener("submit", async (event) => {
@@ -10187,6 +10188,7 @@ async function initializeApp() {
     applyPermissionsToInterface();
     loadStockAlerts();
     document.querySelector('.nav-link[data-page="equipe"]').hidden = true;
+    syncNavSections();
     elements.importLocalData.hidden = true;
     renderOrders();
     renderClients();
@@ -10541,7 +10543,7 @@ function printQuote(order) {
 
 function updateDateHeading() {
   const today = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
-  document.querySelector("#today-date").textContent = `SISTEMA DE GESTÃO · ${today.toLocaleUpperCase("pt-BR")}`;
+  document.querySelector("#today-date").textContent = today.toLocaleUpperCase("pt-BR");
 }
 
 document.querySelectorAll(".filter-tab[data-filter]").forEach((button) => {
@@ -11239,6 +11241,17 @@ elements.receivablePaymentForm.addEventListener("submit", async (event) => {
   });
 });
 
+function navSectionVisible(visibleLinkCount) {
+  return visibleLinkCount > 0;
+}
+
+function syncNavSections() {
+  document.querySelectorAll("[data-nav-section]").forEach((section) => {
+    const visible = [...section.querySelectorAll(".nav-link[data-page]")].filter((link) => !link.hidden).length;
+    section.hidden = !navSectionVisible(visible);
+  });
+}
+
 function setMobileMenuOpen(isOpen) {
   if (!isOpen) setAccountMenuOpen(false);
   elements.sidebar.classList.toggle("is-open", isOpen);
@@ -11254,7 +11267,7 @@ function setAccountMenuOpen(isOpen) {
     document.querySelector("#account-menu-email").textContent = currentAuthUser && currentAuthUser.email
       || (isDemoEnvironment() && profile && profile.email) || elements.accountEmail.textContent;
     document.querySelector("#account-menu-role").textContent = profile && profile.roles && profile.roles.name
-      ? `Perfil: ${profile.roles.name}` : (isCloudEnvironment() ? "Perfil indisponível" : isDemoEnvironment() ? "Perfil fictício" : "Modo local");
+      ? `Perfil: ${profile.roles.name}` : (isCloudEnvironment() ? "Perfil indisponível" : isDemoEnvironment() ? "Perfil fictício" : "Neste dispositivo");
     document.querySelector("#account-menu-version").textContent = document.querySelector("#sidebar-version").textContent;
     document.querySelector("#account-change-password").hidden = !isCloudEnvironment() || !currentAuthUser;
   }
