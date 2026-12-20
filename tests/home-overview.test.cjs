@@ -25,11 +25,12 @@ function extractFunction(name) {
 const context = { console };
 vm.createContext(context);
 ["reorgDayDiff", "homeBlocksForPermissions", "homeAppointmentGroups",
-  "homePriorities", "homeMoneySummary"]
+  "homePriorities", "homeMoneySummary", "clientsRecoveryCount", "formatCurrency"]
   .forEach((name) => vm.runInContext(extractFunction(name), context));
 
 const {
   homeBlocksForPermissions, homeAppointmentGroups, homePriorities, homeMoneySummary,
+  clientsRecoveryCount, formatCurrency,
 } = context;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const TODAY = "2026-12-19";
@@ -126,5 +127,33 @@ assert.ok(appSource.includes("permissions.finance && Number.isFinite(Number(orde
   "valor do atendimento deve exigir finance.view");
 assert.ok(appSource.includes("permissions.dashboard && permissions.finance"),
   "bloco Dinheiro deve exigir finance.view");
+
+// Critério único de "a recuperar": inativo aguardando contato/resposta,
+// status ausente = nao_contatado; mesmo número na Visão geral (escopo =
+// empresas acessíveis) e na tela de Clientes (itens já filtrados).
+const recoveryClients = [
+  { company: "cenoura_tech_solutions", isActive: false, recoveryStatus: "nao_contatado" },
+  { company: "cenoura_tech_solutions", isActive: false, recoveryStatus: "aguardando_resposta" },
+  { company: "acegua_security", isActive: false, recoveryStatus: "sem_resposta" },
+  { company: "acegua_security", isActive: false }, // sem status: nao_contatado
+  { company: "cenoura_tech_solutions", isActive: false, recoveryStatus: "contatado" },
+  { company: "cenoura_tech_solutions", isActive: false, recoveryStatus: "interessado" },
+  { company: "cenoura_tech_solutions", isActive: false, recoveryStatus: "recusou" },
+  { company: "cenoura_tech_solutions", isActive: true, recoveryStatus: "nao_contatado" },
+  null,
+];
+assert.equal(clientsRecoveryCount(recoveryClients,
+  ["cenoura_tech_solutions", "acegua_security"]), 4);
+assert.equal(clientsRecoveryCount(recoveryClients), 4);
+assert.equal(clientsRecoveryCount(recoveryClients, ["cenoura_tech_solutions"]), 2);
+assert.equal(clientsRecoveryCount([], ["cenoura_tech_solutions"]), 0);
+assert.ok(appSource.includes("clientsRecoveryCount(clients, allowed)"),
+  "Visão geral deve usar o critério único");
+assert.ok(appSource.includes("clientsRecoveryCount(companyClients)"),
+  "tela de Clientes deve usar o critério único");
+
+// Valores com espaço após o símbolo: "R$ 2.008,63" (sem NBSP colado).
+assert.equal(formatCurrency(2008.63), "R$ 2.008,63");
+assert.ok(!formatCurrency(2008.63).includes("\u00a0"));
 
 console.log("home-overview: ok");

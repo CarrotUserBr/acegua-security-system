@@ -1543,7 +1543,7 @@ function formatCurrency(value, currency = "BRL") {
     currency: formattedCurrency,
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(value);
+  }).format(value).replace(/\u00a0/g, " ");
 }
 
 function formatPercent(value, fractionDigits = 1) {
@@ -2282,9 +2282,7 @@ function renderHomePriorities() {
     quotes.map((order) => ({ ...order, converted: false })), today,
   );
   const allowed = isDemoEnvironment() && demoViewCompany ? [demoViewCompany] : accessibleCompanies();
-  const recovery = clients.filter((client) => allowed.includes(client.company)
-    && !client.isActive
-    && ["nao_contatado", "aguardando_resposta", "sem_resposta"].includes(client.recoveryStatus)).length;
+  const recovery = clientsRecoveryCount(clients, allowed);
   let dueSoon = 0;
   let dueOverdue = 0;
   if (permissions.finance) {
@@ -4114,7 +4112,9 @@ function renderClients() {
   const selectedCompany = companyFilter.value;
   companyFilter.innerHTML = (allowed.length > 1 ? '<option value="all">Todas as empresas</option>' : "")
     + allowed.map((company) => `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`).join("");
-  companyFilter.value = allowed.includes(selectedCompany) || selectedCompany === "all" && allowed.length > 1 ? selectedCompany : allowed[0] || "";
+  companyFilter.value = allowed.includes(selectedCompany) || selectedCompany === "all" && allowed.length > 1
+    ? selectedCompany
+    : allowed.length > 1 ? "all" : allowed[0] || "";
   const recoveryFilter = document.querySelector("#client-recovery-filter");
   document.querySelector("#client-recovery-filter-label").hidden = activeClientStatus !== "inactive";
   const scopedClients = clients.filter((client) => allowed.includes(client.company) && (companyFilter.value === "all" || client.company === companyFilter.value)
@@ -4155,9 +4155,7 @@ function renderClients() {
     && (companyFilter.value === "all" || client.company === companyFilter.value));
   document.querySelector("#client-active-total").textContent = companyClients.filter((client) => client.isActive).length;
   document.querySelector("#client-inactive-total").textContent = companyClients.filter((client) => !client.isActive).length;
-  document.querySelector("#client-recovery-total").textContent = companyClients
-    .filter((client) => !client.isActive
-      && ["nao_contatado", "aguardando_resposta", "sem_resposta"].includes(client.recoveryStatus)).length;
+  document.querySelector("#client-recovery-total").textContent = clientsRecoveryCount(companyClients);
   document.querySelector("#client-total").textContent = companyClients.length;
   document.querySelector("#client-individual-total").textContent = companyClients.filter((client) => client.kind === "pf").length;
   document.querySelector("#client-business-total").textContent = companyClients.filter((client) => client.kind === "pj").length;
@@ -8576,6 +8574,20 @@ function homeAppointmentGroups(items, today) {
   groups.upcoming = Array.from(upcomingByDate.values())
     .sort((left, right) => left.date.localeCompare(right.date));
   return groups;
+}
+
+// Critério único de "clientes a recuperar" (Visão geral e tela de
+// Clientes): inativo aguardando contato/resposta. Status ausente conta
+// como "nao_contatado", igual ao agrupamento da lista de inativos.
+// `companies` limita o escopo (empresas acessíveis ou filtro da tela);
+// sem escopo, conta todos os itens recebidos já filtrados.
+function clientsRecoveryCount(items, companies) {
+  const allowed = Array.isArray(companies) ? companies : null;
+  return (items || []).filter((client) => client
+    && !client.isActive
+    && (!allowed || allowed.includes(client.company))
+    && ["nao_contatado", "aguardando_resposta", "sem_resposta"]
+      .includes(client.recoveryStatus || "nao_contatado")).length;
 }
 
 // counts: contagens já calculadas; permissions: permissões efetivas.
