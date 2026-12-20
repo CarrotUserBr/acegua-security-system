@@ -36,6 +36,10 @@ const WEATHER_TIME_ZONE = "America/Sao_Paulo";
 const WEATHER_API_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=-31.8653&lon=-54.1672";
 const COMPANY_CENOURA_TECH = "cenoura_tech_solutions";
 const COMPANY_ACEGUA_SECURITY = "acegua_security";
+const ORDER_PHOTO_BUCKET = "service-order-photos";
+const ORDER_PHOTO_STORAGE_PREFIX = "storage:";
+const ORDER_PHOTO_PLACEHOLDER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='120'%3E%3Crect width='160' height='120' fill='%23e8e8e8'/%3E%3C/svg%3E";
+const orderPhotoSignedUrlCache = new Map();
 const DEVELOPER_ROLE_ID = "00000000-0000-4000-8000-000000000001";
 const THEME_STORAGE_KEY = "acegua-theme";
 const TEAM_AUTH_DOMAIN = "users.acegua.invalid";
@@ -3554,16 +3558,102 @@ async function deleteServiceOrderItem(button) {
   }
 }
 
+
+// Fotos de OS: no banco fica a referência "storage:<empresa>/<ordem>/<tipo>/<arquivo>"
+// (arquivo no bucket privado service-order-photos). Entradas "data:..." são
+// fotos novas ainda não salvas, fotos do DEMO ou base64 antigo — estas últimas
+// continuam exibindo e são migradas para o Storage no próximo salvamento da OS.
+function isStoragePhotoRef(photo) {
+  return typeof photo === "string" && photo.startsWith(ORDER_PHOTO_STORAGE_PREFIX);
+}
+
+function storagePhotoPath(photo) {
+  return isStoragePhotoRef(photo) ? photo.slice(ORDER_PHOTO_STORAGE_PREFIX.length) : "";
+}
+
+function orderPhotoStoragePath(company, orderId, type, fileName) {
+  return `${company}/${orderId}/${type}/${fileName}`;
+}
+
+function removedStoragePhotoPaths(beforePhotos, afterPhotos) {
+  const after = new Set((afterPhotos || []).filter(isStoragePhotoRef).map(storagePhotoPath));
+  return (beforePhotos || []).filter(isStoragePhotoRef).map(storagePhotoPath)
+    .filter((path) => path && !after.has(path));
+}
+
+function dataUrlToBlob(dataUrl) {
+  const [header, base64] = String(dataUrl).split(",");
+  const mime = (header.match(/data:([^;]+)/) || [])[1] || "image/jpeg";
+  const binary = atob(base64 || "");
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], { type: mime });
+}
+
+async function uploadOrderPhotos(order, photosByType) {
+  const uploadedPaths = [];
+  const result = {};
+  for (const type of ["arrival", "exit"]) {
+    result[type] = [];
+    for (const photo of photosByType[type] || []) {
+      if (isStoragePhotoRef(photo) || !String(photo).startsWith("data:")) {
+        result[type].push(photo);
+        continue;
+      }
+      const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
+      const path = orderPhotoStoragePath(order.company, order.id, type, fileName);
+      const { error } = await supabaseClient.storage.from(ORDER_PHOTO_BUCKET)
+        .upload(path, dataUrlToBlob(photo), { contentType: "image/jpeg", upsert: false });
+      if (error) {
+        await deleteStoragePhotos(uploadedPaths);
+        throw new Error(`Não foi possível enviar uma foto da ordem (${error.message}). Nada foi salvo; tente novamente.`);
+      }
+      uploadedPaths.push(path);
+      result[type].push(`${ORDER_PHOTO_STORAGE_PREFIX}${path}`);
+    }
+  }
+  return { photos: result, uploadedPaths };
+}
+
+async function deleteStoragePhotos(paths) {
+  const unique = [...new Set((paths || []).filter(Boolean))];
+  if (!unique.length || !isCloudEnvironment() || !supabaseClient) return;
+  unique.forEach((path) => orderPhotoSignedUrlCache.delete(path));
+  const { error } = await supabaseClient.storage.from(ORDER_PHOTO_BUCKET).remove(unique);
+  if (error) console.error("Não foi possível remover fotos do Storage.", error);
+}
+
+async function resolveOrderPhotoUrls(gallery) {
+  if (!isCloudEnvironment() || !supabaseClient) return;
+  const images = [...gallery.querySelectorAll("img[data-storage-path]")];
+  for (const image of images) {
+    const path = image.dataset.storagePath;
+    let signedUrl = orderPhotoSignedUrlCache.get(path);
+    if (!signedUrl) {
+      const { data, error } = await supabaseClient.storage.from(ORDER_PHOTO_BUCKET)
+        .createSignedUrl(path, 3600);
+      if (error || !data?.signedUrl) {
+        console.error("Não foi possível gerar o link da foto da ordem.", error);
+        continue;
+      }
+      signedUrl = data.signedUrl;
+      orderPhotoSignedUrlCache.set(path, signedUrl);
+    }
+    if (image.isConnected) image.src = signedUrl;
+  }
+}
+
 function renderOrderPhotoGallery(type) {
   const photos = orderPhotoDraft[type];
   const gallery = type === "arrival" ? elements.arrivalPhotoGrid : elements.exitPhotoGrid;
   const label = type === "arrival" ? "chegada" : "saída";
   const canRemove = hasPermission("orders.edit") || (type === "exit" && hasPermission("orders.complete"));
   gallery.innerHTML = photos.map((photo, index) => `<figure class="order-photo">
-    <img src="${escapeHtml(photo)}" alt="Foto de ${label} ${index + 1}" />
+    <img src="${escapeHtml(isStoragePhotoRef(photo) ? (orderPhotoSignedUrlCache.get(storagePhotoPath(photo)) || ORDER_PHOTO_PLACEHOLDER) : photo)}"${isStoragePhotoRef(photo) ? ` data-storage-path="${escapeHtml(storagePhotoPath(photo))}"` : ""} alt="Foto de ${label} ${index + 1}" />
     ${canRemove ? `<button type="button" data-remove-order-photo="${type}" data-photo-index="${index}" aria-label="Remover foto de ${label} ${index + 1}">×</button>` : ""}
   </figure>`).join("");
   gallery.hidden = photos.length === 0;
+  resolveOrderPhotoUrls(gallery);
 }
 
 function renderCompletionOverrideHistory(orderId) {
@@ -3701,12 +3791,36 @@ async function saveOrderDetails(markComplete = false, overrideReason = "", finan
     openFinancialClosureModal(id, "", updatedOrder.value);
     return false;
   }
+  let uploadedPhotoPaths = [];
+  if (isCloudEnvironment() && shouldPersistOrderDetails(currentOrder, updatedOrder)) {
+    try {
+      const uploaded = await uploadOrderPhotos(updatedOrder, {
+        arrival: updatedOrder.arrivalPhotos,
+        exit: updatedOrder.exitPhotos,
+      });
+      updatedOrder.arrivalPhotos = uploaded.photos.arrival;
+      updatedOrder.exitPhotos = uploaded.photos.exit;
+      uploadedPhotoPaths = uploaded.uploadedPaths;
+    } catch (error) {
+      console.error("Não foi possível enviar as fotos da ordem de serviço.", error);
+      announce(error.message || "Não foi possível enviar as fotos da ordem. Nada foi salvo.");
+      return false;
+    }
+  }
+  const removedPhotoPaths = removedStoragePhotoPaths(
+    [...(currentOrder.arrivalPhotos || []), ...(currentOrder.exitPhotos || [])],
+    [...updatedOrder.arrivalPhotos, ...updatedOrder.exitPhotos],
+  );
   const previousOrders = orders;
   orders = orders.map((order) => order.id === id ? updatedOrder : order);
   const alreadyCompleted = currentOrder.status === "concluida";
   if (shouldPersistOrderDetails(currentOrder, updatedOrder) && !await saveOrders(updatedOrder)) {
     orders = previousOrders;
+    await deleteStoragePhotos(uploadedPhotoPaths);
     return false;
+  }
+  if (shouldPersistOrderDetails(currentOrder, updatedOrder)) {
+    await deleteStoragePhotos(removedPhotoPaths);
   }
 
   let auditHistoryRefreshed = true;
