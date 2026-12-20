@@ -1,18 +1,18 @@
-const CACHE_NAME = "acegua-shell-v78";
+const CACHE_NAME = "acegua-shell-v79";
 const APP_SHELL_PATHS = [
   "./index.html",
   "./manifest.webmanifest",
-  "./assets/styles/style.css",
-  "./assets/scripts/app.js",
-  "./assets/scripts/accounts-payable-rules.js",
-  "./assets/scripts/financial-workflows.js",
-  "./assets/scripts/client-import.js",
-  "./assets/scripts/legacy-storage.js",
-  "./assets/scripts/stock-rules.js",
-  "./assets/scripts/stock-legacy.js",
-  "./assets/scripts/demo-indexeddb.js",
-  "./assets/scripts/demo-seed.js",
-  "./assets/scripts/supabase-config.js",
+  "./assets/styles/style.css?v=1.8.1",
+  "./assets/scripts/app.js?v=1.8.1",
+  "./assets/scripts/accounts-payable-rules.js?v=1.8.1",
+  "./assets/scripts/financial-workflows.js?v=1.8.1",
+  "./assets/scripts/client-import.js?v=1.8.1",
+  "./assets/scripts/legacy-storage.js?v=1.8.1",
+  "./assets/scripts/stock-rules.js?v=1.8.1",
+  "./assets/scripts/stock-legacy.js?v=1.8.1",
+  "./assets/scripts/demo-indexeddb.js?v=1.8.1",
+  "./assets/scripts/demo-seed.js?v=1.8.1",
+  "./assets/scripts/supabase-config.js?v=1.8.1",
   "./assets/images/logosVariants/Logo%20padr%C3%A3o.png",
   "./assets/images/logosVariants/Logo%20para%20fundo%20preto.png",
   "./assets/images/pwa/icon-192.png",
@@ -58,7 +58,9 @@ self.addEventListener("fetch", (event) => {
   const cachedAsset = APP_SHELL_URLS.find((asset) => new URL(asset).pathname === requestUrl.pathname);
   if (!cachedAsset) return;
 
-  if (requestUrl.pathname.endsWith("/assets/scripts/app.js") || requestUrl.pathname.endsWith("/assets/styles/style.css")) {
+  // JS/CSS do shell sempre network-first (cache só como fallback offline):
+  // servir script antigo com HTML novo descarta campos novos do formulário.
+  if (/\.(?:js|css)$/.test(requestUrl.pathname)) {
     event.respondWith(
       fetch(request, { cache: "no-cache" }).catch(() => caches.match(cachedAsset)),
     );

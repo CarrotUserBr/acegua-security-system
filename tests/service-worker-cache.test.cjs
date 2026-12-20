@@ -4,9 +4,9 @@ const vm = require("node:vm");
 
 const handlers = {};
 const cached = new Map([
-  ["http://localhost/assets/scripts/app.js", "cached-app"],
-  ["http://localhost/assets/styles/style.css", "cached-style"],
-  ["http://localhost/assets/scripts/client-import.js", "cached-import"],
+  ["http://localhost/assets/scripts/app.js?v=1.8.1", "cached-app"],
+  ["http://localhost/assets/styles/style.css?v=1.8.1", "cached-style"],
+  ["http://localhost/assets/scripts/client-import.js?v=1.8.1", "cached-import"],
 ]);
 let offline = false;
 let calls = [];
@@ -38,8 +38,8 @@ async function request(path) {
 
 (async () => {
   for (const [path, fallback] of [
-    ["/assets/scripts/app.js", "cached-app"],
-    ["/assets/styles/style.css", "cached-style"],
+    ["/assets/scripts/app.js?v=1.8.1", "cached-app"],
+    ["/assets/styles/style.css?v=1.8.1", "cached-style"],
   ]) {
     offline = false;
     calls = [];
@@ -48,10 +48,16 @@ async function request(path) {
     offline = true;
     assert.equal(await request(path), fallback);
   }
+  // Todo JS/CSS do shell é network-first online (nunca HTML novo com script
+  // antigo), inclusive com URL versionada; cache só como fallback offline.
   offline = false;
   calls = [];
-  assert.equal(await request("/assets/scripts/client-import.js"), "cached-import");
-  assert.equal(calls.length, 0);
+  assert.equal(
+    await request("/assets/scripts/client-import.js?v=1.8.1"),
+    "network:http://localhost/assets/scripts/client-import.js?v=1.8.1");
+  assert.equal(calls[0].options.cache, "no-cache");
+  offline = true;
+  assert.equal(await request("/assets/scripts/client-import.js?v=1.8.1"), "cached-import");
   console.log("PASS: online assets use fresh files; offline assets use cache");
 })().catch((error) => {
   console.error(error);
