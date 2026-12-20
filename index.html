@@ -16,17 +16,17 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="assets/images/pwa/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/images/pwa/apple-touch-icon.png" />
-    <link rel="stylesheet" href="assets/styles/style.css?v=1.9.0" />
-    <script src="assets/scripts/supabase-config.js?v=1.9.0" defer></script>
-    <script src="assets/scripts/accounts-payable-rules.js?v=1.9.0" defer></script>
-    <script src="assets/scripts/financial-workflows.js?v=1.9.0" defer></script>
-    <script src="assets/scripts/client-import.js?v=1.9.0" defer></script>
-    <script src="assets/scripts/legacy-storage.js?v=1.9.0" defer></script>
-    <script src="assets/scripts/stock-rules.js?v=1.9.0" defer></script>
-    <script src="assets/scripts/stock-legacy.js?v=1.9.0" defer></script>
-    <script src="assets/scripts/demo-indexeddb.js?v=1.9.0" defer></script>
-    <script src="assets/scripts/demo-seed.js?v=1.9.0" defer></script>
-    <script src="assets/scripts/app.js?v=1.9.0" defer></script>
+    <link rel="stylesheet" href="assets/styles/style.css?v=1.10.0" />
+    <script src="assets/scripts/supabase-config.js?v=1.10.0" defer></script>
+    <script src="assets/scripts/accounts-payable-rules.js?v=1.10.0" defer></script>
+    <script src="assets/scripts/financial-workflows.js?v=1.10.0" defer></script>
+    <script src="assets/scripts/client-import.js?v=1.10.0" defer></script>
+    <script src="assets/scripts/legacy-storage.js?v=1.10.0" defer></script>
+    <script src="assets/scripts/stock-rules.js?v=1.10.0" defer></script>
+    <script src="assets/scripts/stock-legacy.js?v=1.10.0" defer></script>
+    <script src="assets/scripts/demo-indexeddb.js?v=1.10.0" defer></script>
+    <script src="assets/scripts/demo-seed.js?v=1.10.0" defer></script>
+    <script src="assets/scripts/app.js?v=1.10.0" defer></script>
   </head>
   <body>
     <section class="initialization-screen" id="initialization-screen" aria-live="polite" aria-busy="true">
@@ -151,7 +151,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.9.0</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.10.0</div>
         </div>
       </aside>
 
@@ -1265,7 +1265,7 @@
     </div>
 
     <div class="modal-backdrop" id="financial-closure-modal" hidden>
-      <section class="modal financial-closure-modal" role="dialog" aria-modal="true" aria-labelledby="financial-closure-title">
+      <section class="modal finance-modal financial-closure-modal" role="dialog" aria-modal="true" aria-labelledby="financial-closure-title">
         <div class="modal-heading">
           <div><span class="modal-kicker">ENCERRAMENTO FINANCEIRO</span><h2 id="financial-closure-title">Situação do pagamento</h2><p id="financial-closure-copy">Informe o valor recebido e as condições combinadas.</p></div>
           <button class="modal-close" type="button" data-close-financial-closure aria-label="Fechar">×</button>
@@ -1354,7 +1354,7 @@
     </div>
 
     <div class="modal-backdrop" id="finance-modal" hidden>
-      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="finance-modal-title">
+      <section class="modal finance-modal" role="dialog" aria-modal="true" aria-labelledby="finance-modal-title">
         <div class="modal-heading"><div><span class="modal-kicker">CONTROLE DE CAIXA</span><h2 id="finance-modal-title">Nova movimentação</h2><p>Registre um valor efetivamente recebido ou uma despesa.</p><div id="finance-modal-client-link" class="modal-client-profile-link"></div></div><button class="modal-close" type="button" data-close-modal aria-label="Fechar">×</button></div>
         <form id="finance-form">
           <input name="id" type="hidden" />
@@ -1376,7 +1376,7 @@
     </div>
 
     <div class="modal-backdrop" id="finance-wallet-modal" hidden>
-      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="finance-wallet-modal-title">
+      <section class="modal finance-modal" role="dialog" aria-modal="true" aria-labelledby="finance-wallet-modal-title">
         <div class="modal-heading"><div><span class="modal-kicker">CARTEIRA FINANCEIRA</span><h2 id="finance-wallet-modal-title">Nova carteira</h2><p>O saldo inicial fica preservado como referência histórica.</p></div><button class="modal-close" type="button" data-close-wallet-modal aria-label="Fechar">×</button></div>
         <form id="finance-wallet-form">
           <input name="id" type="hidden" />
@@ -1397,7 +1397,7 @@
     </div>
 
     <div class="modal-backdrop" id="financial-transfer-modal" hidden>
-      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="financial-transfer-modal-title">
+      <section class="modal finance-modal" role="dialog" aria-modal="true" aria-labelledby="financial-transfer-modal-title">
         <div class="modal-heading"><div><span class="modal-kicker">MOVIMENTAÇÃO INTERNA</span><h2 id="financial-transfer-modal-title">Nova transferência</h2><p>O valor principal não é receita nem despesa. Confira com atenção o débito e o crédito.</p></div><button class="modal-close" type="button" data-close-financial-transfer aria-label="Fechar">×</button></div>
         <form id="financial-transfer-form">
           <input name="requestId" type="hidden" />
@@ -1430,7 +1430,7 @@
     </div>
 
     <div class="modal-backdrop" id="financial-transfer-detail-modal" hidden>
-      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="financial-transfer-detail-title">
+      <section class="modal finance-modal" role="dialog" aria-modal="true" aria-labelledby="financial-transfer-detail-title">
         <div class="modal-heading"><div><span class="modal-kicker">HISTÓRICO IMUTÁVEL</span><h2 id="financial-transfer-detail-title">Detalhe da transferência</h2><p>O histórico original é preservado. Cancelamentos geram um lançamento compensatório auditável.</p></div><button class="modal-close" type="button" data-close-financial-transfer-detail aria-label="Fechar">×</button></div>
         <div id="financial-transfer-detail" class="financial-transfer-detail"></div>
         <label class="form-field" id="financial-transfer-reversal-field" hidden>Motivo do estorno (mínimo 10 caracteres)<textarea id="financial-transfer-reversal-reason" rows="3" minlength="10" maxlength="500"></textarea></label>
@@ -1440,7 +1440,7 @@
     </div>
 
     <div class="modal-backdrop" id="financial-review-modal" hidden>
-      <section class="modal financial-review-modal" role="dialog" aria-modal="true" aria-labelledby="financial-review-title">
+      <section class="modal finance-modal financial-review-modal" role="dialog" aria-modal="true" aria-labelledby="financial-review-title">
         <div class="modal-heading"><div><span class="modal-kicker">CONFERÊNCIA FINANCEIRA</span><h2 id="financial-review-title">Revisar declaração</h2><p id="financial-review-copy"></p></div><button class="modal-close" type="button" data-close-financial-review aria-label="Fechar">×</button></div>
         <form id="financial-review-form">
           <input name="declarationId" type="hidden" />
@@ -1466,7 +1466,7 @@
     </div>
 
     <div class="modal-backdrop" id="receivable-payment-modal" hidden>
-      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="receivable-payment-title">
+      <section class="modal finance-modal" role="dialog" aria-modal="true" aria-labelledby="receivable-payment-title">
         <div class="modal-heading"><div><span class="modal-kicker">CONTA A RECEBER</span><h2 id="receivable-payment-title">Registrar pagamento</h2><p id="receivable-payment-copy"></p></div><button class="modal-close" type="button" data-close-receivable-payment aria-label="Fechar">×</button></div>
         <form id="receivable-payment-form">
           <input name="receivableId" type="hidden" />

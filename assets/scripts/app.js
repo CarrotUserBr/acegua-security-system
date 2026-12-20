@@ -4140,12 +4140,14 @@ function renderFinancialWorkflow() {
       ? `<button class="row-action-text" type="button" data-pay-receivable="${escapeHtml(entry.id)}">Registrar pagamento</button>`
       : '<span class="module-muted">—</span>';
     const status = Number(entry.balanceDue) === 0 ? "Quitada" : Number(entry.amountPaid) > 0 ? "Parcial" : "Em aberto";
+    const dueBadge = entry.dueDate && Number(entry.balanceDue) > 0
+      ? financeDueBadge(entry.dueDate, todayDateValue()) : null;
     return `<tr>
-      <td data-label="Vencimento">${escapeHtml(entry.dueDate ? formatDate(entry.dueDate) : "—")}</td>
+      <td data-label="Vencimento"><strong class="finance-due-date">${escapeHtml(entry.dueDate ? formatDate(entry.dueDate) : "—")}</strong>${dueBadge ? `<span class="finance-hero-due-badge is-${dueBadge.tone}">${escapeHtml(dueBadge.label)}</span>` : ""}</td>
       <td data-label="Ordem"><strong>${escapeHtml(entry.serviceOrderReference)}</strong></td>
-      <td data-label="Empresa">${escapeHtml(companyLabel(entry.company))}</td>
-      <td data-label="Valor total">${escapeHtml(formatCurrency(entry.totalAmount))}</td>
-      <td data-label="Saldo">${escapeHtml(formatCurrency(entry.balanceDue))}</td>
+      <td data-label="Empresa"><span class="finance-company-badge">${escapeHtml(companyLabel(entry.company))}</span></td>
+      <td data-label="Valor total" class="finance-amount">${escapeHtml(formatCurrency(entry.totalAmount))}</td>
+      <td data-label="Saldo" class="finance-amount is-income">${escapeHtml(formatCurrency(entry.balanceDue))}</td>
       <td data-label="Status / ações"><span class="finance-review-status${entry.balanceDue > 0 ? " is-pending" : " is-approved"}">${status}</span><div class="module-row-actions">${paymentAction}</div></td>
     </tr>`;
   }).join("");
@@ -6848,12 +6850,15 @@ function renderDemoPayables() {
     const balance = (Math.round(Number(account.amount) * 100) - paid) / 100;
     const status = window.AceguaAccountsPayableRules.status(account, (paid / 100).toFixed(2), todayDateValue());
     const supplier = clients.find((client) => client.id === account.supplierId);
-    return `<tr><td data-label="Vencimento">${escapeHtml(formatDate(account.dueDate))}</td>
+    const dueBadge = balance > 0 && !account.cancelled
+      ? financeDueBadge(account.dueDate, todayDateValue()) : null;
+    const statusTone = { pending: "is-pending", partial: "is-pending", paid: "is-approved", overdue: "is-rejected", cancelled: "" }[status] || "";
+    return `<tr><td data-label="Vencimento"><strong class="finance-due-date">${escapeHtml(formatDate(account.dueDate))}</strong>${dueBadge ? `<span class="finance-hero-due-badge is-${dueBadge.tone}">${escapeHtml(dueBadge.label)}</span>` : ""}</td>
       <td data-label="Descrição"><strong>${escapeHtml(account.description)}</strong><small>${escapeHtml(account.category)}${supplier ? ` · ${escapeHtml(supplier.name)}` : ""}${account.recurrenceId ? ` · Recorrência #${account.recurrenceIndex + 1}` : ""}</small></td>
-      <td data-label="Empresa">${escapeHtml(companyLabel(account.company))}</td>
-      <td data-label="Valor">${escapeHtml(formatCurrency(Number(account.amount), account.currency))}</td>
-      <td data-label="Saldo">${escapeHtml(formatCurrency(balance, account.currency))}${account.cancelled ? " (cancelado)" : ""}</td>
-      <td data-label="Situação">${labels[status]}</td><td data-label="Ações">
+      <td data-label="Empresa"><span class="finance-company-badge">${escapeHtml(companyLabel(account.company))}</span></td>
+      <td data-label="Valor" class="finance-amount">${escapeHtml(formatCurrency(Number(account.amount), account.currency))}</td>
+      <td data-label="Saldo" class="finance-amount is-expense">${escapeHtml(formatCurrency(balance, account.currency))}${account.cancelled ? " (cancelado)" : ""}</td>
+      <td data-label="Situação"><span class="finance-review-status ${statusTone}">${labels[status]}</span></td><td data-label="Ações">
       ${balance > 0 && !account.cancelled && hasPermission("finance.create") ? `<button type="button" class="row-action-text" data-demo-payable-pay="${escapeHtml(account.id)}">Pagar</button>` : ""}
       ${!account.cancelled && (!isDemoEnvironment() || !demoPayablePayments.some((payment) => payment.payableId === account.id)) && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-demo-payable-edit="${escapeHtml(account.id)}">Editar</button>` : ""}
       ${balance > 0 && !account.cancelled && hasPermission("finance.edit") ? `<button type="button" class="row-action-text" data-demo-payable-cancel-account="${escapeHtml(account.id)}">Cancelar saldo</button>` : ""}
@@ -7757,14 +7762,23 @@ function openPayablesForCompany(company) {
 }
 
 function financeDueBadge(dueDate, today) {
+  const due = String(dueDate || "").slice(0, 10);
+  const reference = String(today || "").slice(0, 10);
   const days = Math.round(
-    (new Date(`${dueDate}T12:00:00Z`) - new Date(`${today}T12:00:00Z`)) / 86400000,
+    (new Date(`${due}T12:00:00Z`) - new Date(`${reference}T12:00:00Z`)) / 86400000,
   );
-  if (days < 0) return { label: days === -1 ? "vencida ontem" : `vencida há ${-days} dias`, tone: "overdue" };
-  if (days === 0) return { label: "hoje", tone: "urgent" };
-  if (days === 1) return { label: "amanhã", tone: "urgent" };
-  if (days <= 7) return { label: `em ${days} dias`, tone: "soon" };
-  return { label: formatDate(dueDate), tone: "later" };
+  const dateLabel = due ? formatDate(due) : "sem data";
+  if (!Number.isFinite(days)) return { label: dateLabel, tone: "later" };
+  if (days < 0) {
+    return {
+      label: `${days === -1 ? "vencida ontem" : `vencida há ${-days} dias`} · ${dateLabel}`,
+      tone: "overdue",
+    };
+  }
+  if (days === 0) return { label: `hoje · ${dateLabel}`, tone: "urgent" };
+  if (days === 1) return { label: `amanhã · ${dateLabel}`, tone: "urgent" };
+  if (days <= 7) return { label: `em ${days} dias · ${dateLabel}`, tone: "soon" };
+  return { label: dateLabel, tone: "later" };
 }
 
 function renderFinanceOverviewHero() {
