@@ -2597,9 +2597,9 @@ button.home-block-link { border: 0; background: transparent; font: inherit; font
 .home-day-items { display: grid; }
 .home-appointment { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 0; border-top: 1px solid #f0ecec; }
 .home-appointment:first-child { border-top: 0; }
-.home-appointment-main { min-width: 0; display: grid; gap: 3px; }
-.home-appointment-main strong { color: #23272e; font-size: 13.5px; overflow-wrap: anywhere; }
-.home-appointment-main span { color: #858b94; font-size: 11.5px; overflow-wrap: anywhere; }
+.home-appointment-main { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
+.home-appointment-main strong { color: #23272e; font-size: 13.5px; line-height: 1.35; overflow-wrap: break-word; }
+.home-appointment-main span { color: #858b94; font-size: 11.5px; line-height: 1.4; overflow-wrap: break-word; }
 .home-appointment-side { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; }
 .home-appointment-time { color: #131b26; font-family: "Manrope","Segoe UI",sans-serif; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .home-appointment-value { color: #1d7a43; font-family: "Manrope","Segoe UI",sans-serif; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -2611,7 +2611,7 @@ button.home-money-card { cursor: pointer; transition: transform .15s ease, box-s
 button.home-money-card:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(19,27,38,.09); }
 button.home-money-card:focus-visible, .home-priority:focus-visible, .home-registry-item:focus-visible { outline: 2px solid #c40001; outline-offset: 2px; }
 .home-money-card > span { display: block; color: #646a73; font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
-.home-money-card > strong { display: block; margin-top: 7px; color: #131b26; font-family: "Manrope","Segoe UI",sans-serif; font-size: 24px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.home-money-card > strong { display: block; margin-top: 7px; color: #131b26; font-family: "Manrope","Segoe UI",sans-serif; font-size: 24px; font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .home-money-card.is-payable > strong { color: #c40001; }
 .home-money-card.is-receivable > strong { color: #1d7a43; }
 .home-money-card > small { display: block; margin-top: 5px; color: #858b94; font-size: 11px; line-height: 1.45; }
