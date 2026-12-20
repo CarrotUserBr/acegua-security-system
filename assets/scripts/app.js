@@ -412,10 +412,11 @@ const elements = {
 };
 
 let activeFilter = "todas";
+let currentPage = null;
 let agendaTodayOnly = false;
 let activeCatalogFilter = "todos";
 let activeCatalogStatus = "ativos";
-let activeCatalogCompany = COMPANY_ACEGUA_SECURITY;
+let activeCatalogCompany = "all";
 let agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let agendaSelectedDate = daysFromToday(0);
 let weatherForecast = null;
@@ -632,6 +633,15 @@ function defaultCompany() {
     : accessibleCompanies()[0] || COMPANY_ACEGUA_SECURITY;
 }
 
+function resolveCatalogCompany(selectedCompany, allowedCompanies, fallbackCompany) {
+  if (allowedCompanies.length > 1
+    && (selectedCompany === "all" || allowedCompanies.includes(selectedCompany))) {
+    return selectedCompany;
+  }
+  if (allowedCompanies.length === 1) return allowedCompanies[0];
+  return allowedCompanies.includes(fallbackCompany) ? fallbackCompany : "all";
+}
+
 function syncCompanySelectors() {
   const allowedCompanies = isDemoEnvironment() && demoViewCompany
     ? [demoViewCompany]
@@ -648,8 +658,7 @@ function syncCompanySelectors() {
   elements.catalogCompanyFilter.innerHTML = (allowedCompanies.length > 1 ? '<option value="all">Todas as empresas</option>' : "") + allowedCompanies.map((company) =>
     `<option value="${escapeHtml(company)}">${escapeHtml(companyLabels[company])}</option>`
   ).join("");
-  activeCatalogCompany = allowedCompanies.includes(activeCatalogCompany) || (activeCatalogCompany === "all" && allowedCompanies.length > 1)
-    ? activeCatalogCompany : defaultCompany();
+  activeCatalogCompany = resolveCatalogCompany(activeCatalogCompany, allowedCompanies, defaultCompany());
   elements.catalogCompanyFilter.value = activeCatalogCompany;
 
   const selectedFilter = elements.financeCompanyFilter.value;
@@ -1536,6 +1545,14 @@ function formatCurrency(value, currency = "BRL") {
   }).format(value);
 }
 
+function formatPercent(value, fractionDigits = 1) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  return `${Number(value).toLocaleString("pt-BR", {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  })}%`;
+}
+
 function normalizeCompany(company) {
   return isCompany(company)
     ? company
@@ -1642,7 +1659,7 @@ function renderFinancePieCharts(container, charts, emptyMessage) {
       return `<li><span class="finance-chart-swatch" style="--finance-chart-color:${colorForSegment(segment, index)}"></span>
         <span class="finance-chart-label" title="${escapeHtml(segment.label)}">${escapeHtml(segment.label)}</span>
         <strong>${escapeHtml(formatCurrency(segment.valueCents / 100, chart.currency))}</strong>
-        <small>${percentage.toFixed(1)}%</small></li>`;
+        <small>${formatPercent(percentage)}</small></li>`;
     }).join("");
     const totalLabel = chart.totalLabel || "Total";
     const formattedTotal = formatCurrency(chart.totalCents / 100, chart.currency);
@@ -3645,11 +3662,8 @@ function canAccessPage(page) {
   return Boolean(permissions[page] && hasPermission(permissions[page]));
 }
 
-function navigateToInitialRoute() {
-  if (routeClientProfileHash()) return;
-
-  const knownPages = ["inicio", "ordens", "agenda", "orcamentos", "clientes", "catalogo", "estoque", "equipe", "financeiro"];
-  const requestedPage = window.location.hash.slice(1);
+function navRouteForHash(hash) {
+  const requestedPage = String(hash || "").replace(/^#/, "");
   const routes = {
     "ordens/andamento": { page: "ordens", filter: "andamento" },
     "ordens/agendada": { page: "ordens", filter: "agendada" },
@@ -3658,13 +3672,23 @@ function navigateToInitialRoute() {
     "orcamentos/pendentes": { page: "orcamentos", filter: "orcamento_pendente" },
     "agenda/hoje": { page: "agenda", todayOnly: true },
   };
-  const route = routes[requestedPage] || { page: requestedPage };
+  if (routes[requestedPage]) return routes[requestedPage];
+  const knownPages = ["inicio", "ordens", "agenda", "orcamentos", "clientes", "catalogo", "estoque", "equipe", "financeiro"];
+  return knownPages.includes(requestedPage) ? { page: requestedPage } : null;
+}
+
+function navigateToInitialRoute() {
+  if (routeClientProfileHash()) return;
+
+  const knownPages = ["inicio", "ordens", "agenda", "orcamentos", "clientes", "catalogo", "estoque", "equipe", "financeiro"];
+  const requestedPage = window.location.hash.slice(1);
+  const route = navRouteForHash(window.location.hash) || { page: requestedPage };
   const page = knownPages.includes(route.page) && canAccessPage(route.page)
     ? route.page
     : getDefaultPage();
   const link = document.querySelector(`.nav-link[data-page="${page}"]`);
 
-  if (route.page !== page || (!routes[requestedPage] && requestedPage !== page)) replaceLocationHash(page);
+  if (route.page !== page || (!navRouteForHash(window.location.hash) && requestedPage !== page)) replaceLocationHash(page);
   if (!navigateToPage(page, link, null, route.page === page ? route : {})) {
     const defaultPage = getDefaultPage();
     replaceLocationHash(defaultPage);
@@ -3829,14 +3853,15 @@ function handleClientProfileHashChange() {
     restoreClientProfileReturnState();
     return;
   }
-  if (!activeClientProfileId) return;
-  const requestedPage = window.location.hash.slice(1);
-  const knownPages = ["inicio", "ordens", "agenda", "orcamentos", "clientes", "catalogo", "equipe", "financeiro"];
-  const page = knownPages.includes(requestedPage) ? requestedPage : "clientes";
-  const link = document.querySelector(`.nav-link[data-page="${page}"]`);
-  if (!navigateToPage(page, link)) {
-    replaceLocationHash("clientes");
-    navigateToPage("clientes", document.querySelector('.nav-link[data-page="clientes"]'));
+  const route = navRouteForHash(window.location.hash);
+  if (!route) return;
+  const alreadyThere = route.page === currentPage
+    && (!route.filter || route.filter === activeFilter)
+    && (!route.todayOnly || agendaTodayOnly);
+  if (alreadyThere) return;
+  const link = document.querySelector(`.nav-link[data-page="${route.page}"]`);
+  if (!navigateToPage(route.page, link, null, route)) {
+    if (currentPage) replaceLocationHash(currentPage);
   }
 }
 
@@ -9306,7 +9331,7 @@ function clearSessionUserState() {
   activeFilter = "todas";
   activeCatalogFilter = "todos";
   activeCatalogStatus = "ativos";
-  activeCatalogCompany = defaultCompany();
+  activeCatalogCompany = accessibleCompanies().length > 1 ? "all" : defaultCompany();
   activeTeamTab = "users";
   activeFinanceTab = "overview";
   agendaMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -11863,8 +11888,10 @@ function navigateToPage(page, activeLink, clientId = null, options = {}) {
     loadPurchaseList();
   }
 
+  currentPage = page;
+  const resolvedActiveLink = document.querySelector(`.nav-link[data-page="${page}"]`) || activeLink;
   document.querySelectorAll(".nav-link[data-page]").forEach((link) => {
-    const isActive = link === activeLink;
+    const isActive = link === resolvedActiveLink;
     link.classList.toggle("is-active", isActive);
     if (isActive) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");

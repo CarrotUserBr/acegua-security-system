@@ -4,7 +4,7 @@ O sistema pode continuar usando dados locais ou conectar-se a um projeto Supabas
 
 ## Versão do aplicativo
 
-A versão exibida na barra lateral é definida em [`index.html`](./index.html). Para cada nova versão, atualize esse número: mudanças incompatíveis incrementam o primeiro número, novas funcionalidades compatíveis o segundo e correções o terceiro. A versão do cache em [`service-worker.js`](./service-worker.js) é independente e deve ser atualizada quando os arquivos estáticos mudarem, para distribuir a interface atualizada.
+A versão exibida na barra lateral é definida em [`index.html`](./index.html). Regra de versionamento (definida em 19/12/2026): atualização grande ou funcionalidade nova sobe a **segunda** casa (ex.: 1.14.0 → 1.15.0); correção pequena/fix sobe só a **terceira** casa (ex.: 1.14.0 → 1.14.1). Mudança incompatível sobe a primeira casa. Ao subir a versão, atualize também os assets versionados (`?v=...`) em `index.html` e a lista/cache em [`service-worker.js`](./service-worker.js), para distribuir a interface atualizada sem misturar HTML novo com script antigo.
 
 Nos novos cadastros, selecione explicitamente a empresa. Edições mantêm a empresa salva; operações vinculadas, como conversão de orçamento em OS, preservam a empresa do registro de origem.
 
