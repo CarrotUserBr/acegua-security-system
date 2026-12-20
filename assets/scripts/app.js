@@ -58,6 +58,7 @@ let clientImportData = null;
 let clientImportBusy = false;
 let financeDueNotificationFingerprint = "";
 let financeDueStorageErrorAnnounced = false;
+let financeOverviewCompany = "";
 
 function normalizeClient(client) {
   const company = client.company || (Array.isArray(client.companies) && client.companies.length === 1
@@ -7666,8 +7667,225 @@ async function toggleFinanceDueNotifications() {
   announce("Notificações financeiras ativadas enquanto o sistema estiver aberto.");
 }
 
+// --- Resumo visual do Financeiro (hero) -------------------------------------
+// Funções puras (testáveis em Node): agrupam entradas por semana
+// (segunda a domingo) e decidem o alerta de margem apertada.
+
+function financeWeekStart(dateValue) {
+  const date = new Date(`${dateValue}T12:00:00Z`);
+  const weekday = date.getUTCDay(); // 0 = domingo
+  const offset = weekday === 0 ? 6 : weekday - 1; // volta até a segunda
+  date.setUTCDate(date.getUTCDate() - offset);
+  return date.toISOString().slice(0, 10);
+}
+
+function financeAddDays(dateValue, days) {
+  const date = new Date(`${dateValue}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+// entries: [{ date: "AAAA-MM-DD", amountCents }] já convertidas para BRL.
+// Retorna as últimas `weeks` semanas (incluindo a atual), da mais antiga
+// para a mais recente: [{ start, end, amountCents, isCurrent }].
+function weeklyIncomeBuckets(entries, today, weeks = 4) {
+  const currentStart = financeWeekStart(today);
+  const buckets = [];
+  for (let index = weeks - 1; index >= 0; index -= 1) {
+    const start = financeAddDays(currentStart, -7 * index);
+    buckets.push({ start, end: financeAddDays(start, 6), amountCents: 0, isCurrent: index === 0 });
+  }
+  (entries || []).forEach((entry) => {
+    if (!entry || !entry.date || !Number.isFinite(entry.amountCents)) return;
+    const bucket = buckets.find((item) => entry.date >= item.start && entry.date <= item.end);
+    if (bucket) bucket.amountCents += entry.amountCents;
+  });
+  return buckets;
+}
+
+// Margem apertada: saldo menos total a pagar em aberto <= R$ 300,00,
+// havendo conta a pagar. Sem conta em aberto não há alerta.
+function financeMarginAlert(balanceCents, payableCents) {
+  const differenceCents = balanceCents - payableCents;
+  return {
+    show: payableCents > 0 && differenceCents <= 30000,
+    differenceCents,
+  };
+}
+
+function companyWalletBalanceCentsBRL(company) {
+  const exchangeRate = currentExchangeRate(company);
+  let totalCents = 0;
+  let unavailable = false;
+  financialWallets.filter((wallet) => wallet.company === company).forEach((wallet) => {
+    const balance = walletBalance(wallet);
+    if (wallet.currency === "UYU" && balance !== 0 && !exchangeRate) {
+      unavailable = true;
+      return;
+    }
+    const converted = wallet.currency === "UYU" && balance === 0
+      ? 0
+      : amountInBRL(balance, wallet.currency, exchangeRate);
+    if (converted === null) unavailable = true;
+    else totalCents += Math.round(converted * 100);
+  });
+  return { totalCents, unavailable };
+}
+
+function openPayablesForCompany(company) {
+  const paidByPayable = payablePaidCentsById();
+  const today = todayDateValue();
+  return demoAccountsPayable.flatMap((account) => {
+    if (account.company !== company) return [];
+    const paidCents = paidByPayable.get(account.id) || 0;
+    const status = window.AceguaAccountsPayableRules.status(
+      account, (paidCents / 100).toFixed(2), today,
+    );
+    if (!["pending", "partial", "overdue"].includes(status)) return [];
+    const balanceCents = Math.max(0, Math.round(Number(account.amount) * 100) - paidCents);
+    if (!balanceCents) return [];
+    return [{
+      id: account.id,
+      description: account.description || "Conta a pagar",
+      dueDate: account.dueDate,
+      currency: account.currency || "BRL",
+      balanceCents,
+      status,
+    }];
+  }).sort((left, right) => left.dueDate.localeCompare(right.dueDate)
+    || left.description.localeCompare(right.description));
+}
+
+function financeDueBadge(dueDate, today) {
+  const days = Math.round(
+    (new Date(`${dueDate}T12:00:00Z`) - new Date(`${today}T12:00:00Z`)) / 86400000,
+  );
+  if (days < 0) return { label: days === -1 ? "vencida ontem" : `vencida há ${-days} dias`, tone: "overdue" };
+  if (days === 0) return { label: "hoje", tone: "urgent" };
+  if (days === 1) return { label: "amanhã", tone: "urgent" };
+  if (days <= 7) return { label: `em ${days} dias`, tone: "soon" };
+  return { label: formatDate(dueDate), tone: "later" };
+}
+
+function renderFinanceOverviewHero() {
+  const hero = document.querySelector("#finance-hero");
+  if (!hero) return;
+  const companies = accessibleFinancialCompanies();
+  hero.hidden = !hasPermission("finance.view") || companies.length === 0;
+  if (hero.hidden) return;
+  if (!companies.includes(financeOverviewCompany)) {
+    financeOverviewCompany = companies.includes(COMPANY_CENOURA_TECH)
+      ? COMPANY_CENOURA_TECH : companies[0];
+  }
+  const company = financeOverviewCompany;
+  const select = document.querySelector("#finance-overview-company");
+  select.innerHTML = companies.map((entry) =>
+    `<option value="${escapeHtml(entry)}">${escapeHtml(companyLabel(entry))}</option>`).join("");
+  select.value = company;
+  select.disabled = companies.length < 2;
+
+  const today = todayDateValue();
+  const balance = companyWalletBalanceCentsBRL(company);
+  const payables = openPayablesForCompany(company);
+  const exchangeRate = currentExchangeRate(company);
+  let payableCents = 0;
+  let payableUnavailable = false;
+  payables.forEach((account) => {
+    const converted = amountInBRL(account.balanceCents / 100, account.currency, exchangeRate);
+    if (converted === null) payableUnavailable = true;
+    else payableCents += Math.round(converted * 100);
+  });
+  const receivables = accountsReceivable.filter((entry) =>
+    entry.company === company && Number(entry.balanceDue) > 0);
+  const receivableCents = receivables.reduce(
+    (total, entry) => total + Math.round(Number(entry.balanceDue) * 100), 0,
+  );
+
+  // Entradas: movimentações de receita recebida da empresa, convertidas
+  // para BRL pelo snapshot de cotação de cada lançamento.
+  let incomeUnavailable = 0;
+  const incomeEntries = financialTransactions.flatMap((transaction) => {
+    if (transaction.kind !== "receita" || transaction.payableReversalOf) return [];
+    if (financeTransactionCompany(transaction) !== company) return [];
+    const rate = transaction.fxSnapshotRate ? { rate: transaction.fxSnapshotRate } : null;
+    const value = amountInBRL(transaction.amount, transaction.currency || "BRL", rate);
+    if (value === null) {
+      incomeUnavailable += 1;
+      return [];
+    }
+    return [{ date: transaction.date, amountCents: Math.round(value * 100) }];
+  });
+  const buckets = weeklyIncomeBuckets(incomeEntries, today, 4);
+  const currentWeek = buckets[buckets.length - 1];
+  const previousWeek = buckets[buckets.length - 2];
+
+  const setText = (selector, text) => { document.querySelector(selector).textContent = text; };
+  setText("#finance-hero-balance", balance.unavailable
+    ? "Indisponível" : formatCurrency(balance.totalCents / 100));
+  setText("#finance-hero-balance-note", balance.unavailable
+    ? "Configure a cotação para converter UYU"
+    : `Total das carteiras · ${companyLabel(company)}`);
+  setText("#finance-hero-week-income", formatCurrency(currentWeek.amountCents / 100));
+  const weekRange = `${formatDate(currentWeek.start)} a ${formatDate(currentWeek.end)}`;
+  let weekNote = weekRange;
+  if (previousWeek && previousWeek.amountCents > 0) {
+    const change = Math.round(
+      ((currentWeek.amountCents - previousWeek.amountCents) / previousWeek.amountCents) * 100,
+    );
+    weekNote = `${weekRange} · ${change >= 0 ? "▲" : "▼"} ${Math.abs(change)}% vs. semana anterior`;
+  }
+  setText("#finance-hero-week-note", weekNote);
+  setText("#finance-hero-payable", formatCurrency(payableCents / 100));
+  setText("#finance-hero-payable-note", payables.length === 0
+    ? "Nenhuma conta em aberto"
+    : `${payables.length} ${payables.length === 1 ? "conta em aberto" : "contas em aberto"}${payableUnavailable ? " · parte em UYU sem cotação" : ""}`);
+  setText("#finance-hero-receivable", formatCurrency(receivableCents / 100));
+  setText("#finance-hero-receivable-note", receivables.length === 0
+    ? "Nenhum saldo pendente"
+    : `${receivables.length} ${receivables.length === 1 ? "saldo pendente" : "saldos pendentes"}`);
+
+  const maxCents = Math.max(...buckets.map((bucket) => bucket.amountCents), 1);
+  const chart = document.querySelector("#finance-week-chart");
+  chart.innerHTML = buckets.map((bucket) => {
+    const height = Math.max(3, Math.round((bucket.amountCents / maxCents) * 100));
+    const label = bucket.isCurrent ? "Semana atual" : formatDate(bucket.start);
+    return `<div class="finance-week-bar${bucket.isCurrent ? " is-current" : ""}">
+      <strong>${escapeHtml(formatCurrency(bucket.amountCents / 100))}</strong>
+      <div class="finance-week-bar-track"><span style="height:${height}%"></span></div>
+      <small>${escapeHtml(label)}</small>
+    </div>`;
+  }).join("");
+  chart.setAttribute("aria-label",
+    `Entradas por semana: ${buckets.map((bucket) =>
+      `${formatDate(bucket.start)} a ${formatDate(bucket.end)}: ${formatCurrency(bucket.amountCents / 100)}`).join("; ")}`);
+  setText("#finance-week-chart-note", incomeUnavailable
+    ? `${incomeUnavailable} ${incomeUnavailable === 1 ? "entrada em UYU ficou" : "entradas em UYU ficaram"} fora do gráfico por falta de cotação histórica.`
+    : "Receitas recebidas registradas nas movimentações, convertidas para BRL.");
+
+  const dueList = document.querySelector("#finance-hero-due-list");
+  dueList.innerHTML = payables.slice(0, 5).map((account) => {
+    const badge = financeDueBadge(account.dueDate, today);
+    return `<li class="finance-hero-due-item">
+      <div><strong>${escapeHtml(account.description)}</strong>
+      <span class="finance-hero-due-badge is-${badge.tone}">${escapeHtml(badge.label)}</span></div>
+      <strong class="finance-hero-due-amount">${escapeHtml(formatCurrency(account.balanceCents / 100, account.currency))}</strong>
+    </li>`;
+  }).join("");
+  document.querySelector("#finance-hero-due-empty").hidden = payables.length > 0;
+
+  const alert = document.querySelector("#finance-margin-alert");
+  const margin = financeMarginAlert(balance.totalCents, payableCents);
+  alert.hidden = balance.unavailable || payableUnavailable || !margin.show;
+  if (!alert.hidden) {
+    alert.textContent = margin.differenceCents >= 0
+      ? `⚠️ Margem apertada: o saldo está apenas ${formatCurrency(margin.differenceCents / 100)} acima do total a pagar (${formatCurrency(payableCents / 100)}).`
+      : `⚠️ Margem negativa: o saldo está ${formatCurrency(Math.abs(margin.differenceCents) / 100)} abaixo do total a pagar (${formatCurrency(payableCents / 100)}).`;
+  }
+}
+
 function renderFinance() {
   updateFinanceTabs();
+  renderFinanceOverviewHero();
   renderFinanceWallets();
   renderWalletHistory();
   renderDemoPayables();
@@ -9504,7 +9722,7 @@ function printQuote(order) {
     <article class="quote-document">
       <header class="quote-document-header">
         <div class="quote-document-brand">
-          <img src="assets/images/logosVariants/Logo%20padr%C3%A3o.png" alt="Acegua Security" />
+          <img src="assets/images/acegua-logo-light.svg" alt="Acegua Security" />
           <strong>ACEGUA SECURITY</strong>
         </div>
         <div class="quote-document-reference">
@@ -12312,6 +12530,10 @@ elements.financeWalletModal.addEventListener("click", (event) => {
 elements.financeMonth.addEventListener("change", renderFinance);
 elements.financeKindFilter.addEventListener("change", renderFinance);
 elements.financeCompanyFilter.addEventListener("change", renderFinance);
+document.querySelector("#finance-overview-company").addEventListener("change", (event) => {
+  financeOverviewCompany = event.target.value;
+  renderFinance();
+});
 elements.financeOrderSelect.addEventListener("change", updateFinanceCompanyFromOrder);
 
 document.querySelectorAll("[data-close-modal]").forEach((button) => {
