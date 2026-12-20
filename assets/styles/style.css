@@ -1854,3 +1854,345 @@ html[data-theme="dark"] .finance-margin-alert { border-color: #6b551f; backgroun
   .finance-week-bar strong { font-size: 10px; }
   .finance-week-bar-track { height: 110px; }
 }
+
+/* ============================================================
+   Repaginada completa do módulo Financeiro (identidade Aceguá)
+   Hierarquia, espaçamento e consistência em todas as abas:
+   Visão geral, Movimentações, Contas, Carteiras e Análises,
+   além dos formulários e modais financeiros.
+   ============================================================ */
+.finance-page { --fin-ink: #131b26; --fin-red: #c40001; --fin-red-dark: #730101; --fin-line: #ece7e7; --fin-muted: #6b7280; --fin-soft: #faf7f7; }
+.finance-page .page-heading { margin-bottom: 18px; }
+.finance-page .page-heading h1 { color: var(--fin-ink); font-size: 30px; font-weight: 800; }
+.finance-page .date-line { color: var(--fin-red); }
+.finance-page .heading-copy { font-size: 12.5px; }
+.finance-page .button { min-height: 42px; padding: 0 16px; border-radius: 10px; font-size: 12.5px; }
+.finance-page .button-primary { background: linear-gradient(135deg, #d90404, var(--fin-red)); box-shadow: 0 6px 16px rgba(196,0,1,.22); }
+.finance-page .button-primary:hover { background: linear-gradient(135deg, var(--fin-red), var(--fin-red-dark)); }
+.finance-page .button-secondary { border-color: #e3dede; border-radius: 10px; color: #3c434d; }
+.finance-page .button-secondary:hover { border-color: #d8b9ba; color: var(--fin-red-dark); }
+
+/* Abas */
+.finance-page .finance-tabs { gap: 6px; margin-bottom: 18px; padding: 6px; border-radius: 14px; }
+.finance-page .finance-tab { min-height: 44px; border-radius: 10px; font-size: 13px; font-weight: 700; }
+.finance-page .finance-tab:hover { background: #fbeeee; color: var(--fin-red-dark); }
+.finance-page .finance-tab.is-selected { background: linear-gradient(135deg, #d90404, var(--fin-red)); box-shadow: 0 6px 16px rgba(196,0,1,.25); color: #fff; }
+.finance-page .finance-tab:focus-visible { outline: 2px solid var(--fin-red); outline-offset: 2px; }
+
+/* Painéis e títulos de seção */
+.finance-page .panel,
+.finance-page .directory-panel { border: 1px solid var(--fin-line); border-radius: 16px; background: #fff; box-shadow: 0 7px 22px rgba(19,27,38,.05); }
+.finance-page .finance-workflow-panel { margin-bottom: 18px; padding-bottom: 18px; }
+.finance-page .panel-heading { padding: 20px 20px 14px; }
+.finance-page .panel-heading h2 { color: var(--fin-ink); font-size: 17px; font-weight: 800; letter-spacing: -.02em; }
+.finance-page .panel-heading p { margin-top: 4px; color: var(--fin-muted); font-size: 11.5px; line-height: 1.5; }
+.finance-page .finance-workflow-panel > h3,
+.finance-page .finance-payment-history h3,
+.finance-page #demo-recurrences-section > h3 { margin: 22px 20px 10px; color: var(--fin-ink); font-family: "Manrope","Segoe UI",sans-serif; font-size: 14.5px; font-weight: 800; }
+.finance-page .finance-workflow-panel > .form-hint,
+.finance-page #demo-recurrences-section > .form-hint { margin: 0 20px 12px; }
+.finance-page .module-muted { color: var(--fin-muted); font-size: 11.5px; }
+.finance-page .form-hint { font-size: 11px; }
+.finance-page .empty-state { min-height: 150px; padding: 24px; }
+.finance-page .empty-state strong { color: var(--fin-ink); font-size: 13.5px; }
+.finance-page .empty-state p { font-size: 11.5px; }
+.finance-page .table-footer { min-height: 42px; padding: 0 20px; font-size: 10.5px; }
+
+/* Filtros e formulários dentro do módulo */
+.finance-page .finance-filter-grid,
+.finance-page .finance-filters { margin: 0 20px 16px; padding: 14px; border: 1px solid var(--fin-line); border-radius: 12px; background: var(--fin-soft); }
+.finance-page .finance-panel-heading .finance-filters { margin: 0; }
+.finance-page .finance-filters { flex-wrap: wrap; }
+.finance-page .form-field { gap: 6px; color: #3c434d; font-size: 11px; font-weight: 700; }
+.finance-page .form-field input,
+.finance-page .form-field select,
+.finance-page .form-field textarea,
+.finance-page .finance-filters input,
+.finance-page .finance-filters select,
+.finance-page .finance-exchange-form input,
+.finance-page .finance-exchange-form select { min-height: 42px; padding: 0 12px; border: 1px solid #e1dcdc; border-radius: 10px; background: #fff; color: var(--fin-ink); font-size: 12.5px; }
+.finance-page .form-field textarea { min-height: 84px; padding-top: 10px; }
+.finance-page .form-field input:focus,
+.finance-page .form-field select:focus,
+.finance-page .form-field textarea:focus,
+.finance-page .finance-filters input:focus,
+.finance-page .finance-filters select:focus { border-color: var(--fin-red); box-shadow: 0 0 0 3px rgba(196,0,1,.12); outline: 0; }
+.finance-page form[id^="demo-payable"],
+.finance-page form[id^="demo-recurrence"] { margin: 0 20px 18px; padding: 16px; border: 1px solid var(--fin-line); border-radius: 14px; background: var(--fin-soft); }
+.finance-page form[id^="demo-payable"] > h3,
+.finance-page form[id^="demo-recurrence"] > h4 { margin: 0 0 14px; color: var(--fin-ink); font-family: "Manrope","Segoe UI",sans-serif; font-size: 15px; font-weight: 800; }
+.finance-page .form-actions { gap: 10px; margin-top: 18px; padding-top: 16px; }
+.finance-page .finance-exchange-form { margin: 0 20px; }
+.finance-page .finance-exchange-form button { min-height: 42px; }
+
+/* Tabelas */
+.finance-page .finance-table-wrap { margin: 0 20px; border: 1px solid var(--fin-line); border-radius: 12px; overflow-x: auto; }
+.finance-page .finance-workflow-panel .finance-table-wrap,
+.finance-page .directory-panel .finance-table-wrap { margin-bottom: 4px; }
+.finance-page .finance-table { min-width: 860px; border-collapse: separate; border-spacing: 0; }
+.finance-page .finance-table th { padding: 12px 14px; background: var(--fin-soft); color: #7a828e; font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; text-align: left; }
+.finance-page .finance-table td { padding: 14px; border-top: 1px solid #f3eeee; color: #2b313a; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.finance-page .finance-table tbody tr { transition: background .15s ease; }
+.finance-page .finance-table tbody tr:hover { background: #fffafa; }
+.finance-page .finance-table td > small,
+.finance-page .finance-order-cell small { margin-top: 4px; color: #8a919c; font-size: 10.5px; }
+.finance-page .finance-description { color: var(--fin-ink); font-size: 13px; font-weight: 700; }
+.finance-page .finance-category { font-size: 10.5px; }
+.finance-page .finance-amount { font-family: "Manrope","Segoe UI",sans-serif; font-size: 13.5px; font-weight: 800; white-space: nowrap; }
+.finance-page .finance-amount small { font-family: "DM Sans","Segoe UI",sans-serif; font-weight: 500; }
+.finance-page .finance-due-date { display: block; margin-bottom: 5px; color: var(--fin-ink); font-size: 12.5px; }
+.finance-page .row-action-text { min-height: 34px; padding: 6px 11px; border: 1px solid #ecd9da; border-radius: 9px; background: #fff; color: var(--fin-red-dark); font-size: 11px; font-weight: 700; cursor: pointer; }
+.finance-page .row-action-text:hover { background: #fbeeee; }
+.finance-page .row-action-text:focus-visible { outline: 2px solid var(--fin-red); outline-offset: 2px; }
+.finance-page .module-row-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+
+/* Selos e badges consistentes */
+.finance-page .finance-kind,
+.finance-page .finance-review-status,
+.finance-page .finance-transfer-status,
+.finance-page .finance-wallet-status { padding: 5px 10px; border-radius: 20px; font-size: 10.5px; font-weight: 800; }
+.finance-page .finance-company-badge { padding: 5px 10px; border-radius: 20px; font-size: 10.5px; }
+.finance-page .finance-hero-due-badge { display: inline-flex; padding: 4px 9px; font-size: 10px; }
+
+/* Visão geral: harmonização dos blocos abaixo do hero */
+.finance-page .finance-company-summary { padding: 18px; border-radius: 16px; }
+.finance-page .finance-company-summary-heading h2 { color: var(--fin-ink); font-size: 15px; font-weight: 800; }
+.finance-page .finance-company-summary-heading p { font-size: 10.5px; }
+.finance-page .finance-company-balance { font-size: 27px; font-weight: 800; letter-spacing: -.03em; }
+.finance-page .finance-company-result { font-size: 11px; }
+.finance-page .finance-company-result strong { font-size: 14px; }
+.finance-page .finance-company-totals > span { font-size: 10.5px; }
+.finance-page .finance-company-totals strong { font-size: 12.5px; }
+.finance-page .finance-company-symbol { width: 40px; height: 40px; border-radius: 11px; font-size: 11px; }
+.finance-page .finance-due-alert-panel,
+.finance-page .finance-receivables-highlight,
+.finance-page .finance-payables-highlight { margin-bottom: 18px; padding-bottom: 18px; }
+.finance-page .finance-due-alert-groups { margin: 0 20px; gap: 12px; }
+.finance-page .finance-due-alert-group { padding: 14px; border-radius: 14px; background: var(--fin-soft); }
+.finance-page .finance-due-alert-group-heading h3 { color: var(--fin-ink); font-size: 12.5px; font-weight: 800; }
+.finance-page .finance-due-alert-item { padding: 11px; border-radius: 11px; background: #fff; }
+.finance-page .finance-due-alert-description strong { font-size: 12px; }
+.finance-page .finance-due-alert-description small,
+.finance-page .finance-due-alert-amount span { font-size: 10.5px; }
+.finance-page .finance-due-alert-amount strong { font-family: "Manrope","Segoe UI",sans-serif; font-size: 13px; }
+.finance-page .finance-due-notification-status { margin: 0 20px 12px; font-size: 11px; }
+.finance-page .finance-wallet-consolidated { margin: 0 20px 14px; gap: 10px; }
+.finance-page .finance-wallet-consolidated span { padding: 11px 14px; border-radius: 12px; background: var(--fin-soft); color: #3c434d; font-size: 11.5px; }
+.finance-page .payables-overview-grid { margin: 0 20px; gap: 12px; }
+.finance-page .payable-overview-card { padding: 16px; border-radius: 14px; background: var(--fin-soft); }
+.finance-page .payable-overview-heading h3 { color: var(--fin-ink); font-size: 12.5px; font-weight: 800; }
+.finance-page .payable-overview-total { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+.finance-page .payable-overview-overdue { font-size: 11px; }
+.finance-page .finance-note { margin: 0 0 18px; padding: 14px 16px; border-radius: 12px; font-size: 11.5px; }
+
+/* Gráficos por categoria */
+.finance-page .finance-charts-section { margin: 0 20px 18px; }
+.finance-page .finance-hero + .finance-company-summaries { margin-top: 0; }
+.finance-page .finance-charts-heading { margin-bottom: 12px; }
+.finance-page .finance-charts-heading h2,
+.finance-page .finance-charts-heading h3 { color: var(--fin-ink); font-size: 15px; font-weight: 800; }
+.finance-page .finance-charts-heading p { font-size: 11px; }
+.finance-page .finance-pie-grid { gap: 12px; }
+.finance-page .finance-pie-card { padding: 16px; border-radius: 16px; }
+.finance-page .finance-pie-card-heading h4 { font-size: 12.5px; font-weight: 800; }
+.finance-page .finance-pie-card-heading > span { padding: 5px 10px; font-size: 10px; }
+.finance-page .finance-pie-card-subtitle { font-size: 10.5px; }
+.finance-page .finance-pie-center strong { font-size: 12px; }
+.finance-page .finance-pie-center small { font-size: 8.5px; }
+.finance-page .finance-chart-label { font-size: 11px; }
+.finance-page .finance-pie-legend strong { font-size: 11px; font-variant-numeric: tabular-nums; }
+.finance-page .finance-pie-legend small { font-size: 10px; }
+.finance-page .finance-charts-empty { padding: 22px; border-radius: 14px; font-size: 11.5px; }
+
+/* Carteiras, câmbio e transferências */
+.finance-page .finance-wallet-grid { margin: 0 20px; gap: 14px; }
+.finance-page .finance-wallet-card { padding: 18px; border-radius: 16px; box-shadow: 0 7px 22px rgba(19,27,38,.05); transition: transform .18s ease, box-shadow .18s ease; }
+.finance-page .finance-wallet-card:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(19,27,38,.09); }
+.finance-page .finance-wallet-icon { width: 42px; height: 42px; font-size: 13px; }
+.finance-page .finance-wallet-card-heading h3 { color: var(--fin-ink); font-size: 14px; font-weight: 800; }
+.finance-page .finance-wallet-card-heading div > span,
+.finance-page .finance-wallet-meta,
+.finance-page .finance-wallet-description { font-size: 10.5px; }
+.finance-page .finance-wallet-balance { margin-top: 16px; color: var(--fin-ink); font-size: 27px; font-weight: 800; letter-spacing: -.03em; }
+.finance-page .finance-wallet-meta { margin-top: 9px; padding-bottom: 12px; }
+.finance-page .finance-current-rate { font-size: 13px; font-weight: 800; }
+.finance-page .finance-rate-history { margin: 16px 20px 0; }
+.finance-page .finance-rate-row { padding: 12px 0; }
+.finance-page .finance-rate-row span,
+.finance-page .finance-rate-row small { font-size: 11px; }
+.finance-page .finance-rate-row strong { font-size: 12px; font-variant-numeric: tabular-nums; }
+.finance-page .finance-payment-history { margin: 22px 20px 0; padding-top: 18px; }
+.finance-page .finance-payment-history .finance-table-wrap { margin: 0; }
+.finance-page .finance-payment-history .finance-filters { margin: 0 0 14px; }
+
+/* Contas: projeção, recorrências e históricos */
+.finance-page .payable-balance-projection { margin: 0 20px 18px; padding: 16px; border-radius: 14px; background: var(--fin-soft); }
+.finance-page .payable-balance-projection h3 { color: var(--fin-ink); font-size: 15px; font-weight: 800; }
+.finance-page .payable-balance-projection > div:first-child > p { font-size: 11px; }
+.finance-page .payable-balance-projection-card { padding: 14px; border-radius: 12px; }
+.finance-page .payable-balance-projection-card h4 { font-size: 12.5px; font-weight: 800; }
+.finance-page .payable-balance-projection-card dl > div { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.finance-page .payable-balance-projection-card .payable-projection-remaining { font-size: 12.5px; }
+.finance-page #demo-recurrences-section { margin: 22px 20px 0; }
+.finance-page #demo-recurrences-section > h3 { margin-left: 0; margin-right: 0; }
+.finance-page #demo-recurrences-section > .form-hint { margin-left: 0; margin-right: 0; }
+.finance-page #demo-recurrences-list { display: grid; gap: 10px; }
+.finance-page #demo-recurrences-list > article,
+.finance-page .finance-history-entry { padding: 14px 16px; border: 1px solid var(--fin-line); border-radius: 12px; background: var(--fin-soft); color: #2b313a; font-size: 12px; line-height: 1.6; }
+.finance-page #demo-recurrences-list > article small,
+.finance-page .finance-history-entry small { display: block; margin-top: 5px; color: #8a919c; font-size: 10.5px; }
+.finance-page #demo-recurrences-list .module-row-actions,
+.finance-page .finance-history-entry .row-action-text { margin-top: 10px; }
+.finance-page #demo-payable-history { margin: 0 20px; }
+.finance-page #demo-payable-history:empty { margin: 0; }
+
+/* Análises: conciliação, fechamento, margem, relatórios, fluxo */
+.finance-page .finance-reconciliation-summary { margin: 0 20px 16px; }
+.finance-page .finance-reconciliation-summary:empty { margin: 0; }
+.finance-page #reconciliation-history,
+.finance-page #period-closures-history { display: grid; gap: 10px; margin: 0 20px; }
+.finance-page #financial-report-totals,
+.finance-page #financial-report-categories,
+.finance-page #financial-report-wallet-movements,
+.finance-page #financial-report-wallets,
+.finance-page #financial-report-fees,
+.finance-page #financial-report-forecasts,
+.finance-page #financial-report-transfers,
+.finance-page #financial-report-comparison,
+.finance-page #cash-flow-totals { margin: 0 20px 8px; }
+.finance-page #financial-report-totals .finance-table-wrap,
+.finance-page #financial-report-categories .finance-table-wrap,
+.finance-page #financial-report-wallet-movements .finance-table-wrap,
+.finance-page #financial-report-wallets .finance-table-wrap,
+.finance-page #financial-report-fees .finance-table-wrap,
+.finance-page #financial-report-forecasts .finance-table-wrap,
+.finance-page #financial-report-transfers .finance-table-wrap,
+.finance-page #financial-report-comparison .finance-table-wrap,
+.finance-page #cash-flow-totals .finance-table-wrap { margin: 0; }
+.finance-page #order-margin-notice,
+.finance-page #financial-report-notice,
+.finance-page #cash-flow-notice,
+.finance-page #reconciliation-status-note { margin: 0 20px 12px; }
+.finance-page .finance-workflow-panel > .form-actions { margin: 18px 20px 0; }
+.finance-page .finance-workflow-panel > .form-field { margin: 0 20px 14px; }
+.finance-page .financial-transfer-preview { padding: 14px 16px; border-radius: 12px; font-size: 11.5px; }
+.finance-page .financial-transfer-preview strong { font-size: 21px; }
+.finance-page .financial-transfer-fx-fields { border-radius: 12px; }
+.finance-page .financial-transfer-detail-grid > div { padding: 13px; border-radius: 12px; }
+.finance-page .financial-transfer-detail-grid dt { font-size: 10px; }
+.finance-page .financial-transfer-detail-grid dd { font-size: 12.5px; }
+.finance-page .financial-review-summary { padding: 14px 16px; border-radius: 12px; font-size: 11.5px; }
+.finance-page .financial-closure-notice { font-size: 11px; }
+
+/* Modais financeiros */
+.finance-modal { width: min(100%, 560px); padding: 26px; border-radius: 18px; }
+.finance-modal .modal-kicker { color: var(--fin-red, #c40001); font-size: 9.5px; letter-spacing: .14em; }
+.finance-modal .modal-heading h2 { color: #131b26; font-size: 21px; font-weight: 800; }
+.finance-modal .modal-heading p { font-size: 11.5px; line-height: 1.5; }
+.finance-modal .modal-close { width: 34px; height: 34px; border-radius: 10px; }
+.finance-modal .form-field { gap: 6px; color: #3c434d; font-size: 11px; font-weight: 700; }
+.finance-modal .form-field input,
+.finance-modal .form-field select,
+.finance-modal .form-field textarea { min-height: 43px; padding: 0 12px; border: 1px solid #e1dcdc; border-radius: 10px; background: #fff; color: #131b26; font-size: 12.5px; }
+.finance-modal .form-field textarea { min-height: 84px; padding-top: 10px; }
+.finance-modal .form-field input:focus,
+.finance-modal .form-field select:focus,
+.finance-modal .form-field textarea:focus { border-color: #c40001; box-shadow: 0 0 0 3px rgba(196,0,1,.12); outline: 0; }
+.finance-modal .button { min-height: 43px; padding: 0 17px; border-radius: 10px; font-size: 12.5px; }
+.finance-modal .button-primary { background: linear-gradient(135deg, #d90404, #c40001); box-shadow: 0 6px 16px rgba(196,0,1,.22); }
+.finance-modal .button-secondary { border-color: #e3dede; color: #3c434d; }
+.finance-modal .form-hint { font-size: 11px; }
+
+/* Tema escuro */
+html[data-theme="dark"] .finance-page { --fin-ink: #edf0f3; --fin-line: #343e49; --fin-muted: #a6adb6; --fin-soft: #171e26; }
+html[data-theme="dark"] .finance-page .panel,
+html[data-theme="dark"] .finance-page .directory-panel { border-color: #343e49; background: #1c242d; }
+html[data-theme="dark"] .finance-page .panel-heading h2,
+html[data-theme="dark"] .finance-page .finance-workflow-panel > h3,
+html[data-theme="dark"] .finance-page .finance-payment-history h3,
+html[data-theme="dark"] .finance-page .finance-charts-heading h2,
+html[data-theme="dark"] .finance-page .finance-charts-heading h3,
+html[data-theme="dark"] .finance-page .finance-wallet-card-heading h3,
+html[data-theme="dark"] .finance-page .finance-wallet-balance,
+html[data-theme="dark"] .finance-page .finance-company-summary-heading h2,
+html[data-theme="dark"] .finance-page .payable-balance-projection h3,
+html[data-theme="dark"] .finance-page .empty-state strong { color: #edf0f3; }
+html[data-theme="dark"] .finance-page .panel-heading p,
+html[data-theme="dark"] .finance-page .module-muted,
+html[data-theme="dark"] .finance-page .finance-charts-heading p { color: #a6adb6; }
+html[data-theme="dark"] .finance-page .finance-filter-grid,
+html[data-theme="dark"] .finance-page .finance-filters,
+html[data-theme="dark"] .finance-page form[id^="demo-payable"],
+html[data-theme="dark"] .finance-page form[id^="demo-recurrence"],
+html[data-theme="dark"] .finance-page .payable-balance-projection,
+html[data-theme="dark"] .finance-page .finance-due-alert-group,
+html[data-theme="dark"] .finance-page .payable-overview-card { border-color: #343e49; background: #171e26; }
+html[data-theme="dark"] .finance-page .form-field { color: #c4cbd3; }
+html[data-theme="dark"] .finance-page .form-field input,
+html[data-theme="dark"] .finance-page .form-field select,
+html[data-theme="dark"] .finance-page .form-field textarea,
+html[data-theme="dark"] .finance-page .finance-filters input,
+html[data-theme="dark"] .finance-page .finance-filters select,
+html[data-theme="dark"] .finance-page .finance-exchange-form input,
+html[data-theme="dark"] .finance-page .finance-exchange-form select { border-color: #414b56; background: #151c23; color: #edf0f3; }
+html[data-theme="dark"] .finance-page .finance-table-wrap { border-color: #343e49; }
+html[data-theme="dark"] .finance-page .finance-table th { background: #171e26; color: #a6adb6; }
+html[data-theme="dark"] .finance-page .finance-table td { border-top-color: #2b333d; color: #d4d9de; }
+html[data-theme="dark"] .finance-page .finance-table tbody tr:hover { background: #202832; }
+html[data-theme="dark"] .finance-page .finance-description,
+html[data-theme="dark"] .finance-page .finance-due-date { color: #edf0f3; }
+html[data-theme="dark"] .finance-page .row-action-text { border-color: #674346; background: #1c242d; color: #ff858a; }
+html[data-theme="dark"] .finance-page .row-action-text:hover { background: #282126; }
+html[data-theme="dark"] .finance-page .button-secondary { border-color: #414b56; background: #1c242d; color: #d4d9de; }
+html[data-theme="dark"] .finance-page .finance-wallet-consolidated span { border-color: #414b56; background: #171e26; color: #d4d9de; }
+html[data-theme="dark"] .finance-page .finance-due-alert-item,
+html[data-theme="dark"] .finance-page .payable-balance-projection-card { border-color: #343e49; background: #1c242d; }
+html[data-theme="dark"] .finance-page #demo-recurrences-list > article,
+html[data-theme="dark"] .finance-page .finance-history-entry { border-color: #343e49; background: #171e26; color: #d4d9de; }
+html[data-theme="dark"] .finance-modal .modal-heading h2 { color: #edf0f3; }
+html[data-theme="dark"] .finance-modal .form-field { color: #c4cbd3; }
+html[data-theme="dark"] .finance-modal .form-field input,
+html[data-theme="dark"] .finance-modal .form-field select,
+html[data-theme="dark"] .finance-modal .form-field textarea { border-color: #414b56; background: #151c23; color: #edf0f3; }
+html[data-theme="dark"] .finance-modal .button-secondary { border-color: #414b56; background: #1c242d; color: #d4d9de; }
+
+/* Mobile / PWA */
+@media (max-width: 820px) {
+  .finance-page .finance-tabs { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .finance-page .finance-tab { min-height: 42px; font-size: 12px; }
+  .finance-page .panel-heading { padding: 16px 16px 12px; }
+  .finance-page .finance-filter-grid,
+  .finance-page .finance-filters,
+  .finance-page .finance-table-wrap,
+  .finance-page .finance-wallet-grid,
+  .finance-page .finance-wallet-consolidated,
+  .finance-page .finance-charts-section,
+  .finance-page .finance-due-alert-groups,
+  .finance-page .payables-overview-grid,
+  .finance-page .payable-balance-projection,
+  .finance-page .finance-reconciliation-summary,
+  .finance-page #demo-recurrences-section,
+  .finance-page #reconciliation-history,
+  .finance-page #period-closures-history { margin-left: 14px; margin-right: 14px; }
+  .finance-page .finance-workflow-panel > h3,
+  .finance-page .finance-payment-history h3 { margin-left: 14px; margin-right: 14px; }
+  .finance-page .finance-payment-history { margin-left: 14px; margin-right: 14px; }
+  .finance-page form[id^="demo-payable"],
+  .finance-page form[id^="demo-recurrence"] { margin-left: 14px; margin-right: 14px; padding: 14px; }
+  .finance-page .finance-exchange-form { margin: 0 14px; }
+  .finance-page .finance-rate-history { margin-left: 14px; margin-right: 14px; }
+}
+@media (max-width: 580px) {
+  .finance-page .page-heading h1 { font-size: 25px; }
+  .finance-page .finance-table-wrap { border: 0; border-radius: 0; overflow: visible; }
+  .finance-page .finance-table td { font-size: 12px; }
+  .finance-page .finance-table td::before { font-size: 9px; }
+  .finance-page .finance-amount { font-size: 13px; }
+  .finance-page .form-field input,
+  .finance-page .form-field select,
+  .finance-page .finance-filters input,
+  .finance-page .finance-filters select { min-height: 44px; font-size: 13px; }
+  .finance-modal { padding: 20px 16px; border-radius: 16px; }
+  .finance-modal .form-field input,
+  .finance-modal .form-field select { min-height: 45px; font-size: 13px; }
+}

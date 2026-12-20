@@ -21,10 +21,10 @@ function extractFunction(name) {
 
 const context = { console };
 vm.createContext(context);
-["financeWeekStart", "financeAddDays", "weeklyIncomeBuckets", "financeMarginAlert"]
+["formatDate", "financeWeekStart", "financeAddDays", "weeklyIncomeBuckets", "financeMarginAlert", "financeDueBadge"]
   .forEach((name) => vm.runInContext(extractFunction(name), context));
 
-const { financeWeekStart, weeklyIncomeBuckets, financeMarginAlert } = context;
+const { financeWeekStart, weeklyIncomeBuckets, financeMarginAlert, financeDueBadge } = context;
 
 // Semana começa na segunda: sábado 19/12/2026 pertence à semana de 14/12.
 assert.equal(financeWeekStart("2026-12-19"), "2026-12-14");
@@ -72,5 +72,15 @@ assert.equal(financeMarginAlert(200001, 170000).show, false); // R$ 300,01 de fo
 assert.deepEqual({ ...financeMarginAlert(100000, 150000) }, { show: true, differenceCents: -50000 });
 // Sem conta a pagar em aberto não alerta, mesmo com saldo baixo.
 assert.equal(financeMarginAlert(1000, 0).show, false);
+
+// Selo de vencimento: palavra relativa sempre presente, data como complemento.
+assert.deepEqual({ ...financeDueBadge("2026-12-20", "2026-12-19") }, { label: "amanhã · 20 de dez", tone: "urgent" });
+assert.deepEqual({ ...financeDueBadge("2026-12-19", "2026-12-19") }, { label: "hoje · 19 de dez", tone: "urgent" });
+assert.deepEqual({ ...financeDueBadge("2026-12-18", "2026-12-19") }, { label: "vencida ontem · 18 de dez", tone: "overdue" });
+assert.deepEqual({ ...financeDueBadge("2026-12-15", "2026-12-19") }, { label: "vencida há 4 dias · 15 de dez", tone: "overdue" });
+assert.deepEqual({ ...financeDueBadge("2026-12-24", "2026-12-19") }, { label: "em 5 dias · 24 de dez", tone: "soon" });
+assert.deepEqual({ ...financeDueBadge("2027-01-10", "2026-12-19") }, { label: "10 de jan", tone: "later" });
+// Data com horário (formato de banco) não quebra o cálculo.
+assert.equal(financeDueBadge("2026-12-20T00:00:00.000Z", "2026-12-19").label, "amanhã · 20 de dez");
 
 console.log("finance-overview-hero: ok");
