@@ -49,7 +49,7 @@ assert.equal(summary.cashResult, 161666, "resultado do caixa");
 assert.equal(summary.closingBalance, 265963, "saldo inicial + caixa");
 assert.equal(summary.generatedPayables, 173613, "contas geradas em dezembro a pagar");
 assert.equal(summary.realResult, -11947, "resultado real do mês");
-assert.equal(summary.resultWithoutTools, 132102, "sem investimento em ferramenta");
+assert.equal(summary.resultWithoutTools, undefined, "linha sem ferramenta removida do relatório");
 assert.equal(summary.balanceToday, 265963, "saldo hoje nas carteiras");
 assert.equal(summary.committed, 173613, "comprometido em até 30 dias (fevereiro fica fora)");
 assert.equal(summary.freeBalance, 92350, "livre de verdade");

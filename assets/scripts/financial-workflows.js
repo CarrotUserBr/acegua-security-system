@@ -222,12 +222,6 @@
     };
   }
 
-  function isToolCategory(category) {
-    const normalized = String(category || "")
-      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
-    return normalized.includes("ferramenta");
-  }
-
   // Resumo do relatório financeiro em três visões, por empresa/moeda:
   // caixa do período (com saldo inicial), competência (contas geradas no
   // período ainda a pagar) e saldo de hoje com o comprometido de curto prazo.
@@ -267,7 +261,7 @@
       if (!groups.has(key)) {
         groups.set(key, {
           company, currency, openingBalance: 0, income: 0, expense: 0,
-          toolExpense: 0, generatedPayables: 0, toolGeneratedPayables: 0,
+          generatedPayables: 0,
           balanceToday: 0, committed: 0,
         });
       }
@@ -298,12 +292,10 @@
         const amount = cents(entry.amount);
         if (entry.payableReversalOf) {
           group.expense -= amount;
-          if (isToolCategory(entry.category)) group.toolExpense -= amount;
         } else if (entry.kind === "receita") {
           group.income += amount;
         } else {
           group.expense += amount;
-          if (isToolCategory(entry.category)) group.toolExpense += amount;
         }
       });
 
@@ -315,7 +307,6 @@
         const group = groupFor(entry.company, entry.currency);
         if (inPeriod(entry.issueDate)) {
           group.generatedPayables += balance;
-          if (isToolCategory(entry.category)) group.toolGeneratedPayables += balance;
         }
         if (validDate(entry.dueDate) && entry.dueDate <= committedUntil) {
           group.committed += balance;
@@ -333,7 +324,6 @@
           cashResult,
           closingBalance: group.openingBalance + cashResult,
           realResult,
-          resultWithoutTools: realResult + group.toolExpense + group.toolGeneratedPayables,
           freeBalance: group.balanceToday - group.committed,
           committedUntil,
         };
@@ -350,6 +340,5 @@
     reconcile,
     summarize,
     reportSummary,
-    isToolCategory,
   });
 })(globalThis);

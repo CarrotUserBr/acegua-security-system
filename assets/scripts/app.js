@@ -5661,7 +5661,6 @@ function financialReportSummaryLines(summary) {
         ["Saiu do caixa", signed(-summary.expense), "is-negative"],
         ["Contas geradas no período, ainda a pagar", signed(-summary.generatedPayables), "is-negative"],
         ["Resultado real do período", signed(summary.realResult), summary.realResult < 0 ? "is-negative" : "is-positive"],
-        ["Sem investimento em ferramenta", signed(summary.resultWithoutTools), summary.resultWithoutTools < 0 ? "is-negative" : "is-positive"],
       ],
       totalIndex: 3,
     },
@@ -5718,6 +5717,14 @@ function downloadBlob(blob, filename) {
   URL.revokeObjectURL(url);
 }
 
+function financialReportImageCardHeight(rowCount) {
+  const firstRowY = 95;
+  const rowHeight = 62;
+  const valueOffset = 34;
+  const bottomPadding = 36;
+  return firstRowY + (Math.max(1, rowCount) - 1) * rowHeight + valueOffset + bottomPadding;
+}
+
 function exportFinancialReportImage() {
   const { summaries, period } = financialReportExportData();
   if (!summaries.length) {
@@ -5725,9 +5732,12 @@ function exportFinancialReportImage() {
     return;
   }
   const width = 1080;
-  const cardHeight = 330;
-  const groupHeight = 90 + cardHeight + 40;
-  const height = 190 + summaries.length * groupHeight + 70;
+  const groups = summaries.map((summary) => {
+    const cards = financialReportSummaryLines(summary);
+    const cardHeight = Math.max(...cards.map((card) => financialReportImageCardHeight(card.rows.length)));
+    return { summary, cards, cardHeight };
+  });
+  const height = 190 + groups.reduce((total, group) => total + 40 + group.cardHeight + 50, 0) + 70;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -5743,12 +5753,11 @@ function exportFinancialReportImage() {
   ctx.font = "400 30px 'DM Sans', sans-serif";
   ctx.fillText(period, 60, 135);
   let y = 190;
-  summaries.forEach((summary) => {
+  groups.forEach(({ summary, cards, cardHeight }) => {
     ctx.fillStyle = "#ffffff";
     ctx.font = "700 34px Manrope, sans-serif";
     ctx.fillText(`${companyLabel(summary.company)} · ${summary.currency}`, 60, y + 10);
     y += 40;
-    const cards = financialReportSummaryLines(summary);
     const cardWidth = (width - 120 - 24) / 3;
     cards.forEach((card, cardIndex) => {
       const x = 60 + cardIndex * (cardWidth + 12);
@@ -6250,7 +6259,7 @@ function exportFinancialReport() {
       entry.income / 100, entry.expense / 100, entry.cashResult / 100, entry.closingBalance / 100, "", ""]);
     csvRows.push(["resumo", companyLabel(entry.company), "Competência do período", entry.currency, "",
       entry.income / 100, (entry.expense + entry.generatedPayables) / 100, entry.realResult / 100,
-      entry.resultWithoutTools / 100, "sem ferramenta", ""]);
+      "", "", ""]);
     csvRows.push(["resumo", companyLabel(entry.company), "Saldo hoje", entry.currency, "",
       "", entry.committed / 100, entry.freeBalance / 100, entry.balanceToday / 100, "livre de verdade", ""]);
   });
