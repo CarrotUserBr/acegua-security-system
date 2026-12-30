@@ -465,11 +465,14 @@
           }
         }
         if (operation !== "edição de conta a pagar" && operation !== "cancelamento de conta a pagar"
-          && operation !== "edição de ocorrências futuras") {
+          && operation !== "edição de ocorrências futuras"
+          && operation !== "pagamento de conta a pagar"
+          && operation !== "estorno de pagamento de conta a pagar") {
           unchanged(snapshot.accountsPayable, previousAccounts, "Conta com pagamentos ou histórico");
         }
         if (!["criação de recorrência", "geração de recorrência", "situação de recorrência",
-          "edição de ocorrências futuras"].includes(operation)) {
+          "edição de ocorrências futuras", "pagamento de conta a pagar",
+          "estorno de pagamento de conta a pagar"].includes(operation)) {
           unchanged(snapshot.payableRecurrences, previousRecurrences, "Recorrência");
           if (snapshot.payableRecurrences.some((entry) => !previousRecurrences.has(entry.id))
             || snapshot.accountsPayable.some((entry) => entry.recurrenceId && !previousAccounts.has(entry.id))) {
@@ -1754,7 +1757,7 @@
             id: generateId("payable"), company: recurrence.company, description: recurrence.description,
             category: recurrence.category, supplierId: recurrence.supplierId, currency: recurrence.currency,
             amount: recurrence.amount, issueDate: date, dueDate: date, documentNumber: recurrence.documentNumber,
-            notes: recurrence.notes, cancelled: false, recurrenceId: recurrence.id, recurrenceIndex: next,
+            notes: recurrence.notes, status: "pending", cancelled: false, recurrenceId: recurrence.id, recurrenceIndex: next,
             recurrenceDate: date, createdByName: String(input.createdByName).trim(), createdAt: new Date().toISOString(),
           });
           next += 1;
@@ -1846,6 +1849,34 @@
       });
     }
 
+    // Baixa a conta paga e gera a próxima ocorrência da recorrência ao quitar.
+    function settlePayableInSnapshot(snapshot, account, paidCents, actorName) {
+      const totalCents = Math.round(Number(account.amount) * 100);
+      account.status = account.cancelled ? "cancelled"
+        : paidCents >= totalCents ? "paid" : paidCents > 0 ? "partial" : "pending";
+      account.updatedAt = new Date().toISOString();
+      if (account.status !== "paid" || !account.recurrenceId) return;
+      const recurrence = snapshot.payableRecurrences.find((entry) => entry.id === account.recurrenceId
+        && entry.company === account.company && entry.status === "active");
+      if (!recurrence || recurrence.nextIndex >= 12000
+        || account.recurrenceIndex !== recurrence.nextIndex - 1
+        || snapshot.accountsPayable.some((entry) => entry.recurrenceId === recurrence.id
+          && entry.recurrenceIndex === recurrence.nextIndex)) return;
+      const date = global.AceguaAccountsPayableRules.occurrenceDate(
+        recurrence.startDate, recurrence.frequency, recurrence.nextIndex);
+      if (recurrence.endDate && date > recurrence.endDate) return;
+      snapshot.accountsPayable.push({
+        id: generateId("payable"), company: recurrence.company, description: recurrence.description,
+        category: recurrence.category, supplierId: recurrence.supplierId, currency: recurrence.currency,
+        amount: recurrence.amount, issueDate: date, dueDate: date,
+        documentNumber: recurrence.documentNumber, notes: recurrence.notes,
+        status: "pending", cancelled: false, recurrenceId: recurrence.id,
+        recurrenceIndex: recurrence.nextIndex, recurrenceDate: date,
+        createdByName: actorName, createdAt: new Date().toISOString(),
+      });
+      recurrence.nextIndex += 1;
+    }
+
     async function recordPayablePayment(input, options = {}) {
       const rules = global.AceguaAccountsPayableRules;
       if (!rules) throw new Error("As regras de contas a pagar não foram carregadas.");
@@ -1858,7 +1889,7 @@
         input.company, input.payableId, input.walletId, input.principal, input.interest,
         input.discount, input.fee, input.paymentDate, input.paymentMethod, input.notes, input.conversionReason,
       ]);
-      return writeSnapshot("pagamento de conta a pagar", ["payablePayments", "financialTransactions"], (snapshot) => {
+      return writeSnapshot("pagamento de conta a pagar", ["payablePayments", "financialTransactions", "accountsPayable", "payableRecurrences"], (snapshot) => {
         const existing = snapshot.payablePayments.find((entry) => entry.requestId === input.requestId);
         if (existing) {
           if (existing.requestSignature !== signature) throw new TypeError("Solicitação já utilizada com outros dados.");
@@ -1927,8 +1958,20 @@
         snapshot.payablePayments.push(payment);
         snapshot.financialTransactions.push(posting(quote.walletAmount, false));
         if (Number(quote.fee) > 0) snapshot.financialTransactions.push(posting(quote.fee, true));
+        settlePayableInSnapshot(snapshot, account,
+          paidCents + Math.round(Number(quote.principal) * 100), payment.createdByName);
         return { id: payment.id, existing: false };
       });
+    }
+
+    // Status e updatedAt são derivados do pagamento; não contam como edição.
+    function samePayableSnapshot(left, right) {
+      const strip = (entry) => {
+        if (!entry) return entry;
+        const { status, updatedAt, ...rest } = entry;
+        return rest;
+      };
+      return JSON.stringify(strip(left)) === JSON.stringify(strip(right));
     }
 
     async function updatePendingPayable(expected, changes, options = {}) {
@@ -1942,11 +1985,12 @@
       return writeSnapshot("edição de conta a pagar", ["accountsPayable"], (snapshot) => {
         const index = snapshot.accountsPayable.findIndex((entry) => entry.id === expected.id);
         const account = snapshot.accountsPayable[index];
-        if (!account || JSON.stringify(account) !== JSON.stringify(expected)) {
-          throw new TypeError("A conta foi alterada. Recarregue antes de editar.");
-        }
-        if (account.cancelled || snapshot.payablePayments.some((entry) => entry.payableId === account.id)) {
+        if (account && (account.cancelled
+          || snapshot.payablePayments.some((entry) => entry.payableId === account.id))) {
           throw new TypeError("Somente contas sem pagamentos e não canceladas podem ser editadas.");
+        }
+        if (!account || !samePayableSnapshot(account, expected)) {
+          throw new TypeError("A conta foi alterada. Recarregue antes de editar.");
         }
         const updated = {
           ...account,
@@ -1984,12 +2028,12 @@
           .map((entry) => entry.payableReversalOf));
         const paid = snapshot.payablePayments.filter((entry) => entry.payableId === account.id && !reversed.has(entry.id))
           .reduce((sum, entry) => sum + Math.round(Number(entry.principal) * 100), 0);
-        if (JSON.stringify(account) !== JSON.stringify(input.expectedAccount) || paid !== input.expectedPaidCents) {
+        if (!samePayableSnapshot(account, input.expectedAccount) || paid !== input.expectedPaidCents) {
           throw new TypeError("A conta ou seus pagamentos foram alterados. Recarregue antes de cancelar.");
         }
         if (paid >= Math.round(Number(account.amount) * 100)) throw new TypeError("Não há saldo pendente para cancelar.");
         snapshot.accountsPayable[index] = {
-          ...account, cancelled: true, cancellationReason: reason,
+          ...account, status: "cancelled", cancelled: true, cancellationReason: reason,
           cancelledAmount: ((Math.round(Number(account.amount) * 100) - paid) / 100).toFixed(2),
           cancelledByName: String(input.createdByName).trim(), cancelledAt: new Date().toISOString(),
         };
@@ -2005,7 +2049,7 @@
       if (reason.length < 10 || reason.length > 500 || !String(input.createdByName || "").trim()) {
         throw new TypeError("O estorno exige responsável e justificativa de 10 a 500 caracteres.");
       }
-      return writeSnapshot("estorno de pagamento de conta a pagar", ["financialTransactions"], (snapshot) => {
+      return writeSnapshot("estorno de pagamento de conta a pagar", ["financialTransactions", "accountsPayable", "payableRecurrences"], (snapshot) => {
         const existing = snapshot.financialTransactions.find((entry) => entry.payableReversalRequestId === input.requestId);
         if (existing) {
           if (existing.company !== input.company || existing.payableReversalOf !== input.paymentId
@@ -2035,6 +2079,11 @@
           fxSnapshotRate: payment.fxSnapshotRate, fxSnapshotEffectiveAt: payment.fxSnapshotEffectiveAt,
         };
         snapshot.financialTransactions.push(reversal);
+        const stillPaidCents = snapshot.payablePayments
+          .filter((entry) => entry.payableId === account.id && entry.id !== payment.id
+            && !snapshot.financialTransactions.some((tx) => tx.payableReversalOf === entry.id))
+          .reduce((sum, entry) => sum + Math.round(Number(entry.principal) * 100), 0);
+        settlePayableInSnapshot(snapshot, account, stillPaidCents, reversal.payableReversedByName);
         return { id: reversal.id, existing: false };
       });
     }

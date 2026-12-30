@@ -222,6 +222,124 @@
     };
   }
 
+  function isToolCategory(category) {
+    const normalized = String(category || "")
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+    return normalized.includes("ferramenta");
+  }
+
+  // Resumo do relatório financeiro em três visões, por empresa/moeda:
+  // caixa do período (com saldo inicial), competência (contas geradas no
+  // período ainda a pagar) e saldo de hoje com o comprometido de curto prazo.
+  // Todos os valores retornam em centavos.
+  function reportSummary(input) {
+    const from = input.from || "";
+    const to = input.to || "";
+    const today = input.today;
+    if (!validDate(today) || (from && !validDate(from)) || (to && !validDate(to))
+      || (from && to && from > to)) {
+      throw new TypeError("Período do relatório financeiro inválido.");
+    }
+    const companyAllowed = (company) => (!input.company || input.company === "todas"
+      || company === input.company);
+    const currencyAllowed = (currency) => (!input.currency || input.currency === "todas"
+      || currency === input.currency);
+    const walletAllowed = (walletId) => (!input.walletId || input.walletId === "todas"
+      || walletId === input.walletId);
+    const inPeriod = (date) => validDate(date) && (!from || date >= from) && (!to || date <= to);
+    const transactions = input.transactions || [];
+    const transfers = input.transfers || [];
+    const payables = input.payables || [];
+    const reversedPaymentIds = new Set(transactions
+      .filter((entry) => entry.payableReversalOf).map((entry) => entry.payableReversalOf));
+    const committedUntilDate = new Date(`${today}T00:00:00.000Z`);
+    committedUntilDate.setUTCDate(committedUntilDate.getUTCDate() + 30);
+    const committedUntil = committedUntilDate.toISOString().slice(0, 10);
+    const dayBeforeFrom = from ? (() => {
+      const date = new Date(`${from}T00:00:00.000Z`);
+      date.setUTCDate(date.getUTCDate() - 1);
+      return date.toISOString().slice(0, 10);
+    })() : "";
+
+    const groups = new Map();
+    const groupFor = (company, currency) => {
+      const key = `${company}|${currency}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          company, currency, openingBalance: 0, income: 0, expense: 0,
+          toolExpense: 0, generatedPayables: 0, toolGeneratedPayables: 0,
+          balanceToday: 0, committed: 0,
+        });
+      }
+      return groups.get(key);
+    };
+
+    (input.wallets || []).filter((wallet) => companyAllowed(wallet.company)
+      && currencyAllowed(wallet.currency) && walletAllowed(wallet.id)
+      && wallet.status !== "archived").forEach((wallet) => {
+      const group = groupFor(wallet.company, wallet.currency);
+      const data = { transactions, transfers };
+      if (!from) {
+        group.openingBalance += cents(wallet.openingBalance || 0);
+      } else if (wallet.openingDate >= from && wallet.openingDate <= (to || today)) {
+        // Carteira aberta dentro do período: o saldo de abertura já existia
+        // antes do período e entra como saldo inicial, não como receita.
+        group.openingBalance += cents(wallet.openingBalance || 0);
+      } else if (wallet.openingDate < from) {
+        group.openingBalance += walletBalanceAt(wallet, dayBeforeFrom, data);
+      }
+      group.balanceToday += walletBalanceAt(wallet, today, data);
+    });
+
+    transactions.filter((entry) => companyAllowed(entry.company) && inPeriod(entry.date)
+      && currencyAllowed(entry.currency || "BRL") && walletAllowed(entry.walletId))
+      .forEach((entry) => {
+        const group = groupFor(entry.company, entry.currency || "BRL");
+        const amount = cents(entry.amount);
+        if (entry.payableReversalOf) {
+          group.expense -= amount;
+          if (isToolCategory(entry.category)) group.toolExpense -= amount;
+        } else if (entry.kind === "receita") {
+          group.income += amount;
+        } else {
+          group.expense += amount;
+          if (isToolCategory(entry.category)) group.toolExpense += amount;
+        }
+      });
+
+    payables.filter((entry) => companyAllowed(entry.company) && !entry.cancelled
+      && entry.status !== "cancelled" && currencyAllowed(entry.currency))
+      .forEach((entry) => {
+        const balance = accountPayableBalance(entry, input.payablePayments || [], reversedPaymentIds);
+        if (balance <= 0) return;
+        const group = groupFor(entry.company, entry.currency);
+        if (inPeriod(entry.issueDate)) {
+          group.generatedPayables += balance;
+          if (isToolCategory(entry.category)) group.toolGeneratedPayables += balance;
+        }
+        if (validDate(entry.dueDate) && entry.dueDate <= committedUntil) {
+          group.committed += balance;
+        }
+      });
+
+    return Array.from(groups.values())
+      .sort((left, right) => left.company.localeCompare(right.company)
+        || left.currency.localeCompare(right.currency))
+      .map((group) => {
+        const cashResult = group.income - group.expense;
+        const realResult = cashResult - group.generatedPayables;
+        return {
+          ...group,
+          cashResult,
+          closingBalance: group.openingBalance + cashResult,
+          realResult,
+          resultWithoutTools: realResult + group.toolExpense + group.toolGeneratedPayables,
+          freeBalance: group.balanceToday - group.committed,
+          committedUntil,
+        };
+      });
+  }
+
   global.AceguaFinancialWorkflows = Object.freeze({
     cents,
     validDate,
@@ -231,5 +349,7 @@
     walletBalanceAt,
     reconcile,
     summarize,
+    reportSummary,
+    isToolCategory,
   });
 })(globalThis);

@@ -16,18 +16,18 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="assets/images/pwa/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/images/pwa/apple-touch-icon.png" />
-    <link rel="stylesheet" href="assets/styles/style.css?v=1.18.0" />
-    <script src="assets/scripts/supabase-config.js?v=1.18.0" defer></script>
-    <script src="assets/scripts/accounts-payable-rules.js?v=1.18.0" defer></script>
-    <script src="assets/scripts/financial-workflows.js?v=1.18.0" defer></script>
-    <script src="assets/scripts/client-import.js?v=1.18.0" defer></script>
-    <script src="assets/scripts/legacy-storage.js?v=1.18.0" defer></script>
-    <script src="assets/scripts/stock-rules.js?v=1.18.0" defer></script>
-    <script src="assets/scripts/stock-legacy.js?v=1.18.0" defer></script>
-    <script src="assets/scripts/demo-indexeddb.js?v=1.18.0" defer></script>
-    <script src="assets/scripts/demo-seed.js?v=1.18.0" defer></script>
-    <script src="assets/scripts/order-receipt.js?v=1.18.0" defer></script>
-    <script src="assets/scripts/app.js?v=1.18.0" defer></script>
+    <link rel="stylesheet" href="assets/styles/style.css?v=1.19.0" />
+    <script src="assets/scripts/supabase-config.js?v=1.19.0" defer></script>
+    <script src="assets/scripts/accounts-payable-rules.js?v=1.19.0" defer></script>
+    <script src="assets/scripts/financial-workflows.js?v=1.19.0" defer></script>
+    <script src="assets/scripts/client-import.js?v=1.19.0" defer></script>
+    <script src="assets/scripts/legacy-storage.js?v=1.19.0" defer></script>
+    <script src="assets/scripts/stock-rules.js?v=1.19.0" defer></script>
+    <script src="assets/scripts/stock-legacy.js?v=1.19.0" defer></script>
+    <script src="assets/scripts/demo-indexeddb.js?v=1.19.0" defer></script>
+    <script src="assets/scripts/demo-seed.js?v=1.19.0" defer></script>
+    <script src="assets/scripts/order-receipt.js?v=1.19.0" defer></script>
+    <script src="assets/scripts/app.js?v=1.19.0" defer></script>
   </head>
   <body>
     <section class="initialization-screen" id="initialization-screen" aria-live="polite" aria-busy="true">
@@ -156,7 +156,7 @@
             <button id="exit-demo" type="button" hidden>Sair do DEMO</button>
             <button id="cloud-sign-out" type="button" hidden>Sair da conta</button>
           </div>
-          <div class="sidebar-version" id="sidebar-version">Versão 1.18.0</div>
+          <div class="sidebar-version" id="sidebar-version">Versão 1.19.0</div>
         </div>
       </aside>
 
@@ -750,7 +750,7 @@
             </div>
           </section>
           <section class="panel directory-panel finance-workflow-panel" id="financial-reports-section" data-finance-tab-section="analysis" hidden>
-            <div class="panel-heading"><div><h2>Relatórios financeiros</h2><p>Valores são agrupados por moeda; conversões para BRL usam o snapshot de cada lançamento.</p></div><button class="button button-secondary" type="button" id="export-financial-report">Exportar CSV</button></div>
+            <div class="panel-heading"><div><h2>Relatórios financeiros</h2><p>Valores são agrupados por moeda; conversões para BRL usam o snapshot de cada lançamento.</p></div><div class="financial-report-export-actions"><button class="button button-secondary" type="button" id="export-financial-report">Exportar CSV</button><button class="button button-secondary" type="button" id="export-financial-report-image">Exportar imagem</button><button class="button button-secondary" type="button" id="export-financial-report-pdf">Exportar PDF</button></div></div>
             <div class="form-grid finance-filter-grid">
               <label class="form-field">De<input id="report-from" type="date" /></label>
               <label class="form-field">Até<input id="report-to" type="date" /></label>
@@ -761,6 +761,7 @@
               <label class="form-field">Comparar até<input id="report-compare-to" type="date" /></label>
             </div>
             <p class="form-hint" id="financial-report-notice" aria-live="polite"></p>
+            <div id="financial-report-summary" aria-live="polite"></div>
             <section class="finance-charts-section" aria-labelledby="financial-report-charts-title">
               <div class="finance-charts-heading"><div><h3 id="financial-report-charts-title">Despesas e estornos por categoria</h3><p>Despesas e estornos aparecem em gráficos separados e seguem os filtros selecionados.</p></div></div>
               <div class="finance-pie-grid" id="financial-report-charts"></div>

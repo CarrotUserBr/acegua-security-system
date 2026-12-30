@@ -2701,3 +2701,22 @@ html[data-theme="dark"] .home-next-note { color: #c4cbd3; }
   .home-money-cards, .home-priorities-list { grid-template-columns: 1fr; }
   .home-block-heading span { display: none; }
 }
+
+/* Relatórios financeiros: resumo em três visões (caixa, competência, saldo) */
+.financial-report-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.financial-report-summary-group { margin: 14px 0 18px; }
+.financial-report-summary-group > h3 { margin: 0 0 10px; }
+.financial-report-summary-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(260px,1fr)); gap: 11px; }
+.financial-report-summary-card { min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-top: 3px solid var(--red); border-radius: 6px; background: var(--surface); }
+.financial-report-summary-card h4 { margin: 0 0 10px; color: var(--text); font-size: 12px; }
+.financial-report-summary-card dl { display: grid; gap: 7px; margin: 0; }
+.financial-report-summary-card dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.financial-report-summary-card dt { color: var(--muted); font-size: 11px; }
+.financial-report-summary-card dd { margin: 0; color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.financial-report-summary-card .is-total { padding-top: 7px; border-top: 1px solid var(--line); }
+.financial-report-summary-card .is-total dt { color: var(--text); font-weight: 700; }
+.financial-report-summary-card .is-total dd { font-size: 14px; font-weight: 800; }
+.financial-report-summary-card dd.is-positive { color: #1d7a43; }
+.financial-report-summary-card dd.is-negative { color: #c40001; }
+html[data-theme="dark"] .financial-report-summary-card dd.is-positive { color: #5fd68b; }
+html[data-theme="dark"] .financial-report-summary-card dd.is-negative { color: #ff858a; }

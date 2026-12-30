@@ -1130,6 +1130,7 @@ function payableFromCloud(record) {
     dueDate: record.due_date,
     documentNumber: record.document_number || "",
     notes: record.notes || "",
+    status: record.status || "pending",
     cancelled: record.status === "cancelled",
     cancellationReason: record.cancellation_reason || "",
     cancelledAt: record.cancelled_at || "",
@@ -5638,6 +5639,221 @@ function getFinancialReportData(from, to, company, walletId = "todas", currency 
   });
 }
 
+function financialReportSummaryLines(summary) {
+  const money = (cents) => formatCurrency(cents / 100, summary.currency);
+  const signed = (cents) => `${cents < 0 ? "−" : ""}${money(Math.abs(cents))}`;
+  return [
+    {
+      title: "Caixa do período",
+      rows: [
+        ["Saldo inicial", money(summary.openingBalance), ""],
+        ["Entrou", money(summary.income), "is-positive"],
+        ["Saiu", signed(-summary.expense), "is-negative"],
+        ["Resultado do caixa", signed(summary.cashResult), summary.cashResult < 0 ? "is-negative" : "is-positive"],
+        ["Saldo ao fim do período", signed(summary.closingBalance), ""],
+      ],
+      totalIndex: 3,
+    },
+    {
+      title: "Competência do período",
+      rows: [
+        ["Entrou", money(summary.income), "is-positive"],
+        ["Saiu do caixa", signed(-summary.expense), "is-negative"],
+        ["Contas geradas no período, ainda a pagar", signed(-summary.generatedPayables), "is-negative"],
+        ["Resultado real do período", signed(summary.realResult), summary.realResult < 0 ? "is-negative" : "is-positive"],
+        ["Sem investimento em ferramenta", signed(summary.resultWithoutTools), summary.resultWithoutTools < 0 ? "is-negative" : "is-positive"],
+      ],
+      totalIndex: 3,
+    },
+    {
+      title: "Saldo hoje",
+      rows: [
+        ["Saldo nas carteiras", signed(summary.balanceToday), ""],
+        ["Comprometido (vence em até 30 dias)", signed(-summary.committed), "is-negative"],
+        ["Livre de verdade", signed(summary.freeBalance), summary.freeBalance < 0 ? "is-negative" : "is-positive"],
+      ],
+      totalIndex: 2,
+    },
+  ];
+}
+
+function renderFinancialReportSummary(summaries) {
+  const container = document.querySelector("#financial-report-summary");
+  if (!summaries.length) {
+    container.innerHTML = "";
+    return;
+  }
+  container.innerHTML = summaries.map((summary) => `
+    <section class="financial-report-summary-group" aria-label="Resumo ${escapeHtml(companyLabel(summary.company))}">
+      <h3>Resumo do período · ${escapeHtml(companyLabel(summary.company))} · ${escapeHtml(summary.currency)}</h3>
+      <div class="financial-report-summary-cards">
+        ${financialReportSummaryLines(summary).map((card) => `
+          <article class="financial-report-summary-card">
+            <h4>${escapeHtml(card.title)}</h4>
+            <dl>${card.rows.map(([label, value, tone], index) => `
+              <div class="${index === card.totalIndex ? "is-total" : ""}"><dt>${escapeHtml(label)}</dt><dd class="${tone}">${escapeHtml(value)}</dd></div>`).join("")}
+            </dl>
+          </article>`).join("")}
+      </div>
+    </section>`).join("");
+}
+
+function financialReportExportData() {
+  const section = document.querySelector("#financial-reports-section");
+  const summaries = JSON.parse(section.dataset.summaryRows || "[]");
+  const from = document.querySelector("#report-from").value;
+  const to = document.querySelector("#report-to").value;
+  const period = from || to
+    ? `${from ? formatDate(from) : "início"} a ${to ? formatDate(to) : "hoje"}`
+    : "todo o período";
+  return { summaries, period };
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportFinancialReportImage() {
+  const { summaries, period } = financialReportExportData();
+  if (!summaries.length) {
+    announce("Selecione um período com dados para exportar a imagem do relatório.");
+    return;
+  }
+  const width = 1080;
+  const cardHeight = 330;
+  const groupHeight = 90 + cardHeight + 40;
+  const height = 190 + summaries.length * groupHeight + 70;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#131b26";
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = "#c40001";
+  ctx.fillRect(0, 0, width, 14);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 44px Manrope, sans-serif";
+  ctx.fillText("Relatório financeiro", 60, 85);
+  ctx.fillStyle = "#b4becd";
+  ctx.font = "400 30px 'DM Sans', sans-serif";
+  ctx.fillText(period, 60, 135);
+  let y = 190;
+  summaries.forEach((summary) => {
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 34px Manrope, sans-serif";
+    ctx.fillText(`${companyLabel(summary.company)} · ${summary.currency}`, 60, y + 10);
+    y += 40;
+    const cards = financialReportSummaryLines(summary);
+    const cardWidth = (width - 120 - 24) / 3;
+    cards.forEach((card, cardIndex) => {
+      const x = 60 + cardIndex * (cardWidth + 12);
+      ctx.fillStyle = "#1c2634";
+      ctx.beginPath();
+      ctx.roundRect(x, y, cardWidth, cardHeight, 18);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "700 25px Manrope, sans-serif";
+      ctx.fillText(card.title, x + 24, y + 45, cardWidth - 48);
+      let rowY = y + 95;
+      card.rows.forEach(([label, value, tone], rowIndex) => {
+        const total = rowIndex === card.totalIndex;
+        ctx.fillStyle = "#b4becd";
+        ctx.font = `${total ? "700" : "400"} 21px 'DM Sans', sans-serif`;
+        ctx.fillText(label, x + 24, rowY, cardWidth - 48);
+        ctx.fillStyle = tone === "is-positive" ? "#4ade80" : tone === "is-negative" ? "#f87171" : "#ffffff";
+        ctx.font = `${total ? "800 30px" : "600 26px"} 'DM Sans', sans-serif`;
+        ctx.fillText(value, x + 24, rowY + 34, cardWidth - 48);
+        rowY += 62;
+      });
+    });
+    y += cardHeight + 50;
+  });
+  ctx.fillStyle = "#96a0af";
+  ctx.font = "400 24px 'DM Sans', sans-serif";
+  ctx.fillText(`Gerado em ${formatDate(todayDateValue())} · relatórios do sistema`, 60, height - 35);
+  canvas.toBlob((blob) => {
+    if (blob) downloadBlob(blob, `relatorio-financeiro-${todayDateValue()}.png`);
+  }, "image/png");
+}
+
+function exportFinancialReportPdf() {
+  const { summaries, period } = financialReportExportData();
+  if (!summaries.length) {
+    announce("Selecione um período com dados para exportar o PDF do relatório.");
+    return;
+  }
+  const lines = [
+    { text: "Relatório financeiro", size: 18, bold: true },
+    { text: period, size: 11 },
+    { text: "" },
+  ];
+  summaries.forEach((summary) => {
+    lines.push({ text: `${companyLabel(summary.company)} · ${summary.currency}`, size: 14, bold: true });
+    financialReportSummaryLines(summary).forEach((card) => {
+      lines.push({ text: card.title, size: 12, bold: true });
+      card.rows.forEach(([label, value], index) => {
+        lines.push({ text: `  ${label}: ${value}`, size: 11, bold: index === card.totalIndex });
+      });
+      lines.push({ text: "" });
+    });
+  });
+  lines.push({ text: `Gerado em ${formatDate(todayDateValue())} · relatórios do sistema`, size: 9 });
+  const escapePdf = (value) => String(value)
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, "-")
+    .replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  const latin1 = (value) => Uint8Array.from(String(value), (char) => char.charCodeAt(0) & 0xff);
+  const pageLines = [];
+  let current = [];
+  let cursor = 790;
+  lines.forEach((line) => {
+    const step = (line.size || 11) + 7;
+    if (cursor - step < 50) {
+      pageLines.push(current);
+      current = [];
+      cursor = 790;
+    }
+    current.push({ ...line, y: cursor });
+    cursor -= step;
+  });
+  pageLines.push(current);
+  const objects = [];
+  const addObject = (content) => {
+    objects.push(content);
+    return objects.length;
+  };
+  const fontRegular = addObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  const fontBold = addObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const pageIds = pageLines.map((page) => {
+    const stream = page.map((line) =>
+      `BT /${line.bold ? "F2" : "F1"} ${line.size || 11} Tf 50 ${line.y} Td (${escapePdf(line.text)}) Tj ET`,
+    ).join("\n");
+    const contentId = addObject(`<< /Length ${latin1(stream).length} >>\nstream\n${stream}\nendstream`);
+    return addObject(`<< /Type /Page /Parent PAGES /MediaBox [0 0 595 842] `
+      + `/Resources << /Font << /F1 ${fontRegular} 0 R /F2 ${fontBold} 0 R >> >> /Contents ${contentId} 0 R >>`);
+  });
+  const pagesId = addObject(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`);
+  const catalogId = addObject(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
+  const parts = [latin1("%PDF-1.4\n")];
+  const offsets = [0];
+  let length = parts[0].length;
+  objects.forEach((content, index) => {
+    const body = latin1(`${index + 1} 0 obj\n${String(content).replace("PAGES", `${pagesId} 0 R`)}\nendobj\n`);
+    offsets.push(length);
+    parts.push(body);
+    length += body.length;
+  });
+  const xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+    + offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")
+    + `trailer\n<< /Size ${objects.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${length}\n%%EOF`;
+  parts.push(latin1(xref));
+  downloadBlob(new Blob(parts, { type: "application/pdf" }), `relatorio-financeiro-${todayDateValue()}.pdf`);
+}
+
 function renderFinancialReports() {
   const section = document.querySelector("#financial-reports-section");
   section.hidden = !hasPermission("finance.view");
@@ -5665,6 +5881,18 @@ function renderFinancialReports() {
   const currencyAllowed = (value) => currency === "todas" || value === currency;
   const companyAllowed = (value) => hasCompanyAccess(value)
     && (!isDemoEnvironment() || !demoViewCompany || value === demoViewCompany);
+  const summaries = invalid ? [] : window.AceguaFinancialWorkflows.reportSummary({
+    from, to, today: todayDateValue(), company, walletId, currency,
+    wallets: allowedWallets,
+    transactions: financialTransactions.map((entry) => ({
+      ...entry, company: financeTransactionCompany(entry),
+    })),
+    transfers: financialTransfers,
+    payables: demoAccountsPayable.filter((entry) => companyAllowed(entry.company)),
+    payablePayments: demoPayablePayments,
+  }).filter((entry) => companyAllowed(entry.company));
+  renderFinancialReportSummary(summaries);
+  section.dataset.summaryRows = JSON.stringify(summaries);
   const totals = result.totals.filter((entry) => companyAllowed(entry.company) && currencyAllowed(entry.currency));
   const categories = result.categories.filter((entry) => companyAllowed(entry.company) && currencyAllowed(entry.currency)
     && (walletId === "todas" || financialTransactions.some((transaction) =>
@@ -5800,6 +6028,7 @@ function renderFinancialReports() {
   notice.textContent = invalid ? "Período inválido: a data inicial é posterior à final."
     : `Consolidado histórico em BRL: ${consolidatedText || "sem dados"}. Valores por moeda permanecem separados; equivalentes atuais de carteiras usam a cotação vigente.`;
   section.dataset.exportRows = JSON.stringify({
+    summaries,
     totals: totals.map((entry) => ({ company: entry.company, currency: entry.currency, income: entry.income / 100, expense: entry.expense / 100, result: entry.result / 100 })),
     categories: categories.map((entry) => ({ company: entry.company, category: entry.category, currency: entry.currency, amount: entry.amount / 100 })),
     transfers: transfers.map((entry) => ({ id: entry.id, company: entry.company, date: entry.transferDate, sourceAmount: entry.sourceAmount, sourceCurrency: entry.sourceCurrency, destinationAmount: entry.destinationAmount, destinationCurrency: entry.destinationCurrency })),
@@ -6015,6 +6244,16 @@ function exportFinancialReport() {
   const section = document.querySelector("#financial-reports-section");
   const rows = JSON.parse(section.dataset.exportRows || "{}");
   const csvRows = [["tipo", "empresa", "categoria", "moeda", "data", "receitas", "despesas", "resultado", "valor", "origem", "destino"]];
+  (rows.summaries || []).forEach((entry) => {
+    csvRows.push(["resumo", companyLabel(entry.company), "Saldo inicial", entry.currency, "", "", "", "", entry.openingBalance / 100, "", ""]);
+    csvRows.push(["resumo", companyLabel(entry.company), "Caixa do período", entry.currency, "",
+      entry.income / 100, entry.expense / 100, entry.cashResult / 100, entry.closingBalance / 100, "", ""]);
+    csvRows.push(["resumo", companyLabel(entry.company), "Competência do período", entry.currency, "",
+      entry.income / 100, (entry.expense + entry.generatedPayables) / 100, entry.realResult / 100,
+      entry.resultWithoutTools / 100, "sem ferramenta", ""]);
+    csvRows.push(["resumo", companyLabel(entry.company), "Saldo hoje", entry.currency, "",
+      "", entry.committed / 100, entry.freeBalance / 100, entry.balanceToday / 100, "livre de verdade", ""]);
+  });
   (rows.totals || []).forEach((entry) => csvRows.push(["resultado", companyLabel(entry.company), "", entry.currency, "",
     entry.income, entry.expense, entry.result, "", "", ""]));
   (rows.categories || []).forEach((entry) => csvRows.push(["categoria", companyLabel(entry.company), entry.category,
@@ -13809,6 +14048,7 @@ demoPayableForm.addEventListener("submit", async (event) => {
     supplierId: form.elements.supplierId.value || null, currency: form.elements.currency.value,
     amount: form.elements.amount.value, issueDate: form.elements.issueDate.value, dueDate: form.elements.dueDate.value,
     documentNumber: form.elements.documentNumber.value.trim(), notes: form.elements.notes.value.trim(),
+    status: isEdit && demoPayableEditSnapshot ? demoPayableEditSnapshot.status || "pending" : "pending",
     cancelled: false,
     createdByName: isEdit && demoPayableEditSnapshot ? demoPayableEditSnapshot.createdByName : currentActorName(),
     createdAt: isEdit && demoPayableEditSnapshot ? demoPayableEditSnapshot.createdAt : new Date().toISOString(),
@@ -14301,8 +14541,18 @@ demoPayableReversalForm.addEventListener("submit", async (event) => {
           fxSnapshotRate: payment.fxSnapshotRate, fxSnapshotEffectiveAt: payment.fxSnapshotEffectiveAt,
         });
         const nextTransactions = [...financialTransactions, reversal];
-        await persistLocalWorkflowCollections({ [FINANCE_STORAGE_KEY]: nextTransactions });
+        const stillPaid = activePayablePayments(account.id)
+          .filter((entry) => entry.id !== payment.id)
+          .reduce((sum, entry) => sum + Math.round(Number(entry.principal) * 100), 0);
+        const settled = settleLocalPayable(account, stillPaid, currentActorName());
+        await persistLocalWorkflowCollections({
+          [FINANCE_STORAGE_KEY]: nextTransactions,
+          [PAYABLES_STORAGE_KEY]: settled.accounts,
+          [PAYABLE_RECURRENCES_STORAGE_KEY]: settled.recurrences,
+        });
         financialTransactions = nextTransactions;
+        demoAccountsPayable = settled.accounts;
+        demoPayableRecurrences = settled.recurrences;
       }
     }
     saved = true;
@@ -14319,6 +14569,44 @@ demoPayableReversalForm.addEventListener("submit", async (event) => {
     submit.disabled = false;
   }
 });
+// Baixa a conta paga no registro original e, ao quitar uma ocorrência de
+// recorrência ativa, gera a próxima ocorrência (mesma regra do banco).
+function settleLocalPayable(account, paidCents, actorName) {
+  const totalCents = Math.round(Number(account.amount) * 100);
+  const status = account.cancelled ? "cancelled"
+    : paidCents >= totalCents ? "paid" : paidCents > 0 ? "partial" : "pending";
+  let accounts = demoAccountsPayable.map((entry) => entry.id === account.id
+    ? { ...entry, status, updatedAt: new Date().toISOString() } : entry);
+  let recurrences = demoPayableRecurrences;
+  if (status === "paid" && account.recurrenceId) {
+    const recurrence = demoPayableRecurrences.find((entry) => entry.id === account.recurrenceId
+      && entry.company === account.company && entry.status === "active");
+    if (recurrence && recurrence.nextIndex < 12000
+      && account.recurrenceIndex === recurrence.nextIndex - 1
+      && !accounts.some((entry) => entry.recurrenceId === recurrence.id
+        && entry.recurrenceIndex === recurrence.nextIndex)) {
+      const date = window.AceguaAccountsPayableRules.occurrenceDate(
+        recurrence.startDate, recurrence.frequency, recurrence.nextIndex);
+      if (!recurrence.endDate || date <= recurrence.endDate) {
+        accounts = [...accounts, {
+          id: newPayableRecordId("AP-", accounts), company: recurrence.company,
+          description: recurrence.description, category: recurrence.category,
+          supplierId: recurrence.supplierId || null, currency: recurrence.currency,
+          amount: recurrence.amount, issueDate: date, dueDate: date,
+          documentNumber: recurrence.documentNumber || "", notes: recurrence.notes || "",
+          status: "pending", cancelled: false, recurrenceId: recurrence.id,
+          recurrenceIndex: recurrence.nextIndex, recurrenceDate: date,
+          createdByName: actorName, createdAt: new Date().toISOString(),
+          history: [{ action: "recurrence_generated", at: new Date().toISOString(), by: actorName }],
+        }];
+        recurrences = demoPayableRecurrences.map((entry) => entry.id === recurrence.id
+          ? { ...entry, nextIndex: recurrence.nextIndex + 1 } : entry);
+      }
+    }
+  }
+  return { accounts, recurrences };
+}
+
 demoPayablePaymentForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!hasPermission("finance.create") || !demoPayablePaymentForm.reportValidity()) return;
@@ -14400,12 +14688,18 @@ demoPayablePaymentForm.addEventListener("submit", async (event) => {
         const nextPayments = [...demoPayablePayments, payment];
         const nextTransactions = [...financialTransactions, transaction(payment.walletAmount, false)];
         if (payment.fee > 0) nextTransactions.push(transaction(payment.fee, true));
+        const settled = settleLocalPayable(
+          account, paid + Math.round(Number(quote.principal) * 100), currentActorName());
         await persistLocalWorkflowCollections({
           [PAYABLE_PAYMENTS_STORAGE_KEY]: nextPayments,
           [FINANCE_STORAGE_KEY]: nextTransactions,
+          [PAYABLES_STORAGE_KEY]: settled.accounts,
+          [PAYABLE_RECURRENCES_STORAGE_KEY]: settled.recurrences,
         });
         demoPayablePayments = nextPayments;
         financialTransactions = nextTransactions;
+        demoAccountsPayable = settled.accounts;
+        demoPayableRecurrences = settled.recurrences;
       }
     }
     saved = true;
@@ -14514,6 +14808,8 @@ document.querySelector("#period-closures-history").addEventListener("click", asy
   document.querySelector(selector).addEventListener("change", renderFinancialReports);
 });
 document.querySelector("#export-financial-report").addEventListener("click", exportFinancialReport);
+document.querySelector("#export-financial-report-image").addEventListener("click", exportFinancialReportImage);
+document.querySelector("#export-financial-report-pdf").addEventListener("click", exportFinancialReportPdf);
 ["#margin-from", "#margin-to", "#margin-company"].forEach((selector) => {
   document.querySelector(selector).addEventListener("change", renderOrderMargins);
 });
